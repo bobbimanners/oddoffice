@@ -445,6 +445,16 @@ static int outline_heading(const Block *b);
 static size_t outline_end(Doc *d, size_t at);
 static void outline_jump(Editor *e, size_t at);
 
+/* Stop the activity indicator before the editor writes another screen. */
+static void activity_done(Editor *editor)
+{
+    busy_end();
+    if (editor->screen && editor->screenrows > 0) {
+        free(editor->screen[editor->screenrows - 1]);
+        editor->screen[editor->screenrows - 1] = NULL;
+    }
+}
+
 /* Folding belongs exclusively to the editor view, never to Block.hidden. */
 static void unfold_all(Editor *editor)
 {
@@ -1243,7 +1253,7 @@ static void render(Editor *editor)
         editor->top = cl - height + 1;
     str(&out, "\033[?25l");
     color(editor, &buffer, C_BAR);
-    str(&buffer, "\033[2K Oddtext 0.9.9pl4 ");
+    str(&buffer, "\033[2K Oddtext 0.9.9pl5 ");
     str(&buffer, editor->d->plain ? (doc_text_loss(editor->d) ? "[TXT+fmt] " : "[TXT] ") : "[ODT] ");
     if (editor->d->file) {
         const char *s = strrchr(editor->d->file, '/');
@@ -2840,7 +2850,9 @@ static int save(Editor *editor, int as)
         }
         free(answer);
     }
+    busy_begin("Saving document", 1);
     ok = text ? doc_save_text(editor->d, file, loss) : doc_save(editor->d, file);
+    activity_done(editor);
     if (ok) {
         if (loss) {
             message(editor, "Exported text copy; active document unchanged");
@@ -6835,7 +6847,9 @@ static void structure(Editor *editor)
     size_t *list, n, sel = 0, top = 0, i;
     unsigned char *collapsed;
     int k;
+    busy_begin("Building ODT structure", 1);
     tree_build(editor->d, &tree, 1);
+    activity_done(editor);
     if (!tree.count) {
         message(editor, "No XML structure available");
         tree_free(&tree);
@@ -7591,11 +7605,13 @@ static void export_postscript(Editor *editor)
         free(name);
         return;
     }
+    busy_begin("Typesetting document", 1);
     ok = doc_postscript(editor->d, out, &flags);
     if (fclose(out) != 0) {
         ok = 0;
         err("Cannot finish PostScript output");
     }
+    activity_done(editor);
     if (!ok) {
         unlink(name);
         message(editor, "%s", error_msg);
@@ -7672,7 +7688,9 @@ static void output_document(Editor *editor, int action)
     char *path, *answer = NULL, *name = NULL;
     int fd = -1, ok = 0;
     const char *source = editor->d->file;
+    busy_begin("Typesetting document", 1);
     path = print_temp(editor->d, &flags);
+    activity_done(editor);
     if (!path) {
         message(editor, "%s", error_msg);
         return;
@@ -8573,22 +8591,73 @@ done:
     return result;
 }
 
-/* Resolve unsaved changes before replacing or closing a document. */
+/* Explicit three-way choice: OK discards, Save preserves, Cancel stays. */
 static int confirm_changes(Editor *editor)
 {
-    char *r;
-    int ok = 0;
+    const char *labels[] = {"[ OK ]", "[ Save ]", "[ Cancel ]"};
+    int selected = 2, result = 2;
     if (editor->rev == editor->saved)
         return 1;
-    r = prompt(editor, "Save changes? (y/n/c): ", "");
-    if (r) {
-        if (*r == 'n' || *r == 'N')
-            ok = 1;
-        else if (*r == 'y' || *r == 'Y')
-            ok = save(editor, 0);
-        free(r);
+    for (;;) {
+        Buf out = {0};
+        int w, x, y, i, k, bx;
+        dimensions(editor);
+        w = editor->cols - 2;
+        if (w > 52) w = 52;
+        x = (editor->cols - w)/2 + 1;
+        y = (editor->rows - 6)/2 + 1;
+        str(&out, "\033[?25l");
+        color(editor, &out, C_MENU);
+        box_rule(editor, &out, x, y, w, 'l', 'k', " Save changes? ");
+        for (i = 1; i < 5; i++) {
+            fmt(&out, "\033[%d;%dH", y+i, x);
+            line_art(editor, &out, 'x', 1);
+            pad(&out, w-2);
+            line_art(editor, &out, 'x', 1);
+        }
+        fmt(&out, "\033[%d;%dH", y+1, x+2);
+        safe_text(editor, &out, "Unsaved changes.", w-4);
+        fmt(&out, "\033[%d;%dH", y+2, x+2);
+        safe_text(editor, &out, "OK discards; Save saves.", w-4);
+        /* Compact buttons also fit the minimum supported terminal width. */
+        bx = x+1;
+        for (i = 0; i < 3; i++) {
+            const char *label = w < 30 ? (i==0?"[OK]":i==1?"[Save]":"[Cancel]") : labels[i];
+            fmt(&out, "\033[%d;%dH", y+3, bx);
+            color(editor, &out, i == selected ? C_MENU_SEL : C_MENU);
+            str(&out, label);
+            bx += strlen(label)+1;
+        }
+        color(editor, &out, C_MENU);
+        fmt(&out, "\033[%d;%dH", y+4, x+2);
+        safe_text(editor, &out, "Tab / Enter / Esc", w-4);
+        box_rule(editor, &out, x, y+5, w, 'm', 'j', NULL);
+        outall(out.s, out.n);
+        free(out.s);
+        k = key();
+        if (k == K_ESC || k == K_EOF || k == CTRL('G') || k == 'c' || k == 'C') break;
+        if (k == K_RESIZE) { outall("\033[2J",4); continue; }
+        if (k == '\t' || k == K_RIGHT || k == K_DOWN) selected = (selected+1)%3;
+        else if (k == K_BTAB || k == K_LEFT || k == K_UP) selected = (selected+2)%3;
+        else if (k == 'o' || k == 'O' || k == 'n' || k == 'N') { result = 0; break; }
+        else if (k == 's' || k == 'S' || k == 'y' || k == 'Y') { result = 1; break; }
+        else if (k == '\r' || k == '\n' || k == ' ') { result = selected; break; }
+        else if (k == K_MOUSE && !mouse.release && !mouse.motion && !mouse.wheel && mouse.button == 0 && mouse.y == y+3) {
+            bx = x+1;
+            for (i=0; i<3; i++) {
+                int len = w < 30 ? (i==0?4:i==1?6:8) : (int)strlen(labels[i]);
+                if (mouse.x >= bx && mouse.x < bx+len) { result=i; break; }
+                bx += len+1;
+            }
+            if (i<3) break;
+        }
     }
-    return ok;
+    screenfree(editor);
+    if (result == 1) {
+        render(editor);
+        return save(editor, 0);
+    }
+    return result == 0;
 }
 
 /* Create or open a document after checking unsaved changes. */
@@ -8613,11 +8682,16 @@ static void new_open(Editor *editor, int open)
         free(name);
         return;
     }
-    if (!doc_load(&next, name)) {
-        message(editor, "%s", error_msg);
-        doc_free(&next);
-        free(name);
-        return;
+    busy_begin("Loading document", 1);
+    {
+        int loaded = doc_load(&next, name);
+        activity_done(editor);
+        if (!loaded) {
+            message(editor, "%s", error_msg);
+            doc_free(&next);
+            free(name);
+            return;
+        }
     }
     free(name);
     recovery_clear(editor);
@@ -8995,7 +9069,7 @@ static int execute(Editor *editor, int a)
         break;
     case A_ABOUT:
         {
-            const char *s[] = {"Oddtext 0.9.9pl4", "Won't be big and professional like GNU", "Structure-first OpenDocument word processing", "Portable C / POSIX / ANSI terminals",
+            const char *s[] = {"Oddtext 0.9.9pl5", "Won't be big and professional like GNU", "Structure-first OpenDocument word processing", "Portable C / POSIX / ANSI terminals",
                 "No linked dependencies other than libc.", "Local documents, no network services",
                 "ODT packaging uses zip/unzip; print, preview and PDF tools are optional."};
             text_view(editor, "About Oddtext", s, sizeof s / sizeof *s);
@@ -9091,6 +9165,8 @@ int editor(Doc *doc)
     } else
         recovery_clear(&e);
     restore();
+    if (done)
+        outall("\033[2J\033[H", 7);
     histfree(&e.undo);
     histfree(&e.redo);
     screenfree(&e);

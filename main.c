@@ -12,11 +12,11 @@ int main(int argc, char **argv)
     int dump = 0, ok;
     setlocale(LC_CTYPE, "");
     if (argc == 2 && !strcmp(argv[1], "--version")) {
-        puts("Oddtext 0.9.9pl4");
+        puts("Oddtext 0.9.9pl5");
         return 0;
     }
     if (argc > 1 && (!strcmp(argv[1], "--help") || !strcmp(argv[1], "-h"))) {
-        puts("Oddtext 0.9.9pl4 - terminal ODT structure editor\n"
+        puts("Oddtext 0.9.9pl5 - terminal ODT structure editor\n"
              "Usage: oddtext [file.odt|file.txt]\n"
              "       oddtext --dump file.odt\n"
              "       oddtext --text file.odt|file.txt\n"
@@ -67,7 +67,10 @@ int main(int argc, char **argv)
     }
     if (argc == 2)
         file = argv[1];
-    if (!doc_load(&doc, file)) {
+    if (!dump && file) busy_begin("Loading document", 0);
+    ok = doc_load(&doc, file);
+    if (!dump && file) busy_end();
+    if (!ok) {
         fprintf(stderr, "Oddtext: %s\n", error_msg);
         doc_free(&doc);
         return 1;

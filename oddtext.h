@@ -50,6 +50,8 @@ uint32_t utfget(const char *s, size_t n, size_t *i);
 void escxml(Buf *b, const char *s);
 void err(const char *f, ...);
 extern char error_msg[512];
+void busy_begin(const char *label, int bottom);
+void busy_end(void);
 #define NO_NODE ((size_t)-1)
 typedef struct XmlTree XmlTree;
 /* One Unicode code point and its index into the document path table. */

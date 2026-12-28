@@ -57,6 +57,7 @@ see the manual's installation chapter.
 
 - **[User Manual](Oddtext-0.9.9pl4-User-Manual.odt)** — start here for everyday use,
   ODF theory, formatting, printing, configuration and the complete menu reference.
+- [CHANGELOG.md](CHANGELOG.md) — release history.
 - [HACKING.md](HACKING.md) — architecture and developer notes.
 - [TESTING.md](TESTING.md) — practical testing checklist.
 

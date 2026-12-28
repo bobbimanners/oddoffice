@@ -1,4 +1,4 @@
-# Oddtext 0.9.9pl4 — notes for testers
+# Oddtext 0.9.9pl5 — notes for testers
 
 Thank you for trying Oddtext! It is a structure-first terminal word
 processor which edits ODT directly. It is not intended to be a graphical
