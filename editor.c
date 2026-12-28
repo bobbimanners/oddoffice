@@ -6312,8 +6312,8 @@ static void inspector_at(Editor *editor, const char *initial_name, const char *i
         int chars = scope == 1 || (scope == 2 && !strcmp(family, "text"));
         int y, height = editor->rows - 8, count = chars ? P_ALIGN+2 : P_N;
         int prop;
-        if (height<1) height=1;
         unsigned path = scope == 1 ? inspect_path(editor) : 0;
+        if (height<1) height=1;
         if (sel >= count)
             sel = count - 1;
         if (sel < top)
