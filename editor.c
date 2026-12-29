@@ -1253,7 +1253,7 @@ static void render(Editor *editor)
         editor->top = cl - height + 1;
     str(&out, "\033[?25l");
     color(editor, &buffer, C_BAR);
-    str(&buffer, "\033[2K Oddtext 0.9.9pl5 ");
+    str(&buffer, "\033[2K Oddtext 0.9.9pl6 ");
     str(&buffer, editor->d->plain ? (doc_text_loss(editor->d) ? "[TXT+fmt] " : "[TXT] ") : "[ODT] ");
     if (editor->d->file) {
         const char *s = strrchr(editor->d->file, '/');
@@ -9069,7 +9069,7 @@ static int execute(Editor *editor, int a)
         break;
     case A_ABOUT:
         {
-            const char *s[] = {"Oddtext 0.9.9pl5", "Won't be big and professional like GNU", "Structure-first OpenDocument word processing", "Portable C / POSIX / ANSI terminals",
+            const char *s[] = {"Oddtext 0.9.9pl6", "Won't be big and professional like GNU", "Structure-first OpenDocument word processing", "Portable C / POSIX / ANSI terminals",
                 "No linked dependencies other than libc.", "Local documents, no network services",
                 "ODT packaging uses zip/unzip; print, preview and PDF tools are optional."};
             text_view(editor, "About Oddtext", s, sizeof s / sizeof *s);

@@ -627,6 +627,7 @@ static int doc_write(Doc *doc, const char *file, int recovery)
     if ((doc->existing || doc->text_existing) && !unchanged(doc))
         goto done;
     doc_xml(doc, &xml);
+    struct_list_positions(&xml);
     if (xml.n > MAX_XML) {
         err("Document XML exceeds size limit");
         goto done;

@@ -859,7 +859,7 @@ static void para_plan(Doc *doc, Block *block, PsPage *p, PsParagraph *para)
     if (para->bottom < 0)
         para->bottom = 0;
     if (block->list != NO_NODE) {
-        para->left += 24 * (block->list_level > 0 ? block->list_level : 1);
+        para->left += LIST_STEP_PT * (block->list_level > 0 ? block->list_level : 1);
         para->first = 0;
         if (para->align != 0) {
             para->align = 0;
@@ -1109,7 +1109,7 @@ static void para_paint_line(Block *block, PsPage *p, const PsParagraph *para, si
             font_select(p, para->base);
             fprintf(p->out, "%.3f %.3f %.3f setrgbcolor\n%.3f %.3f moveto (",
                     para->base.r, para->base.g, para->base.b,
-                    para->left - mw - 5, p->y - line->ascent);
+                    para->left - mw - LIST_GAP_PT, p->y - line->ascent);
             for (k = 0; k < m; k++)
                 ps_byte(p->out, mark[k].code);
             fputs(") show\n", p->out);

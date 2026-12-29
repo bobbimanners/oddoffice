@@ -96,6 +96,75 @@ static int selfclose(XmlNode *node)
     return node->close_start < node->open_end;
 }
 
+/* Match the native print layout: right-aligned label, 5pt gap, 24pt
+ * per nesting level. Declare namespaces locally for imported packages. */
+static void list_position(Buf *out, int level)
+{
+    fmt(out, "<style:list-level-properties xmlns:style=\"" NS_STY
+        "\" xmlns:text=\"" NS_TXT "\" xmlns:fo=\"" NS_FO
+        "\" fo:text-align=\"end\" text:list-level-position-and-space-mode=\"label-alignment\">"
+        "<style:list-level-label-alignment text:label-followed-by=\"listtab\""
+        " text:list-tab-stop-position=\"%dpt\" fo:text-indent=\"-%dpt\""
+        " fo:margin-left=\"%dpt\"/></style:list-level-properties>",
+        LIST_STEP_PT * level, LIST_GAP_PT, LIST_STEP_PT * level);
+}
+
+/* Repair only bare levels in our own automatic list definitions. Keep the
+ * original tag, attributes and prefixes, and leave imported/custom layouts
+ * untouched. Operates on the serialized XML, not the live undo history. */
+void struct_list_positions(Buf *xml)
+{
+    XmlTree tree = {0};
+    Buf out = {0};
+    size_t i, p = 0;
+    if (!strstr(xml->s, "Oddtext_List_"))
+        return;
+    if (!tree_parse(&tree, 0, "content.xml", xml->s, xml->n) || tree.limited)
+        goto done;
+    for (i = 0; i < tree.count; i++) {
+        XmlNode *n = &tree.n[i];
+        size_t slash, end;
+        const char *name, *value;
+        char *tail;
+        long level;
+        if ((!tree_is(&tree, i, T("list-level-style-bullet")) &&
+             !tree_is(&tree, i, T("list-level-style-number"))) ||
+            !selfclose(n) || !tree_is(&tree, n->parent, T("list-style")) ||
+            !tree_is(&tree, tree.n[n->parent].parent, O("automatic-styles")))
+            continue;
+        name = xml_attr(&tree.n[n->parent], S("name"));
+        if (!name || strncmp(name, "Oddtext_List_", 13) || !name[13] ||
+            name[13 + strspn(name + 13, "0123456789")])
+            continue;
+        value = xml_attr(n, T("level"));
+        if (!value || !*value)
+            continue;
+        level = strtol(value, &tail, 10);
+        if (*tail || level < 1 || level > 10)
+            continue;
+        slash = n->open_end - 2;
+        if (xml->s[slash] != '/' || xml->s[slash + 1] != '>')
+            continue;
+        end = n->start + 1;
+        while (end < slash && !isspace((unsigned char)xml->s[end]) && xml->s[end] != '/')
+            end++;
+        add(&out, xml->s + p, slash - p);
+        str(&out, ">");
+        list_position(&out, (int)level);
+        str(&out, "</");
+        add(&out, xml->s + n->start + 1, end - n->start - 1);
+        str(&out, ">");
+        p = n->end;
+    }
+    if (p) {
+        add(&out, xml->s + p, xml->n - p);
+        free(xml->s);
+        *xml = out;
+    }
+done:
+    tree_free(&tree);
+}
+
 /* Wrap a range of compatible paragraphs in an ODF list. */
 int struct_list_wrap(Doc *doc, XmlTree *t, size_t first, size_t last, int numbered, Buf *out)
 {
@@ -134,10 +203,12 @@ int struct_list_wrap(Doc *doc, XmlTree *t, size_t first, size_t last, int number
     fmt(&styles, "<text:list-style xmlns:text=\"" NS_TXT "\" xmlns:style=\"" NS_STY "\" style:name=\"%s\">", name);
     for (l = 1; l <= 10; l++) {
         if (numbered)
-            fmt(&styles, "<text:list-level-style-number text:level=\"%d\" style:num-format=\"1\" style:num-suffix=\".\"/>",
+            fmt(&styles, "<text:list-level-style-number text:level=\"%d\" style:num-format=\"1\" style:num-suffix=\".\">",
                     l);
         else
-            fmt(&styles, "<text:list-level-style-bullet text:level=\"%d\" text:bullet-char=\"&#x2022;\"/>", l);
+            fmt(&styles, "<text:list-level-style-bullet text:level=\"%d\" text:bullet-char=\"&#x2022;\">", l);
+        list_position(&styles, l);
+        str(&styles, numbered ? "</text:list-level-style-number>" : "</text:list-level-style-bullet>");
     }
     str(&styles, "</text:list-style>");
     for (i = 0; i < t->count; i++) {

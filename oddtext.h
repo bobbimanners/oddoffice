@@ -32,6 +32,8 @@
 #define STRIKE 8
 #define SUPER 16
 #define SUB 32
+#define LIST_STEP_PT 24
+#define LIST_GAP_PT 5
 #define MAX_XML (32u*1024u*1024u)
 /* Growable, NUL-terminated byte buffer: n excludes the terminator. */
 typedef struct {
@@ -282,6 +284,7 @@ size_t tree_prev(XmlTree *t, size_t node);
 int tree_is(XmlTree *t, size_t node, const char *name);
 int tree_whitespace(XmlTree *t, int part, size_t a, size_t z);
 size_t struct_canonicalize(Doc *d, XmlTree *t, size_t first, size_t last, Buf *out);
+void struct_list_positions(Buf *xml);
 int struct_list_wrap(Doc *d, XmlTree *t, size_t first, size_t last, int numbered, Buf *out);
 int struct_list_split(Doc *d, XmlTree *t, size_t block, size_t pos, Buf *out);
 int struct_list_unwrap(XmlTree *t, size_t node, Buf *out);

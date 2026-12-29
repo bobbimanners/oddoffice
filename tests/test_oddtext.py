@@ -2733,6 +2733,33 @@ class Oddtext(unittest.TestCase):
         quit_editor(ch)
         self.assertEqual(xml(self.p),CONTENT.encode())
 
+    def test_legacy_list_positions_on_save(self):
+        legacy = ('<text:list-style style:name="Oddtext_List_9">'
+                  '<text:list-level-style-bullet text:level="1" text:bullet-char="&#x2022;"/>'
+                  '<text:list-level-style-bullet text:level="2" text:bullet-char="&#x2022;"/>'
+                  '<text:list-level-style-bullet text:level="3" text:bullet-char="&#x2022;">'
+                  '<style:list-level-properties text:space-before="1in"/>'
+                  '</text:list-level-style-bullet></text:list-style>')
+        other = ('<text:list-style style:name="Imported">'
+                 '<text:list-level-style-bullet text:level="1" text:bullet-char="*"/>'
+                 '</text:list-style>')
+        content = CONTENT.replace('<office:automatic-styles/>',
+                                  '<office:automatic-styles>'+legacy+other+'</office:automatic-styles>')
+        fixture(self.p, content)
+        ch = open_editor(self.p)
+        save(ch)
+        result = xml(self.p)
+        root = ET.fromstring(result)
+        levels = root.findall(".//style:list-level-label-alignment", NS)
+        self.assertEqual([a.get(f"{{{FO}}}margin-left") for a in levels], ["24pt", "48pt"])
+        self.assertIn(other.encode(), result)
+        self.assertIn(b'text:space-before="1in"', result)
+        self.assertEqual(ET.tostring(root.find("office:body", NS)),
+                         ET.tostring(ET.fromstring(content).find("office:body", NS)))
+        save(ch)
+        self.assertEqual(xml(self.p), result)
+        quit_editor(ch)
+
     def test_native_list_and_undo(self):
         ch = open_editor(self.p)
         ch.send("First")
@@ -2749,6 +2776,11 @@ class Oddtext(unittest.TestCase):
         root = ET.fromstring(xml(self.p))
         self.assertEqual(len(root.findall(".//text:list-item", NS)), 2)
         self.assertEqual(len(root.findall(".//text:list-level-style-number", NS)), 10)
+        for level, item in enumerate(root.findall(".//text:list-level-style-number", NS), 1):
+            align = item.find("style:list-level-properties/style:list-level-label-alignment", NS)
+            self.assertEqual(align.get(f"{{{FO}}}margin-left"), f"{24*level}pt")
+            self.assertEqual(align.get(f"{{{FO}}}text-indent"), "-5pt")
+
         ch.send("\x1b[F")
         ch.send("\rInserted")
         save(ch)
