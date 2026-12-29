@@ -10,11 +10,11 @@ source of truth. Preserve what we cannot safely edit.
   command-line operation. The program uses the POSIX/ANSI terminal interface
   directly; the application does not link to ncurses or a GUI toolkit.
 - `oddtext.h` describes the document, glyph, inline path, style, XML index and
-  logical table structures. `util.c` implements allocation, buffer and UTF-8
-  primitives.
+  logical table structures. `../common/buffer.c` implements allocation,
+  buffer and UTF-8 primitives; `util.c` retains document-specific helpers.
 - `package.c` loads and saves the ODT ZIP package using Info-ZIP tools, and
-  handles text import/export. `recovery.c` manages recovery session files.
-- `xmlparse.c` implements the bounded native XML scanner. `tree.c` constructs
+  handles text import/export. `../common/zip.c` contains shared ZIP helpers. `recovery.c` manages recovery session files.
+- `../common/xmlparse.c` implements the bounded native XML scanner. `tree.c` constructs
   the index and performs lexical XML replacements; `structure.c` implements
   guarded list, table and XML-tree operations. `table.c` maps logical cells.
   Merge/split validates explicit grid occupancy and patches only cell

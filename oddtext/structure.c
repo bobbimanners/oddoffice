@@ -25,8 +25,9 @@ static int only_attrs(XmlNode *node, const char *first_allowed, const char *seco
 {
     size_t i;
     for (i = 0; i < node->na; i++)
-        if ((!first_allowed || strcmp(node->a[i].name, first_allowed)) && (!second_allowed || strcmp(node->a[i].name,
-                        second_allowed)))
+        if ((!first_allowed || strcmp(node->a[i].name, first_allowed)) && (!second_allowed ||
+                strcmp(node->a[i].name,
+                    second_allowed)))
             return 0;
     return 1;
 }
@@ -45,11 +46,13 @@ static int plain(XmlTree *tree, size_t i)
         if (tree_is(tree, j, T("span")) && only_attrs(c, T("style-name"), NULL)) {
             size_t k;
             for (k = c->first; k != NO_NODE; k = tree->n[k].next)
-                if (tree->n[k].kind != XN_TEXT && !tree_is(tree, k, T("s")) && !tree_is(tree, k, T("tab")) && !tree_is(tree,
-                            k, T("line-break")) && !tree_is(tree, k, T("soft-page-break")))
+                if (tree->n[k].kind != XN_TEXT && !tree_is(tree, k, T("s")) && !tree_is(tree, k, T("tab")) &&
+                    !tree_is(tree,
+                        k, T("line-break")) && !tree_is(tree, k, T("soft-page-break")))
                     return 0;
-        } else if (!(tree_is(tree, j, T("s")) || tree_is(tree, j, T("tab")) || tree_is(tree, j, T("line-break")) || tree_is(tree,
-                        j, T("soft-page-break"))) || !only_attrs(c, T("c"), NULL) || c->first != NO_NODE)
+        } else if (!(tree_is(tree, j, T("s")) || tree_is(tree, j, T("tab")) || tree_is(tree, j, T("line-break")) ||
+                tree_is(tree,
+                    j, T("soft-page-break"))) || !only_attrs(c, T("c"), NULL) || c->first != NO_NODE)
             return 0;
     }
     return 1;
@@ -128,7 +131,7 @@ void struct_list_positions(Buf *xml)
         char *tail;
         long level;
         if ((!tree_is(&tree, i, T("list-level-style-bullet")) &&
-             !tree_is(&tree, i, T("list-level-style-number"))) ||
+                !tree_is(&tree, i, T("list-level-style-number"))) ||
             !selfclose(n) || !tree_is(&tree, n->parent, T("list-style")) ||
             !tree_is(&tree, tree.n[n->parent].parent, O("automatic-styles")))
             continue;
@@ -146,11 +149,11 @@ void struct_list_positions(Buf *xml)
         if (xml->s[slash] != '/' || xml->s[slash + 1] != '>')
             continue;
         end = n->start + 1;
-        while (end < slash && !isspace((unsigned char)xml->s[end]) && xml->s[end] != '/')
+        while (end < slash && !isspace((unsigned char) xml->s[end]) && xml->s[end] != '/')
             end++;
         add(&out, xml->s + p, slash - p);
         str(&out, ">");
-        list_position(&out, (int)level);
+        list_position(&out, (int) level);
         str(&out, "</");
         add(&out, xml->s + n->start + 1, end - n->start - 1);
         str(&out, ">");
@@ -173,24 +176,25 @@ int struct_list_wrap(Doc *doc, XmlTree *t, size_t first, size_t last, int number
     Buf list = {0}, styles = {0}, merged = {0};
     char name[64];
     int ok = 0, l;
-    if (a == NO_NODE || z == NO_NODE || !ispara(t, a) || !ispara(t, z) || t->n[a].parent != t->n[z].parent || !para_container(t,
-                t->n[a].parent))
+    if (a == NO_NODE || z == NO_NODE || !ispara(t, a) || !ispara(t, z) || t->n[a].parent != t->n[z].parent ||
+        !para_container(t,
+            t->n[a].parent))
         return fail("Select paragraphs in one body, section or cell");
     for (i = first; i <= last; i++)
         if (!doc->b[i].hidden && doc->b[i].ro)
             return fail("Selection includes protected content");
-    for (i = a;; i = t->n[i].next) {
+    for (i = a; ; i = t->n[i].next) {
         if (i == NO_NODE || !tree_is(t, i, T("p")) || !plain(t, i))
             return fail("List conversion requires adjacent ordinary paragraphs");
         if (i == z)
             break;
     }
     do {
-        snprintf(name, sizeof name, "Oddtext_List_%u",++doc->serial);
+        snprintf(name, sizeof name, "Oddtext_List_%u", ++doc->serial);
     } while (strstr(t->raw[0], name) || strstr(t->raw[1] ? t->raw[1] : "", name));
     fmt(&list, "<text:list xmlns:text=\"" NS_TXT "\" text:style-name=\"%s\">", name);
     p = t->n[a].start;
-    for (i = a;; i = t->n[i].next) {
+    for (i = a; ; i = t->n[i].next) {
         add(&list, t->raw[0] + p, t->n[i].start - p);
         tag(&list, "list-item");
         raw(&list, t, i);
@@ -200,11 +204,12 @@ int struct_list_wrap(Doc *doc, XmlTree *t, size_t first, size_t last, int number
             break;
     }
     str(&list, "</text:list>");
-    fmt(&styles, "<text:list-style xmlns:text=\"" NS_TXT "\" xmlns:style=\"" NS_STY "\" style:name=\"%s\">", name);
+    fmt(&styles, "<text:list-style xmlns:text=\"" NS_TXT "\" xmlns:style=\"" NS_STY "\" style:name=\"%s\">",
+        name);
     for (l = 1; l <= 10; l++) {
         if (numbered)
             fmt(&styles, "<text:list-level-style-number text:level=\"%d\" style:num-format=\"1\" style:num-suffix=\".\">",
-                    l);
+                l);
         else
             fmt(&styles, "<text:list-level-style-bullet text:level=\"%d\" text:bullet-char=\"&#x2022;\">", l);
         list_position(&styles, l);
@@ -227,14 +232,14 @@ int struct_list_wrap(Doc *doc, XmlTree *t, size_t first, size_t last, int number
         str(&merged, "<office:automatic-styles xmlns:office=\"" NS_OFF "\">");
         str(&merged, styles.s);
         str(&merged, "</office:automatic-styles>");
-    }
-    else {
+    } else {
         XmlNode *node = &t->n[automatic];
         p = node->close_start;
         add(&merged, t->raw[0], p);
         if (selfclose(node)) {
             size_t k = node->start + 1;
-            while (k < node->open_end && t->raw[0][k] != '/' && t->raw[0][k] != '>' && !isspace((unsigned char) t->raw[0][k]))
+            while (k < node->open_end && t->raw[0][k] != '/' && t->raw[0][k] != '>' &&
+                !isspace((unsigned char) t->raw[0][k]))
                 k++;
             str(&merged, ">");
             str(&merged, styles.s);
@@ -272,7 +277,8 @@ int struct_list_split(Doc *doc, XmlTree *tree, size_t block, size_t pos, Buf *ou
     if (i == NO_NODE || !plain(tree, i) || !tree_is(tree, i, T("p")))
         return fail("Cannot split protected list paragraph");
     item = tree->n[i].parent;
-    if (!tree_is(tree, item, T("list-item")) || !only_attrs(&tree->n[item],T("start-value"),NULL) || tree->n[item].first != i || tree->n[i].next != NO_NODE)
+    if (!tree_is(tree, item, T("list-item")) || !only_attrs(&tree->n[item], T("start-value"), NULL) ||
+        tree->n[item].first != i || tree->n[i].next != NO_NODE)
         return fail("Enter: complex list item; use Ctrl-J for line break");
     a = block_copy(&doc->b[block]);
     b = new_block(&a);
@@ -299,8 +305,9 @@ int struct_list_unwrap(XmlTree *tree, size_t node, Buf *out)
     size_t list = tree_ancestor(tree, node, T("list")), i, j;
     Buf buffer = {0};
     int ok = 0;
-    if (list == NO_NODE || !para_container(tree, tree->n[list].parent) || !only_attrs(&tree->n[list], T("style-name"),
-                NULL))
+    if (list == NO_NODE || !para_container(tree, tree->n[list].parent) || !only_attrs(&tree->n[list],
+            T("style-name"),
+            NULL))
         return fail("Only simple lists in a body, section or cell can be unwrapped");
     if (local_ns(tree, list)) {
         const char *name = xml_attr(&tree->n[list], T("style-name"));
@@ -351,7 +358,7 @@ int struct_list_delete_empty(Doc *doc, XmlTree *tree, size_t block, Buf *out)
     size_t i = tree_block_node(tree, block), item, list;
     XmlNode *node, *it, *ls;
     if (i == NO_NODE || doc->b[block].n || doc->b[block].ro ||
-            !tree_is(tree, i, T("p")) || !plain(tree, i))
+        !tree_is(tree, i, T("p")) || !plain(tree, i))
         return fail("Empty an ordinary list item before removing it");
     node = &tree->n[i];
     item = node->parent;
@@ -359,18 +366,19 @@ int struct_list_delete_empty(Doc *doc, XmlTree *tree, size_t block, Buf *out)
         return fail("Protected list item");
     it = &tree->n[item];
     list = it->parent;
-    if (!tree_is(tree, list, T("list")) || !only_attrs(it,T("start-value"),NULL) || it->first != i || node->next != NO_NODE ||
-            !tree_whitespace(tree, 0, it->open_end, node->start) ||
-            !tree_whitespace(tree, 0, node->end, it->close_start))
+    if (!tree_is(tree, list, T("list")) || !only_attrs(it, T("start-value"), NULL) || it->first != i ||
+        node->next != NO_NODE ||
+        !tree_whitespace(tree, 0, it->open_end, node->start) ||
+        !tree_whitespace(tree, 0, node->end, it->close_start))
         return fail("Complex list item protected");
     ls = &tree->n[list];
     if (ls->first == item && it->next == NO_NODE) {
         if (!tree_whitespace(tree, 0, ls->open_end, it->start) ||
-                !tree_whitespace(tree, 0, it->end, ls->close_start))
+            !tree_whitespace(tree, 0, it->end, ls->close_start))
             return fail("Protected markup in list");
-        if(xml_attr(ls,T("continue-list"))||xml_attr(ls,T("continue-numbering"))||
-                xml_attr(it,T("start-value")))
-            return struct_list_level(doc,tree,block,-1,out);
+        if (xml_attr(ls, T("continue-list")) || xml_attr(ls, T("continue-numbering")) ||
+            xml_attr(it, T("start-value")))
+            return struct_list_level(doc, tree, block, -1, out);
         return struct_list_unwrap(tree, i, out);
     }
     return tree_replace(tree, 0, it->start, it->end, NULL, 0, out);
@@ -421,8 +429,8 @@ static int simple_item(XmlTree *tree, size_t i, size_t *p)
     node = &tree->n[i];
     j = node->first;
     if (j == NO_NODE || !tree_is(tree, j, T("p")) || !plain(tree, j) || tree->n[j].next != NO_NODE ||
-            !tree_whitespace(tree, 0, node->open_end, tree->n[j].start) ||
-            !tree_whitespace(tree, 0, tree->n[j].end, node->close_start))
+        !tree_whitespace(tree, 0, node->open_end, tree->n[j].start) ||
+        !tree_whitespace(tree, 0, tree->n[j].end, node->close_start))
         return 0;
     *p = j;
     return 1;
@@ -461,38 +469,43 @@ int struct_list_level(Doc *doc, XmlTree *tree, size_t block, int dir, Buf *out)
     /* Leaving an empty final numbered item must not duplicate the list's
      * continuation attributes or ID by copying its wrapper. Keep the
      * original list whole, and write a fresh ordinary paragraph. */
-    if(dir<0&&!doc->b[block].n&&!doc->b[block].empty_path&&
-            tree_is(tree,item,T("list-item"))&&only_attrs(&tree->n[item],T("start-value"),NULL)&&
-            tree->n[item].first==p&&tree->n[p].next==NO_NODE&&tree->n[item].next==NO_NODE&&plain(tree,p)&&
-            tree_whitespace(tree,0,tree->n[item].open_end,tree->n[p].start)&&
-            tree_whitespace(tree,0,tree->n[p].end,tree->n[item].close_start)) {
-        size_t l=tree->n[item].parent;
-        if(tree_is(tree,l,T("list"))&&para_container(tree,tree->n[l].parent)&&
-                (xml_attr(&tree->n[l],T("continue-list"))||xml_attr(&tree->n[l],T("continue-numbering"))||
-                 xml_attr(&tree->n[l],X(NS_XML,"id"))||xml_attr(&tree->n[item],T("start-value")))) {
-            int rest=tree->n[l].first!=item;
+    if (dir < 0 && !doc->b[block].n && !doc->b[block].empty_path &&
+        tree_is(tree, item, T("list-item")) && only_attrs(&tree->n[item], T("start-value"), NULL) &&
+        tree->n[item].first == p && tree->n[p].next == NO_NODE && tree->n[item].next == NO_NODE && plain(tree,
+            p) &&
+        tree_whitespace(tree, 0, tree->n[item].open_end, tree->n[p].start) &&
+        tree_whitespace(tree, 0, tree->n[p].end, tree->n[item].close_start)) {
+        size_t l = tree->n[item].parent;
+        if (tree_is(tree, l, T("list")) && para_container(tree, tree->n[l].parent) &&
+            (xml_attr(&tree->n[l], T("continue-list")) || xml_attr(&tree->n[l], T("continue-numbering")) ||
+                xml_attr(&tree->n[l], X(NS_XML, "id")) || xml_attr(&tree->n[item], T("start-value")))) {
+            int rest = tree->n[l].first != item;
             size_t ai;
-            for(ai=0;ai<tree->n[l].na;ai++) {
-                const char *key=tree->n[l].a[ai].name;
-                if(strcmp(key,T("style-name"))&&strcmp(key,T("continue-list"))&&
-                        strcmp(key,T("continue-numbering"))&&strcmp(key,X(NS_XML,"id"))&&strcmp(key,T("id")))
+            for (ai = 0; ai < tree->n[l].na; ai++) {
+                const char *key = tree->n[l].a[ai].name;
+                if (strcmp(key, T("style-name")) && strcmp(key, T("continue-list")) &&
+                    strcmp(key, T("continue-numbering")) && strcmp(key, X(NS_XML, "id")) && strcmp(key,
+                        T("id")))
                     return fail("Complex list wrapper protected");
             }
-            if(!tree_whitespace(tree,0,tree->n[item].end,tree->n[l].close_start))
+            if (!tree_whitespace(tree, 0, tree->n[item].end, tree->n[l].close_start))
                 return fail("Protected list ending");
-            if(!rest&&(xml_attr(&tree->n[l],X(NS_XML,"id"))||xml_attr(&tree->n[l],T("id"))))
+            if (!rest && (xml_attr(&tree->n[l], X(NS_XML, "id")) || xml_attr(&tree->n[l], T("id"))))
                 return fail("Cannot remove the last item of a referenced list");
-            if(rest) {
-                range_raw(&buffer,tree,tree->n[l].start,tree->n[item].start);
-                list_close(&buffer,tree,l);
+            if (rest) {
+                range_raw(&buffer, tree, tree->n[l].start, tree->n[item].start);
+                list_close(&buffer, tree, l);
             }
-            str(&buffer,"<text:p xmlns:text=\"" NS_TXT "\"");
-            if(*doc->b[block].style) {
-                str(&buffer," text:style-name=\"");escxml(&buffer,doc->b[block].style);str(&buffer,"\"");
+            str(&buffer, "<text:p xmlns:text=\"" NS_TXT "\"");
+            if (*doc->b[block].style) {
+                str(&buffer, " text:style-name=\"");
+                escxml(&buffer, doc->b[block].style);
+                str(&buffer, "\"");
             }
-            str(&buffer,"/>");
-            ok=tree_replace(tree,0,tree->n[l].start,tree->n[l].end,buffer.s,buffer.n,out);
-            free(buffer.s);return ok;
+            str(&buffer, "/>");
+            ok = tree_replace(tree, 0, tree->n[l].start, tree->n[l].end, buffer.s, buffer.n, out);
+            free(buffer.s);
+            return ok;
         }
     }
     if (!simple_item(tree, item, &q) || p != q)
@@ -554,7 +567,8 @@ int struct_list_level(Doc *doc, XmlTree *tree, size_t block, int dir, Buf *out)
                 return fail("Complex parent item protected");
             pa = &tree->n[parent];
             outer = pa->parent;
-            if (!simple_list(tree, outer) || pa->last != list || !tree_whitespace(tree, 0, ls->end, pa->close_start))
+            if (!simple_list(tree, outer) || pa->last != list || !tree_whitespace(tree, 0, ls->end,
+                    pa->close_start))
                 return fail("Sublist must end its parent item");
             /* Require ordinary paragraph(s) before the sublist. */
             for (k = pa->first; k != list; k = tree->n[k].next)
@@ -592,13 +606,13 @@ int struct_list_join(Doc *doc, XmlTree *tree, size_t first, size_t second, Buf *
     Buf buffer = {0};
     int ok;
     if (a == NO_NODE || z == NO_NODE || doc->b[first].ro || doc->b[second].ro || !doc->b[second].join_safe ||
-            strcmp(doc->b[first].style, doc->b[second].style))
+        strcmp(doc->b[first].style, doc->b[second].style))
         return fail("List items have differing styles or protected content");
     i = tree->n[a].parent;
     j = tree->n[z].parent;
     if (!simple_item(tree, i, &p) || !simple_item(tree, j, &q) || p != a || q != z ||
-            tree->n[i].next != j || tree->n[i].parent != tree->n[j].parent ||
-            !simple_list(tree, tree->n[i].parent) || !tree_whitespace(tree, 0, tree->n[i].end, tree->n[j].start))
+        tree->n[i].next != j || tree->n[i].parent != tree->n[j].parent ||
+        !simple_list(tree, tree->n[i].parent) || !tree_whitespace(tree, 0, tree->n[i].end, tree->n[j].start))
         return fail("Only adjacent ordinary items in the same list can be joined");
     block = block_copy(&doc->b[first]);
     glyph_insert(&block, block.n, doc->b[second].g, doc->b[second].n);
@@ -635,7 +649,7 @@ static int same_list_style(XmlTree *tree, size_t a, size_t b)
         const XmlNode *n = &tree->n[i];
         const char *name;
         if (n->part != 0 || !tree_is(tree, i, T("list-style")) ||
-                !tree_is(tree, n->parent, O("automatic-styles")))
+            !tree_is(tree, n->parent, O("automatic-styles")))
             continue;
         name = xml_attr(n, S("name"));
         if (!name)
@@ -652,8 +666,7 @@ static int same_list_style(XmlTree *tree, size_t a, size_t b)
                 return 0;
             node = n;
             attribute = &n->a[j];
-        }
-        else {
+        } else {
             if (sy)
                 return 0;
             sy = n;
@@ -666,76 +679,100 @@ static int same_list_style(XmlTree *tree, size_t a, size_t b)
 
 /* Reindex after each lexical attribute patch. An attribute change never
  * changes node order, so source node indices remain valid. */
-static int number_attr(XmlTree *work,size_t node,const char *key,const char *value)
+static int number_attr(XmlTree *work, size_t node, const char *key, const char *value)
 {
-    Buf xml={0};
-    XmlTree next={0};
-    int ok=0;
-    if(!value&&!xml_attr(&work->n[node],key)) return 1;
-    if(tree_patch_attribute(work,node,key,value,&xml)&&
-            tree_parse(&next,0,"list numbering",xml.s,xml.n)&&!next.limited) {
-        tree_free(work);*work=next;memset(&next,0,sizeof next);ok=1;
+    Buf xml = {0};
+    XmlTree next = {0};
+    int ok = 0;
+    if (!value && !xml_attr(&work->n[node], key))
+        return 1;
+    if (tree_patch_attribute(work, node, key, value, &xml) &&
+        tree_parse(&next, 0, "list numbering", xml.s, xml.n) && !next.limited) {
+        tree_free(work);
+        *work = next;
+        memset(&next, 0, sizeof next);
+        ok = 1;
     }
-    tree_free(&next);free(xml.s);
+    tree_free(&next);
+    free(xml.s);
     return ok;
 }
 
-int struct_list_numbering(Doc *doc,XmlTree *tree,size_t block,int mode,int number,Buf *out)
+int struct_list_numbering(Doc *doc, XmlTree *tree, size_t block, int mode, int number, Buf *out)
 {
-    size_t p=tree_block_node(tree,block),item,list,first,prev=NO_NODE,k;
-    XmlTree work={0};
-    char num[24],id[80],*ref=NULL;
+    size_t p = tree_block_node(tree, block), item, list, first, prev = NO_NODE, k;
+    XmlTree work = {0};
+    char num[24], id[80], *ref = NULL;
     const char *existing;
-    int ok=0;
+    int ok = 0;
     err("Cannot safely change list numbering");
-    if(p==NO_NODE||tree->limited||doc->tracked||doc->b[block].ro||!doc->b[block].list_ordered)
+    if (p == NO_NODE || tree->limited || doc->tracked || doc->b[block].ro || !doc->b[block].list_ordered)
         return fail("Select an editable numbered list item");
-    item=tree_ancestor(tree,p,T("list-item"));
-    list=tree_ancestor(tree,p,T("list"));
-    if(item==NO_NODE||list==NO_NODE||tree->n[item].parent!=list)
+    item = tree_ancestor(tree, p, T("list-item"));
+    list = tree_ancestor(tree, p, T("list"));
+    if (item == NO_NODE || list == NO_NODE || tree->n[item].parent != list)
         return fail("Select an ordinary numbered list item");
-    for(first=tree->n[list].first;first!=NO_NODE&&!tree_is(tree,first,T("list-item"));first=tree->n[first].next);
-    if(first==NO_NODE) return fail("List has no numbered items");
-    if(!tree_parse(&work,0,"list numbering",tree->raw[0],tree->len[0])||work.limited)
+    for (first = tree->n[list].first; first != NO_NODE && !tree_is(tree, first,
+            T("list-item")); first = tree->n[first].next);
+    if (first == NO_NODE)
+        return fail("List has no numbered items");
+    if (!tree_parse(&work, 0, "list numbering", tree->raw[0], tree->len[0]) || work.limited)
         goto done;
-    if(mode==0) {
-        if(number<1||number>=1000000) {err("Choose a number from 1 to 999999");goto done;}
-        snprintf(num,sizeof num,"%d",number);
-        ok=number_attr(&work,item,T("start-value"),num);
-    } else if(mode==1) {
-        ok=number_attr(&work,item,T("start-value"),NULL);
-    } else if(mode==2) {
+    if (mode == 0) {
+        if (number < 1 || number >= 1000000) {
+            err("Choose a number from 1 to 999999");
+            goto done;
+        }
+        snprintf(num, sizeof num, "%d", number);
+        ok = number_attr(&work, item, T("start-value"), num);
+    } else if (mode == 1) {
+        ok = number_attr(&work, item, T("start-value"), NULL);
+    } else if (mode == 2) {
         /* Only choose a preceding sibling with compatible list style.
          * The explicit ID reference also survives intervening paragraphs. */
-        for(k=tree->n[tree->n[list].parent].first;k!=list&&k!=NO_NODE;k=tree->n[k].next)
-            if(tree_is(tree,k,T("list"))&&same_list_style(tree,k,list)) prev=k;
-        if(prev==NO_NODE) {err("No earlier compatible numbered list in this container");goto done;}
-        existing=xml_attr(&work.n[prev],X(NS_XML,"id"));
-        if(!existing) existing=xml_attr(&work.n[prev],T("id"));
-        if(existing&&*existing) {
-            size_t hits=0;
-            for(k=0;k<work.count;k++) {
-                const char *x=xml_attr(&work.n[k],X(NS_XML,"id")),*y=xml_attr(&work.n[k],T("id"));
-                if((x&&!strcmp(x,existing))||(y&&!strcmp(y,existing))) hits++;
-            }
-            if(hits!=1) {err("Earlier list ID is ambiguous");goto done;}
-            ref=xs(existing);
-        } else {
-            do {snprintf(id,sizeof id,"Oddtext_List_Id_%u",++doc->serial);} while(strstr(work.raw[0],id));
-            ref=xs(id);
-            if(!number_attr(&work,prev,X(NS_XML,"id"),ref)) goto done;
+        for (k = tree->n[tree->n[list].parent].first; k != list && k != NO_NODE; k = tree->n[k].next)
+            if (tree_is(tree, k, T("list")) && same_list_style(tree, k, list))
+                prev = k;
+        if (prev == NO_NODE) {
+            err("No earlier compatible numbered list in this container");
+            goto done;
         }
-        ok=number_attr(&work,list,T("continue-list"),ref)&&
-           number_attr(&work,list,T("continue-numbering"),"true")&&
-           number_attr(&work,first,T("start-value"),NULL);
-    } else if(mode==3) {
-        ok=number_attr(&work,list,T("continue-list"),NULL)&&
-           number_attr(&work,list,T("continue-numbering"),NULL)&&
-           number_attr(&work,first,T("start-value"),"1");
+        existing = xml_attr(&work.n[prev], X(NS_XML, "id"));
+        if (!existing)
+            existing = xml_attr(&work.n[prev], T("id"));
+        if (existing && *existing) {
+            size_t hits = 0;
+            for (k = 0; k < work.count; k++) {
+                const char *x = xml_attr(&work.n[k], X(NS_XML, "id")), *y = xml_attr(&work.n[k], T("id"));
+                if ((x && !strcmp(x, existing)) || (y && !strcmp(y, existing)))
+                    hits++;
+            }
+            if (hits != 1) {
+                err("Earlier list ID is ambiguous");
+                goto done;
+            }
+            ref = xs(existing);
+        } else {
+            do {
+                snprintf(id, sizeof id, "Oddtext_List_Id_%u", ++doc->serial);
+            } while (strstr(work.raw[0], id));
+            ref = xs(id);
+            if (!number_attr(&work, prev, X(NS_XML, "id"), ref))
+                goto done;
+        }
+        ok = number_attr(&work, list, T("continue-list"), ref) &&
+            number_attr(&work, list, T("continue-numbering"), "true") &&
+            number_attr(&work, first, T("start-value"), NULL);
+    } else if (mode == 3) {
+        ok = number_attr(&work, list, T("continue-list"), NULL) &&
+            number_attr(&work, list, T("continue-numbering"), NULL) &&
+            number_attr(&work, first, T("start-value"), "1");
     }
-    if(ok) add(out,work.raw[0],work.len[0]);
+    if (ok)
+        add(out, work.raw[0], work.len[0]);
 done:
-    free(ref);tree_free(&work);
+    free(ref);
+    tree_free(&work);
     return ok;
 }
 
@@ -778,14 +815,15 @@ int struct_list_groups_join(Doc *doc, XmlTree *tree, size_t block, Buf *out)
     node = &tree->n[a];
     y = &tree->n[b];
     parent = node->parent;
-    if (parent != y->parent || !para_container(tree, parent) || !simple_list(tree, a) || !simple_list(tree, b) ||
-            (local_ns(tree, a) != local_ns(tree, b)))
+    if (parent != y->parent || !para_container(tree, parent) || !simple_list(tree, a) || !simple_list(tree,
+            b) ||
+        (local_ns(tree, a) != local_ns(tree, b)))
         return fail("Complex or nested list containers protected");
     if (!same_list_style(tree, a, b))
         return fail("Lists have different styles; not joined");
     if (gap != NO_NODE) {
         if (!tree_whitespace(tree, 0, node->end, tree->n[gap].start) ||
-                !tree_whitespace(tree, 0, tree->n[gap].end, y->start))
+            !tree_whitespace(tree, 0, tree->n[gap].end, y->start))
             return fail("Protected markup between lists");
     } else if (!tree_whitespace(tree, 0, node->end, y->start))
         return fail("Protected markup between lists");
@@ -793,8 +831,7 @@ int struct_list_groups_join(Doc *doc, XmlTree *tree, size_t block, Buf *out)
     if (gap != NO_NODE) {
         range_raw(&buffer, tree, node->end, tree->n[gap].start);
         range_raw(&buffer, tree, tree->n[gap].end, y->start);
-    }
-    else
+    } else
         range_raw(&buffer, tree, node->end, y->start);
     range_raw(&buffer, tree, y->open_end, y->close_start);
     list_close(&buffer, tree, a);
@@ -809,8 +846,9 @@ static int cell_ok(XmlTree *tree, size_t i)
     XmlNode *node = &tree->n[i];
     const char *type = xml_attr(node, O("value-type"));
     size_t j;
-    if (!tree_is(tree, i, A("table-cell")) || !only_attrs(node, A("style-name"), O("value-type")) || (type && strcmp(type,
-                    "string")) || node->first == NO_NODE)
+    if (!tree_is(tree, i, A("table-cell")) || !only_attrs(node, A("style-name"), O("value-type")) || (type &&
+            strcmp(type,
+                "string")) || node->first == NO_NODE)
         return 0;
     for (j = node->first; j != NO_NODE; j = tree->n[j].next)
         if (!ispara(tree, j))
@@ -888,7 +926,7 @@ int struct_table_insert(Doc *doc, XmlTree *tree, size_t block, int rows, int col
     if (i == NO_NODE || !bodypara(tree, i) || rows < 1 || rows > 30 || cols < 1 || cols > 20)
         return fail("Insert a 1-30 row, 1-20 column table after a body paragraph");
     do {
-        snprintf(name, sizeof name, "Oddtext_Table_%u",++doc->serial);
+        snprintf(name, sizeof name, "Oddtext_Table_%u", ++doc->serial);
     } while (strstr(tree->raw[0], name));
     fmt(&buffer, "<table:table xmlns:table=\"" NS_TABLE "\" table:name=\"%s\">", name);
     for (c = 0; c < cols; c++)
@@ -924,26 +962,32 @@ static int empty(XmlTree *tree, size_t cell)
 static int span_grid(const TableMap *map)
 {
     int active[256] = {0};
-    size_t i,j;
-    int k,end;
+    size_t i, j;
+    int k, end;
     if (map->cols < 1 || map->cols > 256 || map->nr > 10000)
         return 0;
     for (i = 0; i < map->nr; i++) {
         const TableRow *r = &map->row[i];
-        if (r->repeat != 1 || r->cols != map->cols) return 0;
-        for (j = r->first; j < r->first+r->count; j++) {
+        if (r->repeat != 1 || r->cols != map->cols)
+            return 0;
+        for (j = r->first; j < r->first + r->count; j++) {
             const TableCell *c = &map->cell[j];
             end = c->col - 1 + (c->covered ? c->repeat : c->cspan);
-            if (end > map->cols) return 0;
+            if (end > map->cols)
+                return 0;
             if (c->covered) {
-                if (c->rspan != 1 || c->cspan != 1) return 0;
-                for (k = c->col-1; k < end; k++)
-                    if (active[k] <= (int)i) return 0;
+                if (c->rspan != 1 || c->cspan != 1)
+                    return 0;
+                for (k = c->col - 1; k < end; k++)
+                    if (active[k] <= (int) i)
+                        return 0;
             } else {
-                if (c->repeat != 1 || i+c->rspan > map->nr) return 0;
-                for (k = c->col-1; k < end; k++) {
-                    if (active[k] > (int)i) return 0;
-                    active[k] = (int)i+c->rspan;
+                if (c->repeat != 1 || i + c->rspan > map->nr)
+                    return 0;
+                for (k = c->col - 1; k < end; k++) {
+                    if (active[k] > (int) i)
+                        return 0;
+                    active[k] = (int) i + c->rspan;
                 }
             }
         }
@@ -958,13 +1002,15 @@ static int span_attrs(const XmlNode *n)
 {
     size_t i;
     const char *type = xml_attr(n, O("value-type"));
-    if (type && strcmp(type, "string")) return 0;
+    if (type && strcmp(type, "string"))
+        return 0;
     for (i = 0; i < n->na; i++) {
         const char *key = n->a[i].name;
         if (strcmp(key, A("style-name")) && strcmp(key, O("value-type")) &&
-                strcmp(key, A("number-columns-spanned")) &&
-                strcmp(key, A("number-rows-spanned")) &&
-                strcmp(key, A("number-columns-repeated"))) return 0;
+            strcmp(key, A("number-columns-spanned")) &&
+            strcmp(key, A("number-rows-spanned")) &&
+            strcmp(key, A("number-columns-repeated")))
+            return 0;
     }
     return 1;
 }
@@ -973,66 +1019,79 @@ static int span_attrs(const XmlNode *n)
  * namespace declarations and the entire original child range verbatim.
  * A split of an imported empty covered cell supplies a real paragraph. */
 static int rewrite_cell(XmlTree *tree, const XmlNode *n, Buf *out,
-        int covered, int rows, int cols, const char *fallback)
+    int covered, int rows, int cols, const char *fallback)
 {
     const char *src = tree->raw[0], *name = covered ? "covered-table-cell" : "table-cell";
-    size_t a = n->start+1, z = a, prefix = 0, p, q, end, i;
+    size_t a = n->start + 1, z = a, prefix = 0, p, q, end, i;
     char ns[48];
     unsigned serial = 0;
-    while (z < n->open_end && !isspace((unsigned char)src[z]) &&
-            src[z] != '/' && src[z] != '>') {
-        if (src[z] == ':') prefix = z-a+1;
+    while (z < n->open_end && !isspace((unsigned char) src[z]) &&
+        src[z] != '/' && src[z] != '>') {
+        if (src[z] == ':')
+            prefix = z - a + 1;
         z++;
     }
-    if (z == a || n->open_end <= z) return 0;
+    if (z == a || n->open_end <= z)
+        return 0;
     str(out, "<");
-    add(out, src+a, prefix);
+    add(out, src + a, prefix);
     str(out, name);
     p = z;
-    end = n->open_end-1;
-    if (selfclose((XmlNode *)n)) end--;
+    end = n->open_end - 1;
+    if (selfclose((XmlNode *) n))
+        end--;
     /* The XML index stores each non-namespace attribute's quoted value
        interval. Remove span/repeat attributes including their names. */
     for (i = 0; i < n->na; i++) {
         const XmlAttr *at = &n->a[i];
         if (strcmp(at->name, A("number-columns-spanned")) &&
-                strcmp(at->name, A("number-rows-spanned")) &&
-                strcmp(at->name, A("number-columns-repeated"))) continue;
+            strcmp(at->name, A("number-rows-spanned")) &&
+            strcmp(at->name, A("number-columns-repeated")))
+            continue;
         if (at->start == NO_NODE || at->start <= p || at->end >= end)
             return 0;
-        q = at->start-1;
-        if (src[q] != '"' && src[q] != '\'') return 0;
-        while (q > p && isspace((unsigned char)src[q-1])) q--;
-        if (q <= p || src[--q] != '=') return 0;
-        while (q > p && isspace((unsigned char)src[q-1])) q--;
-        while (q > p && !isspace((unsigned char)src[q-1])) q--;
-        add(out, src+p, q-p);
-        p = at->end+1;
+        q = at->start - 1;
+        if (src[q] != '"' && src[q] != '\'')
+            return 0;
+        while (q > p && isspace((unsigned char) src[q - 1]))
+            q--;
+        if (q <= p || src[--q] != '=')
+            return 0;
+        while (q > p && isspace((unsigned char) src[q - 1]))
+            q--;
+        while (q > p && !isspace((unsigned char) src[q - 1]))
+            q--;
+        add(out, src + p, q - p);
+        p = at->end + 1;
     }
-    add(out, src+p, end-p);
+    add(out, src + p, end - p);
     if (rows > 1 || cols > 1 || (fallback && !xml_attr(n, A("style-name")))) {
-        do { snprintf(ns, sizeof ns, "oddspan%u", serial++); }
+        do {
+            snprintf(ns, sizeof ns, "oddspan%u", serial++);
+        }
         while (strstr(src, ns));
         fmt(out, " xmlns:%s=\"" NS_TABLE "\"", ns);
-        if (rows > 1) fmt(out, " %s:number-rows-spanned=\"%d\"", ns, rows);
-        if (cols > 1) fmt(out, " %s:number-columns-spanned=\"%d\"", ns, cols);
+        if (rows > 1)
+            fmt(out, " %s:number-rows-spanned=\"%d\"", ns, rows);
+        if (cols > 1)
+            fmt(out, " %s:number-columns-spanned=\"%d\"", ns, cols);
         if (fallback && !xml_attr(n, A("style-name"))) {
             fmt(out, " %s:style-name=\"", ns);
             escxml(out, fallback);
             str(out, "\"");
         }
     }
-    if (covered && selfclose((XmlNode *)n)) {
+    if (covered && selfclose((XmlNode *) n)) {
         str(out, "/>");
         return 1;
     }
     str(out, ">");
-    if (!selfclose((XmlNode *)n))
+    if (!selfclose((XmlNode *) n))
         range_raw(out, tree, n->open_end, n->close_start);
     if (!covered && n->first == NO_NODE)
         str(out, "<text:p xmlns:text=\"" NS_TXT "\"/>");
     str(out, "</");
-    add(out, src+a, prefix);
+    add(out, src + a, prefix);
     str(out, name);
     str(out, ">");
     return 1;
@@ -1043,13 +1102,13 @@ static int rewrite_cell(XmlTree *tree, const XmlNode *n, Buf *out,
  * No text is deleted; the original empty paragraph/style remains inside
  * each converted covered slot, so a subsequent split is reversible. */
 int struct_table_span(XmlTree *tree, size_t table, int row, int col,
-        int nr, int nc, int split, Buf *out)
+    int nr, int nc, int split, Buf *out)
 {
     TableMap map;
     const TableCell *anchor;
     const TableRow *ar;
-    size_t i,j,p=0;
-    int r,c,ok=0;
+    size_t i, j, p = 0;
+    int r, c, ok = 0;
     const char *fallback;
     Buf buffer = {0};
     for (i = 0; i < tree->count; i++)
@@ -1062,9 +1121,9 @@ int struct_table_span(XmlTree *tree, size_t table, int row, int col,
         err("Merge/split requires an explicit, unprotected rectangular grid");
         goto done;
     }
-    anchor = table_map_anchor(&map,row,col,&ar);
+    anchor = table_map_anchor(&map, row, col, &ar);
     if (!anchor || anchor->covered || anchor->ro || !ar ||
-            !span_attrs(&tree->n[anchor->node])) {
+        !span_attrs(&tree->n[anchor->node])) {
         err("Select an editable ordinary table cell");
         goto done;
     }
@@ -1078,27 +1137,27 @@ int struct_table_span(XmlTree *tree, size_t table, int row, int col,
             goto done;
         }
     } else if (row != ar->row || col != anchor->col || anchor->rspan != 1 ||
-            anchor->cspan != 1 || nr < 1 || nc < 1 || (nr == 1 && nc == 1)) {
+        anchor->cspan != 1 || nr < 1 || nc < 1 || (nr == 1 && nc == 1)) {
         err("Select the top-left unmerged cell and a rectangle of at least two cells");
         goto done;
     }
-    if (nr > 64 || nc > 64 || row > map.rows-nr+1 || col > map.cols-nc+1) {
+    if (nr > 64 || nc > 64 || row > map.rows - nr + 1 || col > map.cols - nc + 1) {
         err("Rectangle must fit the table (maximum 64 x 64)");
         goto done;
     }
     fallback = xml_attr(&tree->n[anchor->node], A("style-name"));
-    for (r=row; r<row+nr; r++) {
+    for (r = row; r < row + nr; r++) {
         const TableRow *rr = NULL;
-        const TableCell *cell = table_map_slot(&map,r,col,&rr);
+        const TableCell *cell = table_map_slot(&map, r, col, &rr);
         if (!cell || !rr || rr->ro || (!split &&
                 tree->n[rr->node].parent != tree->n[ar->node].parent)) {
             err("Protected row or header/body boundary");
             goto done;
         }
-        for (c=col; c<col+nc;) {
+        for (c = col; c < col + nc;) {
             const XmlNode *n;
-            cell = table_map_slot(&map,r,c,NULL);
-            if (!cell || cell->col != c || c+cell->repeat > col+nc) {
+            cell = table_map_slot(&map, r, c, NULL);
+            if (!cell || cell->col != c || c + cell->repeat > col + nc) {
                 err("Repeated or ambiguous cell in rectangle");
                 goto done;
             }
@@ -1109,13 +1168,13 @@ int struct_table_span(XmlTree *tree, size_t table, int row, int col,
             }
             if (cell != anchor) {
                 if (split) {
-                    if (!cell->covered || table_map_anchor(&map,r,c,NULL) != anchor ||
-                            !empty(tree,cell->node)) {
+                    if (!cell->covered || table_map_anchor(&map, r, c, NULL) != anchor ||
+                        !empty(tree, cell->node)) {
                         err("Covered cell contains protected or nonempty content");
                         goto done;
                     }
                 } else if (cell->covered || cell->ro || cell->rspan != 1 ||
-                        cell->cspan != 1 || cell->repeat != 1 || !empty(tree,cell->node)) {
+                    cell->cspan != 1 || cell->repeat != 1 || !empty(tree, cell->node)) {
                     err("Merge requires empty, unmerged cells except the top-left");
                     goto done;
                 }
@@ -1127,33 +1186,35 @@ int struct_table_span(XmlTree *tree, size_t table, int row, int col,
        every unrelated byte in content.xml. */
     for (i = 0; i < map.nr; i++) {
         const TableRow *rr = &map.row[i];
-        if (rr->row < row || rr->row >= row+nr) continue;
-        for (j = rr->first; j < rr->first+rr->count; j++) {
+        if (rr->row < row || rr->row >= row + nr)
+            continue;
+        for (j = rr->first; j < rr->first + rr->count; j++) {
             const TableCell *cell = &map.cell[j];
             const XmlNode *n = &tree->n[cell->node];
             int repeat;
-            if (cell->col < col || cell->col >= col+nc) continue;
-            range_raw(&buffer,tree,p,n->start);
+            if (cell->col < col || cell->col >= col + nc)
+                continue;
+            range_raw(&buffer, tree, p, n->start);
             repeat = split ? cell->repeat : 1;
             while (repeat--)
-                if (!rewrite_cell(tree,n,&buffer,!split && cell != anchor,
+                if (!rewrite_cell(tree, n, &buffer, !split && cell != anchor,
                         !split && cell == anchor ? nr : 1,
                         !split && cell == anchor ? nc : 1,
-                        split && cell != anchor && selfclose((XmlNode *)n) ? fallback : NULL)) {
+                        split && cell != anchor && selfclose((XmlNode *) n) ? fallback : NULL)) {
                     err("Cannot safely rewrite cell markup");
                     goto done;
                 }
             p = n->end;
         }
     }
-    range_raw(&buffer,tree,p,tree->len[0]);
-    if (buffer.n > MAX_XML || !doc_validate_xml(buffer.s,buffer.n)) {
+    range_raw(&buffer, tree, p, tree->len[0]);
+    if (buffer.n > MAX_XML || !doc_validate_xml(buffer.s, buffer.n)) {
         err("Merged/split table exceeds XML limits or is invalid");
         goto done;
     }
-    *out=buffer;
-    buffer.s=NULL;
-    ok=1;
+    *out = buffer;
+    buffer.s = NULL;
+    ok = 1;
 done:
     free(buffer.s);
     table_map_free(&map);
@@ -1197,8 +1258,7 @@ static int regular_row_change(XmlTree *tree, size_t table, int op, int row, Buf 
                     goto done;
                 }
                 remaining--;
-            }
-            else {
+            } else {
                 if (c->covered) {
                     err("Orphan covered cell");
                     goto done;
@@ -1248,7 +1308,8 @@ static int regular_row_change(XmlTree *tree, size_t table, int op, int row, Buf 
     /* New row inherits the selected row, cell and first paragraph style
        references. No content, IDs, bookmarks or formulas are cloned. */
     {
-        const char *s = xml_attr(&tree->n[r->node], A("style-name")), *def = xml_attr(&tree->n[r->node], A("default-cell-style-name"));
+        const char *s = xml_attr(&tree->n[r->node], A("style-name")), *def = xml_attr(&tree->n[r->node],
+            A("default-cell-style-name"));
         str(&buffer, "<table:table-row xmlns:table=\"" NS_TABLE "\" xmlns:office=\"" NS_OFF "\" xmlns:text=\"" NS_TXT "\"");
         if (s) {
             str(&buffer, " table:style-name=\"");
@@ -1300,7 +1361,8 @@ int struct_table_change(XmlTree *tree, size_t node, int op, int row, int col, Bu
     int nr, nc, r, decl = 0, ok = 0;
     Buf buffer = {0}, e = {0};
     for (i = 0; i < tree->count; i++)
-        if (tree->n[i].part == 0 && (xml_attr(&tree->n[i], A("formula")) || xml_attr(&tree->n[i], T("formula"))))
+        if (tree->n[i].part == 0 && (xml_attr(&tree->n[i], A("formula")) || xml_attr(&tree->n[i],
+                    T("formula"))))
             return fail("Formula references may depend on table dimensions");
     if (table == NO_NODE)
         return fail("No table at cursor");
@@ -1337,7 +1399,7 @@ int struct_table_change(XmlTree *tree, size_t node, int op, int row, int col, Bu
     if (decl) {
         int c = 0;
         for (i = tree->n[table].first; i != NO_NODE; i = tree->n[i].next)
-            if (tree_is(tree, i, A("table-column")) &&++c == col) {
+            if (tree_is(tree, i, A("table-column")) && ++c == col) {
                 XmlNode *n = &tree->n[i];
                 add(&buffer, tree->raw[0], op == 'c' ? n->end : n->start);
                 if (op == 'c')
@@ -1387,8 +1449,9 @@ int struct_node_move(XmlTree *tree, size_t node, int dir, Buf *out)
     size_t other = dir < 0 ? tree_prev(tree, node) : tree->n[node].next, a, z;
     Buf buffer = {0};
     int ok;
-    if (!bodypara(tree, node) || other == NO_NODE || !bodypara(tree, other) || !plain(tree, node) || !plain(tree,
-                other))
+    if (!bodypara(tree, node) || other == NO_NODE || !bodypara(tree, other) || !plain(tree, node) ||
+        !plain(tree,
+            other))
         return fail("Move supported between adjacent simple body paragraphs");
     a = dir < 0 ? other : node;
     z = dir < 0 ? node : other;
@@ -1431,22 +1494,27 @@ int struct_attribute(Doc *doc, XmlTree *tree, size_t node, const char *key, cons
                 return fail("Use portrait or landscape");
             return tree_patch_attribute(tree, node, key, value, out);
         }
-        if (!strcmp(key, X(NS_FO, "page-width")) || !strcmp(key, X(NS_FO, "page-height")) || !strcmp(key, X(NS_FO,
-                        "margin")) || !strcmp(key, X(NS_FO, "margin-left")) || !strcmp(key, X(NS_FO, "margin-right")) || !strcmp(key,
-                        X(NS_FO, "margin-top")) || !strcmp(key, X(NS_FO, "margin-bottom"))) {
+        if (!strcmp(key, X(NS_FO, "page-width")) || !strcmp(key, X(NS_FO, "page-height")) || !strcmp(key,
+                X(NS_FO,
+                    "margin")) || !strcmp(key, X(NS_FO, "margin-left")) || !strcmp(key, X(NS_FO, "margin-right")) ||
+            !strcmp(key,
+                X(NS_FO, "margin-top")) || !strcmp(key, X(NS_FO, "margin-bottom"))) {
             char *e;
             double x = strtod(value, &e);
-            if (e == value || !(x >= 0 && x < 100000) || ((!strcmp(key, X(NS_FO, "page-width")) || !strcmp(key, X(NS_FO,
-                                    "page-height"))) && x == 0) || !(strcmp(e, "cm") == 0 || strcmp(e, "mm") == 0 || strcmp(e, "in") == 0 || strcmp(e,
-                                "pt") == 0))
+            if (e == value || !(x >= 0 && x < 100000) || ((!strcmp(key, X(NS_FO, "page-width")) || !strcmp(key,
+                            X(NS_FO,
+                                "page-height"))) && x == 0) || !(strcmp(e, "cm") == 0 || strcmp(e, "mm") == 0 || strcmp(e,
+                        "in") == 0 || strcmp(e,
+                        "pt") == 0))
                 return fail("Use a nonnegative physical length, e.g. 2cm");
             return tree_patch_attribute(tree, node, key, value, out);
         }
     }
     if (n->part == 0 && tree_ancestor(tree, node, O("automatic-styles")) != NO_NODE)
         for (i = 0; i < P_N; i++)
-            if (!strcmp(n->name, propdefs[i].element) && !strcmp(key, propdefs[i].key) && i != P_FONT && style_value_valid(i,
-                        value))
+            if (!strcmp(n->name, propdefs[i].element) && !strcmp(key, propdefs[i].key) && i != P_FONT &&
+                style_value_valid(i,
+                    value))
                 return tree_patch_attribute(tree, node, key, value, out);
     return fail("Attribute is preserved but not editable by this version");
 }
@@ -1462,7 +1530,8 @@ static const XmlNode *canonical_style(XmlTree *tree, const char *name, const Xml
     for (i = 0; i < tree->count; i++) {
         const XmlNode *node = &tree->n[i];
         const char *s, *family;
-        if (node->part != 0 || !tree_is(tree, i, S("style")) || !tree_is(tree, node->parent, O("automatic-styles")))
+        if (node->part != 0 || !tree_is(tree, i, S("style")) || !tree_is(tree, node->parent,
+                O("automatic-styles")))
             continue;
         s = xml_attr(node, S("name"));
         family = xml_attr(node, S("family"));
@@ -1492,7 +1561,7 @@ static const XmlNode *canonical_style(XmlTree *tree, const char *name, const Xml
  * lexical namespace bindings in the comparison avoids conflating prefixes
  * or unknown extension properties with distinct meanings. */
 static int equal_except_value(const char *xml, size_t a, size_t az, const XmlAttr *attribute,
-        size_t b, size_t bz, const XmlAttr *bk)
+    size_t b, size_t bz, const XmlAttr *bk)
 {
     size_t left = attribute->start - a, right = az - attribute->end;
     return left == bk->start - b && right == bz - bk->end &&
@@ -1507,7 +1576,7 @@ static int canonical_span(XmlTree *tree, size_t i)
     XmlNode *node = &tree->n[i];
     size_t j;
     if (!tree_is(tree, i, T("span")) || node->na != 1 || strcmp(node->a[0].name, T("style-name")) ||
-            node->first == NO_NODE || selfclose(node) || !*node->a[0].value)
+        node->first == NO_NODE || selfclose(node) || !*node->a[0].value)
         return 0;
     for (j = node->first; j != NO_NODE; j = tree->n[j].next) {
         XmlNode *c = &tree->n[j];
@@ -1546,15 +1615,17 @@ size_t struct_canonicalize(Doc *doc, XmlTree *tree, size_t first, size_t last, B
     for (i = 0; i < tree->count; i++) {
         XmlNode *node = &tree->n[i];
         if (node->part != 0 || node->block == NO_NODE || node->block < first || node->block > last ||
-                !ispara(tree, i) || doc->b[node->block].ro)
+            !ispara(tree, i) || doc->b[node->block].ro)
             continue;
         for (j = node->first; j != NO_NODE; j = k) {
             k = tree->n[j].next;
             if (!canonical_span(tree, j))
                 continue;
-            while (k != NO_NODE && tree->n[j].end == tree->n[k].start && canonical_span(tree, k) && canonical_equal(tree,
-                        j, k)) {
-                if (out) add(out, xml + prev, tree->n[j].close_start - prev);
+            while (k != NO_NODE && tree->n[j].end == tree->n[k].start && canonical_span(tree, k) &&
+                canonical_equal(tree,
+                    j, k)) {
+                if (out)
+                    add(out, xml + prev, tree->n[j].close_start - prev);
                 prev = tree->n[k].open_end;
                 merged++;
                 j = k;

@@ -12,7 +12,7 @@ typedef struct {
 } FileList;
 void filelist_free(FileList *l);
 /* On failure keep the previous listing. Never changes process cwd.
- * Filter: 0 = documents, 1 = all regular files, 2 = PNG/JPEG images. */
+ * Filter: 0 = documents, 1 = all regular files, 2 = PNG/JPEG images, 3 = ODS, 4 = CSV/TSV. */
 int filelist_load(FileList *l, const char *dir, int all, int hidden, char *error, size_t cap);
 char *filelist_resolve(const char *dir, const char *name);
 char *filelist_join(const char *dir, const char *name);

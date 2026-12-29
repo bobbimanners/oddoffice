@@ -12,5 +12,5 @@ int psimage_load_node(Doc *doc, size_t node, PsImage *image);
 int psimage_level(Doc *doc, size_t node);
 int psimage_read_file(const char *path, Buf *raw, PsImage *image);
 void psimage_emit(FILE *out, const PsImage *image, double x, double y,
-        double width, double height);
+    double width, double height);
 #endif

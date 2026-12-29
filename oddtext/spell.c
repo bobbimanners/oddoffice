@@ -12,9 +12,9 @@ int spell_letter(uint32_t c)
         return 1;
     /* Latin-1 remains usable even on old C-locale console systems. */
     if ((c >= 0xc0 && c <= 0xd6) || (c >= 0xd8 && c <= 0xf6) ||
-            (c >= 0xf8 && c <= 0xff))
+        (c >= 0xf8 && c <= 0xff))
         return 1;
-    return c > 127 && (uint32_t)(wint_t)c == c && iswalpha((wint_t)c);
+    return c > 127 && (uint32_t)(wint_t) c == c && iswalpha((wint_t) c);
 }
 
 int spell_apostrophe(uint32_t c)
@@ -25,10 +25,10 @@ int spell_apostrophe(uint32_t c)
 static uint32_t spell_lower(uint32_t c)
 {
     if ((c >= 'A' && c <= 'Z') || (c >= 0xc0 && c <= 0xd6) ||
-            (c >= 0xd8 && c <= 0xde))
+        (c >= 0xd8 && c <= 0xde))
         return c + 32;
-    if ((uint32_t)(wint_t)c == c)
-        return (uint32_t)towlower((wint_t)c);
+    if ((uint32_t)(wint_t) c == c)
+        return (uint32_t) towlower((wint_t) c);
     return c;
 }
 
@@ -62,7 +62,7 @@ bad:
 
 static int compare(const void *a, const void *b)
 {
-    return strcmp(*(const char *const *)a, *(const char *const *)b);
+    return strcmp(*(const char *const *) a, *(const char *const *) b);
 }
 
 void spell_free(SpellDict *dict)
@@ -76,7 +76,8 @@ static int dict_line(SpellDict *dict, size_t **offset, size_t *cap, char *line)
 {
     char *key = spell_key(line);
     if (!key)
-        return 1; /* blank, comment, affix record or unsupported token */
+        return 1;
+    /* blank, comment, affix record or unsupported token */
     if (dict->count >= WORD_LIMIT || dict->words.n + strlen(key) + 1 > DICT_LIMIT) {
         free(key);
         return 0;
@@ -105,7 +106,7 @@ int spell_load(SpellDict *dict, const char *path)
     if (!path || !*path || !strcmp(path, "auto")) {
         for (i = 0; i < sizeof defaults / sizeof defaults[0]; i++)
             if (stat(defaults[i], &st) == 0 && S_ISREG(st.st_mode) &&
-                    (f = fopen(defaults[i], "rb")) != NULL)
+                (f = fopen(defaults[i], "rb")) != NULL)
                 break;
         if (!f) {
             err("No word list. Set spell_dictionary in preferences.");
@@ -117,7 +118,7 @@ int spell_load(SpellDict *dict, const char *path)
         err("Cannot read spelling word list: %s", path);
         return 0;
     }
-    if (st.st_size < 0 || st.st_size > (off_t)DICT_LIMIT) {
+    if (st.st_size < 0 || st.st_size > (off_t) DICT_LIMIT) {
         err("Spelling word list exceeds 4 MiB limit");
         fclose(f);
         return 0;
@@ -141,7 +142,7 @@ int spell_load(SpellDict *dict, const char *path)
         } else if (!c || n == sizeof line - 1)
             skip = 1;
         else if (!skip)
-            line[n++] = (char)c;
+            line[n++] = (char) c;
     }
     if (ok && !skip && n) {
         if (line[n - 1] == '\r')
@@ -154,7 +155,7 @@ int spell_load(SpellDict *dict, const char *path)
     fclose(f);
     if (!ok || !dict->count) {
         err(ok ? "Spelling word list contains no usable words" :
-                "Spelling word list unreadable or exceeds size limit");
+            "Spelling word list unreadable or exceeds size limit");
         free(offset);
         spell_free(dict);
         return 0;
@@ -189,11 +190,11 @@ int spell_has(const SpellDict *dict, const char *key)
 }
 
 static void suggest(const SpellDict *dict, const char *key, const char *candidate,
-        char output[SPELL_SUGGESTIONS][SPELL_WORD_MAX + 1], size_t *count)
+    char output[SPELL_SUGGESTIONS][SPELL_WORD_MAX + 1], size_t *count)
 {
     size_t i;
     if (*count >= SPELL_SUGGESTIONS || !strcmp(key, candidate) ||
-            !spell_has(dict, candidate))
+        !spell_has(dict, candidate))
         return;
     for (i = 0; i < *count; i++)
         if (!strcmp(output[i], candidate))
@@ -204,7 +205,7 @@ static void suggest(const SpellDict *dict, const char *key, const char *candidat
 /* One-edit suggestions via binary lookups, not a dictionary-wide distance
  * scan. Transpositions first. This avoids quadratic work on a 486. */
 size_t spell_suggest(const SpellDict *dict, const char *key,
-        char output[SPELL_SUGGESTIONS][SPELL_WORD_MAX + 1])
+    char output[SPELL_SUGGESTIONS][SPELL_WORD_MAX + 1])
 {
     char candidate[SPELL_WORD_MAX + 1], c;
     const char *letters = "abcdefghijklmnopqrstuvwxyz'";
@@ -213,7 +214,8 @@ size_t spell_suggest(const SpellDict *dict, const char *key,
         return 0;
     for (i = 0; i < n; i++)
         if (!strchr(letters, key[i]))
-            return 0; /* lookup is multilingual; suggestions currently Latin ASCII */
+            return 0;
+    /* lookup is multilingual; suggestions currently Latin ASCII */
     for (i = 0; i + 1 < n && count < SPELL_SUGGESTIONS; i++) {
         strcpy(candidate, key);
         c = candidate[i];

@@ -1,30 +1,6 @@
 #ifndef ODDTEXT_H
 #define ODDTEXT_H
-/* NFS may supply 64-bit inode numbers even for small files. Keep the
- * libc stat/readdir ABI consistent across all translation units. */
-#ifndef _FILE_OFFSET_BITS
-#define _FILE_OFFSET_BITS 64
-#endif
-#define _POSIX_C_SOURCE 200809L
-#define _XOPEN_SOURCE 700
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <stdint.h>
-#include <sys/stat.h>
-#include <stdarg.h>
-#define NS_OFF "urn:oasis:names:tc:opendocument:xmlns:office:1.0"
-#define NS_TXT "urn:oasis:names:tc:opendocument:xmlns:text:1.0"
-#define NS_STY "urn:oasis:names:tc:opendocument:xmlns:style:1.0"
-#define NS_FO "urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"
-#define NS_SVG "urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0"
-#define NS_DRAW "urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"
-#define NS_TABLE "urn:oasis:names:tc:opendocument:xmlns:table:1.0"
-#define NS_XLINK "http://www.w3.org/1999/xlink"
-#define NS_META "urn:oasis:names:tc:opendocument:xmlns:meta:1.0"
-#define NS_DC "http://purl.org/dc/elements/1.1/"
-#define NS_XML "http://www.w3.org/XML/1998/namespace"
-#define NS_MAN "urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"
+#include "odf.h"
 #define MIME "application/vnd.oasis.opendocument.text"
 #define BOLD 1
 #define ITALIC 2
@@ -34,28 +10,8 @@
 #define SUB 32
 #define LIST_STEP_PT 24
 #define LIST_GAP_PT 5
-#define MAX_XML (32u*1024u*1024u)
-/* Growable, NUL-terminated byte buffer: n excludes the terminator. */
-typedef struct {
-    char *s;
-    size_t n, cap;
-} Buf;
-void *xmalloc(size_t n);
-void *xrealloc(void *p, size_t n);
-char *xs(const char *s);
-char *xn(const char *s, size_t n);
-void add(Buf *b, const char *s, size_t n);
-void str(Buf *b, const char *s);
-void fmt(Buf *b, const char *f, ...);
-void utfput(Buf *b, uint32_t ch);
-uint32_t utfget(const char *s, size_t n, size_t *i);
-void escxml(Buf *b, const char *s);
-void err(const char *f, ...);
-extern char error_msg[512];
 void busy_begin(const char *label, int bottom);
 void busy_end(void);
-#define NO_NODE ((size_t)-1)
-typedef struct XmlTree XmlTree;
 /* One Unicode code point and its index into the document path table. */
 typedef struct {
     uint32_t ch;
@@ -83,7 +39,8 @@ typedef struct {
     size_t version, source;
     Property *prop;
     size_t nprop, cprop;
-    char *raw; /* Immutable generated XML style subtree. */
+    char *raw;
+    /* Immutable generated XML style subtree. */
 } Style;
 typedef struct {
     char *name, *family;
@@ -113,13 +70,40 @@ typedef struct {
     int kind, para;
 } PropDef;
 enum {
-    P_FONT, P_SIZE, P_WEIGHT, P_ITALIC, P_UNDER, P_COLOUR, P_BG, P_ALIGN, P_LEFT, P_RIGHT, P_FIRST, P_TOP, P_BOTTOM,
-    P_LINE, P_BREAK, P_BREAK_AFTER, P_KEEP_NEXT, P_KEEP_TOGETHER, P_ORPHANS, P_WIDOWS, P_TAB_DISTANCE, P_TABS, P_STRIKE, P_POSITION, P_N
+    P_FONT,
+    P_SIZE,
+    P_WEIGHT,
+    P_ITALIC,
+    P_UNDER,
+    P_COLOUR,
+    P_BG,
+    P_ALIGN,
+    P_LEFT,
+    P_RIGHT,
+    P_FIRST,
+    P_TOP,
+    P_BOTTOM,
+    P_LINE,
+    P_BREAK,
+    P_BREAK_AFTER,
+    P_KEEP_NEXT,
+    P_KEEP_TOGETHER,
+    P_ORPHANS,
+    P_WIDOWS,
+    P_TAB_DISTANCE,
+    P_TABS,
+    P_STRIKE,
+    P_POSITION,
+    P_N
 };
 extern const PropDef propdefs[P_N];
 
 enum {
-    ATOM_NONE, ATOM_OBJECT, ATOM_LINK, ATOM_FOOTNOTE, ATOM_ENDNOTE
+    ATOM_NONE,
+    ATOM_OBJECT,
+    ATOM_LINK,
+    ATOM_FOOTNOTE,
+    ATOM_ENDNOTE
 };
 /* Nested inline markup. Atomic paths own opaque XML and are not split. */
 typedef struct {
@@ -132,14 +116,18 @@ typedef struct {
     char *xml, *styles_xml;
     size_t len, styles_len, auto_start, auto_end, body_start, text_end, font_end;
     int auto_present, font_present, tracked;
-    Block *b;                   /* Projected blocks, in document order. */
+    Block *b;
+    /* Projected blocks, in document order. */
     size_t n, cap;
     Style *styles;
-    size_t ns, cs;              /* Style count and capacity. */
+    size_t ns, cs;
+    /* Style count and capacity. */
     Path *paths;
-    size_t np, cp;              /* Path count and capacity. */
+    size_t np, cp;
+    /* Path count and capacity. */
     Face *faces;
-    size_t nf, cf;              /* Font-face count and capacity. */
+    size_t nf, cf;
+    /* Font-face count and capacity. */
     unsigned serial;
     StyleVersion *versions;
     size_t nv, cv, version, version_bytes;
@@ -176,7 +164,7 @@ int doc_postscript(Doc *d, FILE *out, unsigned *warnings);
 void postscript_warnings(unsigned flags, Buf *out);
 char *print_temp(Doc *d, unsigned *warnings);
 int print_run(const char *command, const char *path, int output);
-int print_preview(const char *command,const char *path);
+int print_preview(const char *command, const char *path);
 int doc_pdf(Doc *d, int fd, unsigned *warnings);
 int page_setup_values(Doc *d, Buf *out);
 int page_setup_patch(Doc *d, const char *spec, Buf *out);
@@ -234,47 +222,19 @@ int package_tree(const char *file);
 int package_raw(const char *file, const char *member);
 int package_recover(const char *file);
 
-typedef struct {
-    char *name, *value;
-    size_t start, end;
-} XmlAttr;
-typedef struct {
-    char *name, *value;
-    size_t parent, first, last, next, start, open_end, close_start, end;
-    XmlAttr *a;
-    size_t na;
-    int kind, part, truncated;
-    int list_depth, list_end; /* Document projection: completed numbered lists. */
-    unsigned depth;
-    size_t block; /* Editing projection, or NO_NODE. */
-} XmlNode;
-enum {
-    XN_PART, XN_ELEMENT, XN_TEXT, XN_COMMENT, XN_PI, XN_FILE, XN_ERROR
-};
-struct XmlTree {
-    XmlNode *n;
-    size_t count, cap;
-    char *raw[5];
-    size_t len[5];
-    int limited;
-};
-const char *xml_attr(const XmlNode *n, const char *key);
-const char *xml_short(const char *expanded, Buf *tmp);
-#define XML_TREE_LIMIT 250000u
-size_t tree_add_node(XmlTree *t, int kind, int part, size_t parent, const char *name, const char *value);
-int xml_validate(const char *xml, size_t len);
-int tree_parse(XmlTree *t, int part, const char *member, const char *xml, size_t len);
 int tree_build(Doc *d, XmlTree *t, int all);
-void tree_free(XmlTree *t);
 void tree_label(const XmlNode *n, Buf *out, int full);
 void tree_print(const XmlTree *t, FILE *f);
 int tree_manage_named(Doc *d, const char *name, const char *family, const char *label, Buf *out);
-int tree_edit_named(Doc *d, const char *name, const char *family, const char *elem, const char *key, const char *value,
-        Buf *out);
+int tree_edit_named(Doc *d, const char *name, const char *family, const char *elem, const char *key,
+    const char *value,
+    Buf *out);
 int tree_insert_face(Buf *xml, const char *name, const char *family);
-int tree_set_table_style(Doc *d, XmlTree *t, size_t node, const char *family, const char *elem, const char *key, const char *value, Buf *out);
-int tree_clone_style(Doc *d, const char *old, const char *family, const char *newname, const char *elem, const char *key, const char *value,
-        Buf *out, char **reuse);
+int tree_set_table_style(Doc *d, XmlTree *t, size_t node, const char *family, const char *elem, const char *key,
+    const char *value, Buf *out);
+int tree_clone_style(Doc *d, const char *old, const char *family, const char *newname, const char *elem, const char *key,
+    const char *value,
+    Buf *out, char **reuse);
 int tree_diagnose(XmlTree *t, const char *entries, FILE *out);
 int tree_patch_attribute(XmlTree *t, size_t node, const char *key, const char *value, Buf *out);
 int tree_replace(XmlTree *t, int part, size_t a, size_t z, const char *data, size_t len, Buf *out);
@@ -309,8 +269,8 @@ typedef struct {
     size_t nr, nc, cr, cc;
     int rows, cols;
 } TableMap;
-size_t table_column_node(XmlTree *t,size_t table,int col,int *before,int *repeat);
-int table_column_width(Doc *d,XmlTree *t,size_t table,int col,int cols,const char *value,Buf *out);
+size_t table_column_node(XmlTree *t, size_t table, int col, int *before, int *repeat);
+int table_column_width(Doc *d, XmlTree *t, size_t table, int col, int cols, const char *value, Buf *out);
 int table_map_build(XmlTree *t, size_t table, TableMap *m);
 void table_map_free(TableMap *m);
 const TableCell *table_map_slot(const TableMap *m, int row, int col, const TableRow **r);

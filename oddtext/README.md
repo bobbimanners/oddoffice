@@ -62,3 +62,10 @@ see the manual's installation chapter.
 - [TESTING.md](TESTING.md) — practical testing checklist.
 
 For bugs and feature requests, please use [GitHub Issues](https://github.com/bobbimanners/oddtext/issues).
+
+## Repository layout
+
+Oddtext is now part of the Oddoffice source tree. Build from this directory
+with `make`, or from the parent with `make oddtext`. Shared ODF primitives
+are in `../common`. Oddsheet is independently buildable and is not a runtime
+dependency.

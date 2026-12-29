@@ -94,8 +94,9 @@ static void mouse_mode(int on)
 static void configure_mouse(Editor *editor)
 {
     const char *t = getenv("TERM");
-    int auto_on = t && (strstr(t, "xterm") || strstr(t, "rxvt") || strstr(t, "screen") || strstr(t, "tmux") || strstr(t,
-                "kitty") || strstr(t, "alacritty") || strstr(t, "foot"));
+    int auto_on = t && (strstr(t, "xterm") || strstr(t, "rxvt") || strstr(t, "screen") || strstr(t, "tmux") ||
+        strstr(t,
+            "kitty") || strstr(t, "alacritty") || strstr(t, "foot"));
     mouse_mode(editor->cfg.mouse == 1 || (editor->cfg.mouse == 0 && auto_on));
 }
 
@@ -197,7 +198,8 @@ static void recovery_tick(Editor *editor, int force)
     }
     if (!force && !editor->recovery_interval)
         return;
-    if (!force && editor->recovery_rev == editor->rev && editor->snapshot_epoch == editor->recovery_epoch && editor->recovery_path)
+    if (!force && editor->recovery_rev == editor->rev && editor->snapshot_epoch == editor->recovery_epoch &&
+        editor->recovery_path)
         return;
     if (!editor->recovery_due)
         editor->recovery_due = now + editor->recovery_interval;
@@ -233,7 +235,7 @@ static int readbyte(int ms)
     ssize_t result;
     fd_set set;
     struct timeval timeout;
-    for (;;) {
+    for (; ;) {
         if (stop_flag)
             return -1;
         if (resize_flag)
@@ -268,9 +270,9 @@ static int resize_deferred;
 static int key_tail_byte(int timeout)
 {
     int k;
-    while((k=readbyte(timeout))==-2) {
-        resize_flag=0;
-        resize_deferred=1;
+    while ((k = readbyte(timeout)) == -2) {
+        resize_flag = 0;
+        resize_deferred = 1;
     }
     return k;
 }
@@ -279,11 +281,12 @@ static int key_tail_byte(int timeout)
 static int key(void)
 {
     int byte;
-    if(resize_deferred) {
-        resize_deferred=0;resize_flag=0;
+    if (resize_deferred) {
+        resize_deferred = 0;
+        resize_flag = 0;
         return K_RESIZE;
     }
-    byte=readbyte(-1);
+    byte = readbyte(-1);
     if (byte == -2) {
         resize_flag = 0;
         return K_RESIZE;
@@ -550,8 +553,9 @@ static int block_prefix(Block *block, char *out, size_t cap)
     if (cap < 2)
         return 0;
     if (block->table != NO_NODE) {
-        snprintf(out, cap, "[%d,%d%s] ", block->table_row, block->table_col, (block->table_rrepeat > 1 || block->table_crepeat > 1) ? "*" : (block->table_rspan > 1
-                    || block->table_cspan > 1) ? "+" : "");
+        snprintf(out, cap, "[%d,%d%s] ", block->table_row, block->table_col, (block->table_rrepeat > 1 ||
+                block->table_crepeat > 1) ? "*" : (block->table_rspan > 1
+                || block->table_cspan > 1) ? "+" : "");
         n = strlen(out);
     }
     if (block->list != NO_NODE && n < cap - 1) {
@@ -601,7 +605,8 @@ static void layout_one(Editor *editor, size_t bi)
             size_t i = p, last = p, z, next;
             int w = 0, lastw = 0, hard = 0, transition = 0;
             pending = 0;
-            if (editor->reveal && p < block->n && ((!p && block->g[p].path) || (p && block->g[p].path != block->g[p - 1].path)))
+            if (editor->reveal && p < block->n && ((!p && block->g[p].path) || (p &&
+                        block->g[p].path != block->g[p - 1].path)))
                 lineadd(editor, (Line){bi, p, p, p, 0, 3});
             for (; i < block->n; i++) {
                 uint32_t c = block->g[i].ch;
@@ -658,7 +663,7 @@ static void layout(Editor *editor)
         if (!editor->reveal && !editor->d->plain && prev != NO_NODE) {
             Block *a = &editor->d->b[prev];
             if ((a->n || a->ro) && (block->n || block->ro) &&
-                    (a->list == NO_NODE || a->list != block->list))
+                (a->list == NO_NODE || a->list != block->list))
                 lineadd(editor, (Line){prev, a->n, a->n, a->n, 0, 1});
         }
         prev = bi;
@@ -802,78 +807,13 @@ static void color(Editor *editor, Buf *buffer, int role)
  * The alternate characters are terminal decoration, never document data. */
 static int border_mode(Editor *editor)
 {
-    const char *t = getenv("TERM");
-    int mode = editor->cfg.borders;
-    if (mode != BORDER_AUTO)
-        return mode == BORDER_UNICODE && editor->ascii ? BORDER_ASCII : mode;
-    if (!t || !*t || !strcmp(t, "dumb"))
-        return BORDER_ASCII;
-    if (!strncmp(t, "linux", 5))
-        return editor->ascii ? BORDER_VT100 : BORDER_UNICODE;
-    if (strstr(t, "xterm") || strstr(t, "rxvt") || strstr(t, "screen") || strstr(t, "tmux") || strstr(t, "vt") || strstr(t,
-                "ansi") || strstr(t, "kitty") || strstr(t, "alacritty") || strstr(t, "foot"))
-        return BORDER_VT100;
-    return BORDER_ASCII;
+    return appearance_mode(editor->cfg.borders, !editor->ascii);
 }
 
 /* Emit a border glyph in the selected drawing convention. */
 static void line_art(Editor *editor, Buf *buffer, char ch, int n)
 {
-    int mode = border_mode(editor);
-    uint32_t u = (unsigned char) ch;
-    char ascii = '+';
-    if (n <= 0)
-        return;
-    switch (ch) {
-    case 'l':
-        u = 0x250c;
-        break;
-    case 'k':
-        u = 0x2510;
-        break;
-    case 'm':
-        u = 0x2514;
-        break;
-    case 'j':
-        u = 0x2518;
-        break;
-    case 'q':
-        u = 0x2500;
-        ascii = '-';
-        break;
-    case 'x':
-        u = 0x2502;
-        ascii = '|';
-        break;
-    case 't':
-        u = 0x251c;
-        break;
-    case 'u':
-        u = 0x2524;
-        break;
-    case 'w':
-        u = 0x252c;
-        break;
-    case 'v':
-        u = 0x2534;
-        break;
-    case 'n':
-        u = 0x253c;
-        break;
-    }
-    if (mode == BORDER_VT100) {
-        str(buffer, "\033(0");
-        while (n-- > 0)
-            add(buffer, &ch, 1);
-        str(buffer, "\033(B");
-    }
-    else if (mode == BORDER_UNICODE) {
-        while (n-- > 0)
-            utfput(buffer, u);
-    }
-    else
-        while (n-- > 0)
-            add(buffer, &ascii, 1);
+    appearance_art(buffer, border_mode(editor), ch, n);
 }
 
 /* Draw a horizontal dialog border. */
@@ -975,8 +915,9 @@ static void paint_line(Editor *editor, Buf *buffer, Line *line)
                     if (line->blank == 2 && blk->list != NO_NODE)
                         fmt(&code, "list level %d item %d | ", blk->list_level, blk->list_number);
                     if (line->blank == 2 && blk->table != NO_NODE)
-                        fmt(&code, "cell %d,%d%s%s | ", blk->table_row, blk->table_col, (blk->table_rspan > 1 || blk->table_cspan > 1) ? " merged" : "",
-                                (blk->table_rrepeat > 1 || blk->table_crepeat > 1) ? " repeated" : "");
+                        fmt(&code, "cell %d,%d%s%s | ", blk->table_row, blk->table_col, (blk->table_rspan > 1 ||
+                                blk->table_cspan > 1) ? " merged" : "",
+                            (blk->table_rrepeat > 1 || blk->table_crepeat > 1) ? " repeated" : "");
                     style_summary(editor->d, blk, path, &code, 1);
                 }
                 str(&code, "]");
@@ -1010,7 +951,8 @@ static void paint_line(Editor *editor, Buf *buffer, Line *line)
     }
     {
         char pre[64];
-        int pw = block_prefix(blk, pre, (size_t) editor->width < sizeof pre ? (size_t) editor->width : sizeof pre);
+        int pw = block_prefix(blk, pre,
+            (size_t) editor->width < sizeof pre ? (size_t) editor->width : sizeof pre);
         pad(buffer, editor->margin - (ro && line->a == 0));
         if (pw) {
             if (!line->a) {
@@ -1177,7 +1119,8 @@ static void pane_prepare(Editor *editor)
         if (outline_heading(&editor->d->b[i])) {
             if (editor->pane_count == editor->pane_cap) {
                 editor->pane_cap = editor->pane_cap ? editor->pane_cap * 2 : 32;
-                editor->pane_headings = xrealloc(editor->pane_headings, editor->pane_cap * sizeof *editor->pane_headings);
+                editor->pane_headings = xrealloc(editor->pane_headings,
+                    editor->pane_cap * sizeof *editor->pane_headings);
             }
             if (i <= editor->pos.b)
                 active = editor->pane_count;
@@ -1200,13 +1143,13 @@ static void pane_line(Editor *editor, Buf *out, int y)
     if (!y) {
         color(editor, out, C_BAR);
         safe_text(editor, out, " Outline", width);
-    }
-    else if (editor->pane_top + (size_t) y - 1 < editor->pane_count) {
+    } else if (editor->pane_top + (size_t) y - 1 < editor->pane_count) {
         size_t idx = editor->pane_top + (size_t) y - 1, at = editor->pane_headings[idx], j;
         Block *block = &editor->d->b[at];
         Buf title = {0};
         int indent = (block->heading - 1)*2;
-        int active = at <= editor->pos.b && (idx + 1 == editor->pane_count || editor->pane_headings[idx + 1] > editor->pos.b);
+        int active = at <= editor->pos.b && (idx + 1 == editor->pane_count ||
+            editor->pane_headings[idx + 1] > editor->pos.b);
         if (indent > width / 3)
             indent = width / 3;
         color(editor, out, active ? C_SELECT : C_NORMAL);
@@ -1253,7 +1196,7 @@ static void render(Editor *editor)
         editor->top = cl - height + 1;
     str(&out, "\033[?25l");
     color(editor, &buffer, C_BAR);
-    str(&buffer, "\033[2K Oddtext 0.9.9pl6 ");
+    str(&buffer, "\033[2K Oddtext 0.9.9pl7 ");
     str(&buffer, editor->d->plain ? (doc_text_loss(editor->d) ? "[TXT+fmt] " : "[TXT] ") : "[ODT] ");
     if (editor->d->file) {
         const char *s = strrchr(editor->d->file, '/');
@@ -1306,8 +1249,10 @@ static void render(Editor *editor)
             str(&flags, "U ");
         if (bits & STRIKE)
             str(&flags, "S ");
-        if(bits&SUPER) str(&flags,"Sup ");
-        if(bits&SUB) str(&flags,"Sub ");
+        if (bits&SUPER)
+            str(&flags, "Sup ");
+        if (bits&SUB)
+            str(&flags, "Sub ");
         if (blk->inline_edit)
             str(&flags, "INLINE LOCK ");
         else if (blk->ro)
@@ -1347,8 +1292,7 @@ static void render(Editor *editor)
             safe_text(editor, &buffer, para.s, pw);
             str(&buffer, " ");
             safe_text(editor, &buffer, chars.s, cw);
-        }
-        else
+        } else
             safe_text(editor, &buffer, para.s, room);
         free(flags.s);
         free(para.s);
@@ -1438,7 +1382,7 @@ static void change(Editor *editor)
     editor->layout_dirty = 1;
     push(editor, &editor->undo);
     histfree(&editor->redo);
-    editor->rev =++editor->clock;
+    editor->rev = ++editor->clock;
 }
 
 /* Restore a snapshot from one history and move the current state to the other. */
@@ -1501,8 +1445,9 @@ static int commit_structure(Editor *editor, Buf *xml, int part, size_t target)
         message(editor, "Document too large for a reversible structural edit");
         return 0;
     }
-    ok = part == 0 ? doc_rebase(editor->d, xml) : part == 1 ? doc_style_revision(editor->d, xml) : part == 3 ? doc_meta_revision(editor->d,
-            xml) : 0;
+    ok = part == 0 ? doc_rebase(editor->d, xml) : part == 1 ? doc_style_revision(editor->d,
+        xml) : part == 3 ? doc_meta_revision(editor->d,
+        xml) : 0;
     if (!ok) {
         histfree(&history);
         message(editor, "%s", error_msg);
@@ -1514,7 +1459,7 @@ static int commit_structure(Editor *editor, Buf *xml, int part, size_t target)
     editor->undo.a[editor->undo.n++] = snap;
     editor->undo.bytes += snap.bytes;
     histfree(&editor->redo);
-    editor->rev =++editor->clock;
+    editor->rev = ++editor->clock;
     editor->layout_dirty = 1;
     editor->top = 0;
     editor->typing = editor->selecting = editor->group = 0;
@@ -1599,8 +1544,7 @@ static void movement(Editor *editor, int k)
         }
         editor->pos.b = i;
         editor->pos.p = k == K_DOC_HOME ? 0 : editor->d->b[i].n;
-    }
-    else if (k == K_LEFT || k == K_SL || k == K_WORDL) {
+    } else if (k == K_LEFT || k == K_SL || k == K_WORDL) {
         if (editor->pos.p) {
             editor->pos.p--;
             if (k == K_WORDL) {
@@ -1613,8 +1557,7 @@ static void movement(Editor *editor, int k)
             editor->pos.b = next;
             editor->pos.p = editor->d->b[next].n;
         }
-    }
-    else if (k == K_RIGHT || k == K_SR || k == K_WORDR) {
+    } else if (k == K_RIGHT || k == K_SR || k == K_WORDR) {
         if (editor->pos.p < block->n) {
             editor->pos.p++;
             if (k == K_WORDR) {
@@ -1627,8 +1570,7 @@ static void movement(Editor *editor, int k)
             editor->pos.b = next;
             editor->pos.p = 0;
         }
-    }
-    else if (k == K_PARAPREV || k == K_PARANEXT) {
+    } else if (k == K_PARAPREV || k == K_PARANEXT) {
         if (k == K_PARAPREV && editor->pos.p)
             editor->pos.p = 0;
         else {
@@ -1638,14 +1580,14 @@ static void movement(Editor *editor, int k)
                 editor->pos.p = 0;
             }
         }
-    }
-    else if (k == K_HOME)
+    } else if (k == K_HOME)
         editor->pos.p = line->a;
     else if (k == K_END)
         editor->pos.p = line->z;
     else {
         long t = (long) cl;
-        int delta = (k == K_UP || k == K_SU) ? -1 : (k == K_DOWN || k == K_SD) ? 1 : k == K_PGUP ? -(editor->rows - 5) : editor->rows - 5;
+        int delta = (k == K_UP || k == K_SU) ? -1 : (k == K_DOWN ||
+            k == K_SD) ? 1 : k == K_PGUP ? -(editor->rows - 5) : editor->rows - 5;
         int dir = delta < 0 ? -1 : 1, w = 0, want;
         if (editor->preferred < 0)
             editor->preferred = col_for(editor, line, editor->pos.p);
@@ -1669,8 +1611,9 @@ static void movement(Editor *editor, int k)
                 w += cw;
                 editor->pos.p++;
             }
-            if (editor->pos.p == line->z && line->z == line->next && t + 1 < (long) editor->nl && !editor->lines[t + 1].blank
-                    && editor->lines[t + 1].b == line->b && editor->pos.p > line->a)
+            if (editor->pos.p == line->z && line->z == line->next && t + 1 < (long) editor->nl &&
+                !editor->lines[t + 1].blank
+                && editor->lines[t + 1].b == line->b && editor->pos.p > line->a)
                 editor->pos.p--;
         }
         vertical = 1;
@@ -1712,8 +1655,9 @@ static int range_safe(Editor *editor, Pos position, Pos z)
     Doc *d = editor->d;
     for (i = position.b; i <= z.b; i++) {
         Block *block = &d->b[i];
-        if (!block->hidden && (block->parent != d->b[position.b].parent || block->ro || block->invisible || (position.b != z.b
-                        && !block->style_safe))) {
+        if (!block->hidden && (block->parent != d->b[position.b].parent || block->ro || block->invisible ||
+                (position.b != z.b
+                    && !block->style_safe))) {
             message(editor, "Selection includes protected XML structure");
             return 0;
         }
@@ -1772,7 +1716,8 @@ static void format(Editor *editor, unsigned bit)
                 message(editor, "Selection includes read-only block");
                 return;
             }
-        on = !(glyph_bits(editor->d, &editor->d->b[position.b], position.p < editor->d->b[position.b].n ? editor->d->b[position.b].g[position.p].path : 0)&bit);
+        on = !(glyph_bits(editor->d, &editor->d->b[position.b],
+                position.p < editor->d->b[position.b].n ? editor->d->b[position.b].g[position.p].path : 0)&bit);
         change(editor);
         for (i = position.b; i <= z.b; i++) {
             b = &editor->d->b[i];
@@ -1784,7 +1729,8 @@ static void format(Editor *editor, unsigned bit)
                     unsigned old = b->g[j].path;
                     if (old != prev) {
                         prev = old;
-                        out = !!(glyph_bits(editor->d, b, old)&bit) != on ? style_overlay(editor->d, old, bit, on) : old;
+                        out = !!(glyph_bits(editor->d, b, old)&bit) != on ? style_overlay(editor->d, old, bit,
+                            on) : old;
                     }
                     b->g[j].path = out;
                     b->changed = 1;
@@ -1792,13 +1738,13 @@ static void format(Editor *editor, unsigned bit)
             }
         }
         message(editor, "Selection formatted");
-    }
-    else if (editable(editor)) {
+    } else if (editable(editor)) {
         unsigned old = curpath(editor);
         on = !(glyph_bits(editor->d, b, old)&bit);
         editor->path = style_overlay(editor->d, old, bit, on);
         editor->typing = 1;
-        message(editor, "%s %s for typing", bit == BOLD ? "Bold" : bit == ITALIC ? "Italic" : bit == STRIKE ? "Strikethrough" : bit == SUPER ? "Superscript" : bit == SUB ? "Subscript" : "Underline", on ? "on" : "off");
+        message(editor, "%s %s for typing",
+            bit == BOLD ? "Bold" : bit == ITALIC ? "Italic" : bit == STRIKE ? "Strikethrough" : bit == SUPER ? "Superscript" : bit == SUB ? "Subscript" : "Underline", on ? "on" : "off");
     }
 }
 
@@ -1844,8 +1790,9 @@ static void clipboard(Editor *editor, int cut)
     if (editor->clipcount == 1)
         message(editor, "%lu characters %s", (unsigned long) editor->clipn, cut ? "cut" : "copied");
     else
-        message(editor, "%lu characters, %lu paragraphs %s", (unsigned long) editor->clipn, (unsigned long) editor->clipcount,
-                cut ? "cut" : "copied");
+        message(editor, "%lu characters, %lu paragraphs %s", (unsigned long) editor->clipn,
+            (unsigned long) editor->clipcount,
+            cut ? "cut" : "copied");
 }
 
 /* Insert clipboard content subject to structural editing constraints. */
@@ -1882,14 +1829,13 @@ static int paste_contents(Editor *editor, const Block *clip, size_t count, size_
          * the portable paragraph style; an inline paste never restyles
          * the surrounding text. Plain paste keeps destination formatting. */
         if (mode == 1 && !block->n && block->style_safe &&
-                block->list == NO_NODE && (*clip[0].style || clip[0].heading))
+            block->list == NO_NODE && (*clip[0].style || clip[0].heading))
             doc_restyle(editor->d, editor->pos.b, clip[0].style, clip[0].heading);
         block = &editor->d->b[editor->pos.b];
         glyph_insert(block, at, clip[0].g, clip[0].n);
         block->changed = 1;
         editor->pos.p += clip[0].n;
-    }
-    else {
+    } else {
         deststyle = xs(block->style);
         destheading = block->heading;
         nt = block->n - at;
@@ -1900,7 +1846,7 @@ static int paste_contents(Editor *editor, const Block *clip, size_t count, size_
         glyph_insert(block, block->n, clip[0].g, clip[0].n);
         block->changed = 1;
         if (!at && block->style_safe && mode != 2 &&
-                (mode == 0 || *clip[0].style || clip[0].heading))
+            (mode == 0 || *clip[0].style || clip[0].heading))
             doc_restyle(editor->d, editor->pos.b, clip[0].style, clip[0].heading);
         for (i = 1; i < count; i++) {
             Block n = new_block(&editor->d->b[editor->pos.b]);
@@ -1924,7 +1870,7 @@ static int paste_contents(Editor *editor, const Block *clip, size_t count, size_
     editor->selecting = editor->typing = 0;
     editor->preferred = -1;
     message(editor, "Pasted %lu characters (%lu paragraph%s)", (unsigned long) glyphs, (unsigned long) count,
-            count == 1 ? "" : "s");
+        count == 1 ? "" : "s");
     return 1;
 }
 
@@ -1955,7 +1901,7 @@ static void copy_shared(Editor *editor, int cut)
     else
         editor->selecting = 0;
     message(editor, "Shared clipboard: %s %lu characters%s", cut ? "cut" : "copied",
-            (unsigned long)glyphs, approx ? " (formatting approximated)" : "");
+        (unsigned long) glyphs, approx ? " (formatting approximated)" : "");
 }
 
 static void paste_shared(Editor *editor, int plain)
@@ -1971,8 +1917,8 @@ static void paste_shared(Editor *editor, int plain)
         return;
     }
     if (paste_contents(editor, clip.b, clip.count, clip.glyphs, plain ? 2 : 1))
-        message(editor, "Shared clipboard: pasted %lu characters%s", (unsigned long)clip.glyphs,
-                plain ? " as text" : clip.approx ? " (formatting approximated)" : "");
+        message(editor, "Shared clipboard: pasted %lu characters%s", (unsigned long) clip.glyphs,
+            plain ? " as text" : clip.approx ? " (formatting approximated)" : "");
     shared_clip_free(&clip);
 }
 
@@ -2011,8 +1957,9 @@ static int inline_text_edit(Editor *editor, int remove, int back, uint32_t c)
     for (i = lo; i < hi; i++)
         if (atom_at(doc, block, i))
             goto protected;
-    if (lo == hi && lo && atom_at(doc, block, lo) && atom_at(doc, block, lo - 1) && path_atom(doc, block->g[lo].path) == path_atom(doc,
-                block->g[lo - 1].path))
+    if (lo == hi && lo && atom_at(doc, block, lo) && atom_at(doc, block, lo - 1) && path_atom(doc,
+            block->g[lo].path) == path_atom(doc,
+            block->g[lo - 1].path))
         goto protected;
     glyph.ch = c;
     glyph.path = 0;
@@ -2035,7 +1982,7 @@ static int inline_text_edit(Editor *editor, int remove, int back, uint32_t c)
     editor->selecting = editor->typing = 0;
     editor->preferred = -1;
     return 1;
-    protected:
+protected:
     message(editor, "Protected inline object: edit using Insert or ODT structure");
     return 1;
 }
@@ -2216,23 +2163,23 @@ static void remove_char(Editor *editor, int back)
     if (!block->n && block->list == NO_NODE && !block->heading) {
         size_t prev = adjacent(editor, editor->pos.b, -1), following = adjacent(editor, editor->pos.b, 1);
         if (prev < editor->pos.b && following > editor->pos.b && editor->d->b[prev].list != NO_NODE &&
-                editor->d->b[following].list != NO_NODE && editor->d->b[prev].list != editor->d->b[following].list &&
-                !editor->d->b[prev].list_ordered && !editor->d->b[following].list_ordered) {
+            editor->d->b[following].list != NO_NODE &&
+            editor->d->b[prev].list != editor->d->b[following].list &&
+            !editor->d->b[prev].list_ordered && !editor->d->b[following].list_ordered) {
             join_list_groups(editor);
             return;
         }
     }
     if ((back && editor->pos.p) || (!back && editor->pos.p < block->n)) {
         change(editor);
-        at = back ?--editor->pos.p : editor->pos.p;
+        at = back ? --editor->pos.p : editor->pos.p;
         glyph_delete(block, at, 1);
         block->changed = 1;
         if (local && block->n) {
             editor->layout_dirty = 2;
             editor->dirty_block = editor->pos.b;
         }
-    }
-    else {
+    } else {
         size_t first, second;
         next = adjacent(editor, editor->pos.b, back ? -1 : 1);
         if (next == editor->pos.b)
@@ -2240,7 +2187,8 @@ static void remove_char(Editor *editor, int back)
         first = back ? next : editor->pos.b;
         second = back ? editor->pos.b : next;
         at = editor->d->b[first].n;
-        if (editor->d->b[first].list != NO_NODE && editor->d->b[second].list != NO_NODE && editor->d->b[first].item != editor->d->b[second].item) {
+        if (editor->d->b[first].list != NO_NODE && editor->d->b[second].list != NO_NODE &&
+            editor->d->b[first].item != editor->d->b[second].item) {
             join_items(editor, first, second);
             return;
         }
@@ -2248,7 +2196,7 @@ static void remove_char(Editor *editor, int back)
         push(editor, &editor->undo);
         if (doc_join(editor->d, first, second)) {
             histfree(&editor->redo);
-            editor->rev =++editor->clock;
+            editor->rev = ++editor->clock;
             editor->layout_dirty = 1;
             editor->pos.b = first;
             editor->pos.p = at;
@@ -2275,7 +2223,7 @@ static char *prompt_line(Editor *editor, const char *label, const char *initial)
     int k;
     dimensions(editor);
     str(&input, initial ? initial : "");
-    for (;;) {
+    for (; ;) {
         Buf buffer = {0}, out = {0};
         size_t start = 0;
         int avail = editor->cols - (int) strlen(label) - 2;
@@ -2333,54 +2281,58 @@ static char *prompt_detail(Editor *editor, const char *label, const char *initia
     dimensions(editor);
     str(&input, initial ? initial : "");
     cursor = input.n;
-    for (;;) {
+    for (; ;) {
         Buf out = {0}, field = {0};
         w = editor->cols - 4;
-        if (w > 92) w = 92;
+        if (w > 92)
+            w = 92;
         x = (editor->cols - w) / 2 + 1;
         y = (editor->rows - 7) / 2 + 1;
         avail = w - 4;
-        inputrow = strlen(label) > (size_t)avail ? y+3 : y+2;
+        inputrow = strlen(label) > (size_t) avail ? y + 3 : y + 2;
         if (fresh) {
             int row;
             str(&out, "\033[?25l");
             color(editor, &out, C_MENU);
             box_rule(editor, &out, x, y, w, 'l', 'k', " Input ");
             for (row = 1; row <= 5; row++) {
-                fmt(&out, "\033[%d;%dH", y+row, x);
+                fmt(&out, "\033[%d;%dH", y + row, x);
                 line_art(editor, &out, 'x', 1);
-                pad(&out, w-2);
+                pad(&out, w - 2);
                 line_art(editor, &out, 'x', 1);
             }
-            fmt(&out, "\033[%d;%dH", y+1, x+2);
-            if(inputrow==y+3) {
-                size_t n=avail;
-                Buf part={0};
-                while(n && label[n]!=' ') n--;
-                if(!n) n=avail;
-                add(&part,label,n);
-                safe_text(editor,&out,part.s,avail);
+            fmt(&out, "\033[%d;%dH", y + 1, x + 2);
+            if (inputrow == y + 3) {
+                size_t n = avail;
+                Buf part = {0};
+                while (n && label[n] != ' ')
+                    n--;
+                if (!n)
+                    n = avail;
+                add(&part, label, n);
+                safe_text(editor, &out, part.s, avail);
                 free(part.s);
-                fmt(&out,"\033[%d;%dH",y+2,x+2);
-                safe_text(editor,&out,label+n+(label[n]==' '),avail);
-            } else safe_text(editor, &out, label, avail);
-            fmt(&out, "\033[%d;%dH", inputrow+1, x+2);
+                fmt(&out, "\033[%d;%dH", y + 2, x + 2);
+                safe_text(editor, &out, label + n + (label[n] == ' '), avail);
+            } else
+                safe_text(editor, &out, label, avail);
+            fmt(&out, "\033[%d;%dH", inputrow + 1, x + 2);
             safe_text(editor, &out, hint ? hint : "", avail);
-            fmt(&out, "\033[%d;%dH", y+5, x+2);
+            fmt(&out, "\033[%d;%dH", y + 5, x + 2);
             safe_text(editor, &out, "Enter OK   Esc Cancel   Ctrl-U Clear", avail);
-            box_rule(editor, &out, x, y+6, w, 'm', 'j', NULL);
+            box_rule(editor, &out, x, y + 6, w, 'm', 'j', NULL);
             fresh = 0;
         }
         start = 0;
         col = 0;
         {
-            size_t i=0;
+            size_t i = 0;
             while (i < cursor)
                 col += widthch(editor, utfget(input.s, cursor, &i), col);
         }
         while (start < cursor && col >= avail)
-            col -= widthch(editor,utfget(input.s,cursor,&start),0);
-        fmt(&out, "\033[%d;%dH", inputrow, x+2);
+            col -= widthch(editor, utfget(input.s, cursor, &start), 0);
+        fmt(&out, "\033[%d;%dH", inputrow, x + 2);
         color(editor, &out, C_MENU_SEL);
         safe_text(editor, &field, input.s + start, avail);
         str(&out, field.s ? field.s : "");
@@ -2389,49 +2341,62 @@ static char *prompt_detail(Editor *editor, const char *label, const char *initia
             int cells = 0;
             while (i < field.n)
                 cells += widthch(editor, utfget(field.s, field.n, &i), cells);
-            pad(&out, avail-cells);
+            pad(&out, avail - cells);
         }
         color(editor, &out, C_MENU);
-        fmt(&out, "\033[%d;%dH\033[?25h", inputrow, x+2+col);
+        fmt(&out, "\033[%d;%dH\033[?25h", inputrow, x + 2 + col);
         outall(out.s, out.n);
-        free(field.s); free(out.s);
+        free(field.s);
+        free(out.s);
         k = key();
         if (k == K_ESC || k == CTRL('G') || k == K_EOF) {
             free(input.s);
             input.s = NULL;
             break;
         }
-        if (k == K_RESIZE) { dimensions(editor); outall("\033[2J",4); fresh = 1; continue; }
-        if (k == '\r' || k == '\n') break;
-        if (k == K_HOME) cursor = 0;
-        else if (k == K_END) cursor = input.n;
+        if (k == K_RESIZE) {
+            dimensions(editor);
+            outall("\033[2J", 4);
+            fresh = 1;
+            continue;
+        }
+        if (k == '\r' || k == '\n')
+            break;
+        if (k == K_HOME)
+            cursor = 0;
+        else if (k == K_END)
+            cursor = input.n;
         else if (k == K_LEFT || k == 127 || k == CTRL('H')) {
             size_t old = cursor;
             if (cursor) {
-                do { cursor--; } while (cursor && ((unsigned char)input.s[cursor]&0xc0)==0x80);
+                do {
+                    cursor--;
+                } while (cursor && ((unsigned char) input.s[cursor]&0xc0) == 0x80);
                 if (k != K_LEFT) {
-                    memmove(input.s+cursor,input.s+old,input.n-old+1);
-                    input.n -= old-cursor;
+                    memmove(input.s + cursor, input.s + old, input.n - old + 1);
+                    input.n -= old - cursor;
                 }
             }
         } else if (k == K_RIGHT || k == K_DEL) {
             size_t old = cursor;
             if (cursor < input.n) {
-                utfget(input.s,input.n,&cursor);
+                utfget(input.s, input.n, &cursor);
                 if (k == K_DEL) {
-                    memmove(input.s+old,input.s+cursor,input.n-cursor+1);
-                    input.n -= cursor-old;
+                    memmove(input.s + old, input.s + cursor, input.n - cursor + 1);
+                    input.n -= cursor - old;
                     cursor = old;
                 }
             }
-        } else if (k == CTRL('U')) { cursor = input.n = 0; input.s[0] = 0; }
-        else if (k >= 32 && k < 0x110000 && input.n < 4096) {
+        } else if (k == CTRL('U')) {
+            cursor = input.n = 0;
+            input.s[0] = 0;
+        } else if (k >= 32 && k < 0x110000 && input.n < 4096) {
             Buf glyph = {0};
             size_t old = input.n;
-            utfput(&glyph, (uint32_t)k);
-            add(&input,glyph.s,glyph.n);
-            memmove(input.s+cursor+glyph.n,input.s+cursor,old-cursor);
-            memcpy(input.s+cursor,glyph.s,glyph.n);
+            utfput(&glyph, (uint32_t) k);
+            add(&input, glyph.s, glyph.n);
+            memmove(input.s + cursor + glyph.n, input.s + cursor, old - cursor);
+            memcpy(input.s + cursor, glyph.s, glyph.n);
             cursor += glyph.n;
             free(glyph.s);
         }
@@ -2442,7 +2407,7 @@ static char *prompt_detail(Editor *editor, const char *label, const char *initia
 
 static char *prompt(Editor *editor, const char *label, const char *initial)
 {
-    return prompt_detail(editor,label,initial,NULL);
+    return prompt_detail(editor, label, initial, NULL);
 }
 
 /* Staged multi-field dialogs. The form owns its inputs, and the caller can
@@ -2458,8 +2423,8 @@ typedef struct {
     int choice, nchoices;
 } FormField;
 
-typedef int (*FormCheck)(FormField *, void *);
-typedef int (*FormShortcut)(FormField *, int, void *);
+typedef int(*FormCheck)(FormField *, void *);
+typedef int(*FormShortcut)(FormField *, int, void *);
 
 static void form_set(FormField *field, const char *value)
 {
@@ -2525,21 +2490,30 @@ static int form_key(FormField *field, int k)
     size_t old = field->cursor;
     if (field->nchoices) {
         int i = field->choice;
-        if (k == K_LEFT) i = (i + field->nchoices - 1) % field->nchoices;
-        else if (k == K_RIGHT || k == ' ') i = (i + 1) % field->nchoices;
-        else if (k == K_HOME) i = 0;
-        else if (k == K_END) i = field->nchoices - 1;
-        else return 0;
+        if (k == K_LEFT)
+            i = (i + field->nchoices - 1) % field->nchoices;
+        else if (k == K_RIGHT || k == ' ')
+            i = (i + 1) % field->nchoices;
+        else if (k == K_HOME)
+            i = 0;
+        else if (k == K_END)
+            i = field->nchoices - 1;
+        else
+            return 0;
         field->choice = i;
         form_set(field, field->choices[i]);
         return 1;
     }
-    if (k == K_HOME) field->cursor = 0;
-    else if (k == K_END) field->cursor = v->n;
+    if (k == K_HOME)
+        field->cursor = 0;
+    else if (k == K_END)
+        field->cursor = v->n;
     else if (k == K_LEFT || k == 127 || k == CTRL('H')) {
         if (field->cursor) {
-            do { field->cursor--; } while (field->cursor &&
-                    ((unsigned char)v->s[field->cursor] & 0xc0) == 0x80);
+            do {
+                field->cursor--;
+            } while (field->cursor &&
+                ((unsigned char) v->s[field->cursor] & 0xc0) == 0x80);
             if (k != K_LEFT) {
                 memmove(v->s + field->cursor, v->s + old, v->n - old + 1);
                 v->n -= old - field->cursor;
@@ -2561,13 +2535,14 @@ static int form_key(FormField *field, int k)
     } else if (k >= 32 && k < 0x110000 && v->n < 4096) {
         Buf glyph = {0};
         size_t len = v->n;
-        utfput(&glyph, (uint32_t)k);
+        utfput(&glyph, (uint32_t) k);
         add(v, glyph.s, glyph.n);
         memmove(v->s + field->cursor + glyph.n, v->s + field->cursor, len - field->cursor);
         memcpy(v->s + field->cursor, glyph.s, glyph.n);
         field->cursor += glyph.n;
         free(glyph.s);
-    } else return 0;
+    } else
+        return 0;
     return 1;
 }
 
@@ -2588,48 +2563,66 @@ static void form_fill(Editor *editor, Buf *out, const char *s, int width)
  * picker. Escape returns to the form without altering the staged choice. */
 static void form_choice_list(Editor *editor, FormField *field)
 {
-    int selected=field->choice,top=0,k,y,h,i;
-    for (;;) {
-        Buf out={0};
-        h=editor->rows-4;
-        if(selected<top) top=selected;
-        if(selected>=top+h) top=selected-h+1;
-        if(top>field->nchoices-h) top=field->nchoices>h?field->nchoices-h:0;
-        modal_title(editor,&out,field->label);
-        for(y=0;y<h&&top+y<field->nchoices;y++) {
-            i=top+y;
-            fmt(&out,"\033[%d;2H",y+3);
-            color(editor,&out,i==selected?C_SELECT:C_NORMAL);
-            form_fill(editor,&out,field->choices[i],editor->cols-3);
+    int selected = field->choice, top = 0, k, y, h, i;
+    for (; ;) {
+        Buf out = {0};
+        h = editor->rows - 4;
+        if (selected < top)
+            top = selected;
+        if (selected >= top + h)
+            top = selected - h + 1;
+        if (top > field->nchoices - h)
+            top = field->nchoices > h ? field->nchoices - h : 0;
+        modal_title(editor, &out, field->label);
+        for (y = 0; y < h && top + y < field->nchoices; y++) {
+            i = top + y;
+            fmt(&out, "\033[%d;2H", y + 3);
+            color(editor, &out, i == selected ? C_SELECT : C_NORMAL);
+            form_fill(editor, &out, field->choices[i], editor->cols - 3);
         }
-        color(editor,&out,C_BAR);
-        fmt(&out,"\033[%d;1H\033[2K ",editor->rows);
-        safe_text(editor,&out,"Arrows / PgUp / PgDn   Enter choose   Esc cancel",editor->cols-2);
-        outall(out.s,out.n);free(out.s);
-        k=key();
-        if(k==K_ESC||k==K_EOF||k==CTRL('G')) break;
-        if(k==K_RESIZE) {dimensions(editor);continue;}
-        if(k==K_MOUSE) {
-            if(mouse.wheel) k=mouse.wheel<0?K_UP:K_DOWN;
-            else if(!mouse.release&&!mouse.motion&&mouse.button==0&&mouse.y>=3&&mouse.y<3+h&&top+mouse.y-3<field->nchoices) {
-                selected=top+mouse.y-3;continue;
-            } else continue;
+        color(editor, &out, C_BAR);
+        fmt(&out, "\033[%d;1H\033[2K ", editor->rows);
+        safe_text(editor, &out, "Arrows / PgUp / PgDn   Enter choose   Esc cancel", editor->cols - 2);
+        outall(out.s, out.n);
+        free(out.s);
+        k = key();
+        if (k == K_ESC || k == K_EOF || k == CTRL('G'))
+            break;
+        if (k == K_RESIZE) {
+            dimensions(editor);
+            continue;
         }
-        if(k=='\r'||k=='\n') {
-            field->choice=selected;
-            form_set(field,field->choices[selected]);
+        if (k == K_MOUSE) {
+            if (mouse.wheel)
+                k = mouse.wheel < 0 ? K_UP : K_DOWN;
+            else if (!mouse.release && !mouse.motion && mouse.button == 0 && mouse.y >= 3 && mouse.y < 3 + h &&
+                top + mouse.y - 3 < field->nchoices) {
+                selected = top + mouse.y - 3;
+                continue;
+            } else
+                continue;
+        }
+        if (k == '\r' || k == '\n') {
+            field->choice = selected;
+            form_set(field, field->choices[selected]);
             break;
         }
-        if(k==K_UP&&selected>0) selected--;
-        else if(k==K_DOWN&&selected+1<field->nchoices) selected++;
-        else if(k==K_HOME) selected=0;
-        else if(k==K_END) selected=field->nchoices-1;
-        else if(k==K_PGUP) selected=selected>h?selected-h:0;
-        else if(k==K_PGDN) selected=selected+h<field->nchoices?selected+h:field->nchoices-1;
+        if (k == K_UP && selected > 0)
+            selected--;
+        else if (k == K_DOWN && selected + 1 < field->nchoices)
+            selected++;
+        else if (k == K_HOME)
+            selected = 0;
+        else if (k == K_END)
+            selected = field->nchoices - 1;
+        else if (k == K_PGUP)
+            selected = selected > h ? selected - h : 0;
+        else if (k == K_PGDN)
+            selected = selected + h < field->nchoices ? selected + h : field->nchoices - 1;
     }
     /* Clear the picker before restoring the form, so no stale rows
      * remain around the centred dialog. */
-    outall("\033[2J",4);
+    outall("\033[2J", 4);
     screenfree(editor);
 }
 
@@ -2637,125 +2630,164 @@ static void form_choice_list(Editor *editor, FormField *field)
  * it supplies a diagnostic via err(). FormShortcut may update fields
  * for a dialog-specific action, e.g. selecting a paper-size preset. */
 static int form_run(Editor *editor, const char *title, FormField *fields, int n,
-        const char *intro, FormCheck check, FormShortcut shortcut, void *ctx)
+    const char *intro, FormCheck check, FormShortcut shortcut, void *ctx)
 {
-    int sel = form_move(fields, n, n-1, 1), top = 0, fresh = 1, accepted = 0;
+    int sel = form_move(fields, n, n - 1, 1), top = 0, fresh = 1, accepted = 0;
     char problem[512] = "";
     if (sel < 0) {
         message(editor, "No simple editable fields; original preserved");
         return 0;
     }
     dimensions(editor);
-    for (;;) {
+    for (; ;) {
         Buf out = {0};
         int w = editor->cols - 2, x, y, labelw = 0, rowh, visible, h, r, i, row, vx, vw, caret, k;
         int help, buttons;
-        if (w > 86) w = 86;
+        if (w > 86)
+            w = 86;
         rowh = w < 47 ? 2 : 1;
-        visible = (editor->rows-6)/rowh;
-        if (visible < 1) visible = 1;
-        if (visible > n) visible = n;
-        h = visible*rowh+5;
-        x = (editor->cols-w)/2+1;
-        y = (editor->rows-h)/2+1;
-        if (sel < top) top = sel;
-        if (sel >= top+visible) top = sel-visible+1;
-        if (top > n-visible) top = n-visible;
-        for (i=0;i<n;i++)
-            if ((int)strlen(fields[i].label)>labelw) labelw=strlen(fields[i].label);
-        if (labelw > w/2) labelw=w/2;
-        vx = rowh==2 ? x+2 : x+3+labelw;
-        vw = x+w-2-vx;
-        help = y+2+visible*rowh;
-        buttons = help+1;
+        visible = (editor->rows - 6) / rowh;
+        if (visible < 1)
+            visible = 1;
+        if (visible > n)
+            visible = n;
+        h = visible*rowh + 5;
+        x = (editor->cols - w) / 2 + 1;
+        y = (editor->rows - h) / 2 + 1;
+        if (sel < top)
+            top = sel;
+        if (sel >= top + visible)
+            top = sel - visible + 1;
+        if (top > n - visible)
+            top = n - visible;
+        for (i = 0; i < n; i++)
+            if ((int) strlen(fields[i].label) > labelw)
+                labelw = strlen(fields[i].label);
+        if (labelw > w / 2)
+            labelw = w / 2;
+        vx = rowh == 2 ? x + 2 : x + 3 + labelw;
+        vw = x + w - 2 - vx;
+        help = y + 2 + visible*rowh;
+        buttons = help + 1;
         str(&out, "\033[?25l");
         if (fresh) {
-            color(editor,&out,C_MENU);
-            box_rule(editor,&out,x,y,w,'l','k',title);
-            for (r=1;r<h-1;r++) {
-                fmt(&out,"\033[%d;%dH",y+r,x);
-                line_art(editor,&out,'x',1);
-                pad(&out,w-2);
-                line_art(editor,&out,'x',1);
+            color(editor, &out, C_MENU);
+            box_rule(editor, &out, x, y, w, 'l', 'k', title);
+            for (r = 1; r < h - 1; r++) {
+                fmt(&out, "\033[%d;%dH", y + r, x);
+                line_art(editor, &out, 'x', 1);
+                pad(&out, w - 2);
+                line_art(editor, &out, 'x', 1);
             }
-            fmt(&out,"\033[%d;%dH",y+1,x+2);
-            if (n>visible) fmt(&out,"%d-%d of %d  ",top+1,top+visible,n);
-            safe_text(editor,&out,intro ? intro : w<47?"Tab: fields":"Tab / Up / Down: fields  Ctrl-U: clear",
-                    w-4-(n>visible?14:0));
-            fmt(&out,"\033[%d;%dH",buttons,x+2);
-            safe_text(editor,&out,"[ OK ] [ Cancel ]  Enter / Esc",w-4);
-            box_rule(editor,&out,x,y+h-1,w,'m','j',NULL);
+            fmt(&out, "\033[%d;%dH", y + 1, x + 2);
+            if (n > visible)
+                fmt(&out, "%d-%d of %d  ", top + 1, top + visible, n);
+            safe_text(editor, &out, intro ? intro : w < 47 ? "Tab: fields" : "Tab / Up / Down: fields  Ctrl-U: clear",
+                w - 4 - (n > visible ? 14 : 0));
+            fmt(&out, "\033[%d;%dH", buttons, x + 2);
+            safe_text(editor, &out, "[ OK ] [ Cancel ]  Enter / Esc", w - 4);
+            box_rule(editor, &out, x, y + h - 1, w, 'm', 'j', NULL);
         }
-        for (i=top;i<top+visible;i++) {
+        for (i = top; i < top + visible; i++) {
             FormField *f = &fields[i];
-            int editing = i==sel;
-            if (!fresh && !editing) continue;
-            row = y+2+(i-top)*rowh;
+            int editing = i == sel;
+            if (!fresh && !editing)
+                continue;
+            row = y + 2 + (i - top)*rowh;
             if (fresh) {
-                fmt(&out,"\033[%d;%dH",row,x+2);
-                color(editor,&out,f->locked?C_DISABLED:C_MENU);
-                form_fill(editor,&out,f->label,rowh==2?w-4:labelw);
+                fmt(&out, "\033[%d;%dH", row, x + 2);
+                color(editor, &out, f->locked ? C_DISABLED : C_MENU);
+                form_fill(editor, &out, f->label, rowh == 2 ? w - 4 : labelw);
             }
-            fmt(&out,"\033[%d;%dH",row+rowh-1,vx);
-            color(editor,&out,f->locked?C_DISABLED:editing?C_MENU_SEL:C_MENU);
+            fmt(&out, "\033[%d;%dH", row + rowh - 1, vx);
+            color(editor, &out, f->locked ? C_DISABLED : editing ? C_MENU_SEL : C_MENU);
             if (f->locked)
-                form_fill(editor,&out,"(Protected - unchanged)",vw);
+                form_fill(editor, &out, "(Protected - unchanged)", vw);
             else if (f->nchoices) {
                 Buf choice = {0};
-                fmt(&choice,"< %s >",f->value.s);
-                form_fill(editor,&out,choice.s,vw);
+                fmt(&choice, "< %s >", f->value.s);
+                form_fill(editor, &out, choice.s, vw);
                 free(choice.s);
             } else {
-                if (editing) form_caret(editor,f,vw);
-                form_fill(editor,&out,f->value.s+f->start,vw);
+                if (editing)
+                    form_caret(editor, f, vw);
+                form_fill(editor, &out, f->value.s + f->start, vw);
             }
         }
-        color(editor,&out,C_MENU);
-        fmt(&out,"\033[%d;%dH",help,x+2);
-        form_fill(editor,&out,*problem?problem:fields[sel].hint ? fields[sel].hint : "",w-4);
-        caret = fields[sel].nchoices ? 0 : form_caret(editor,&fields[sel],vw);
-        row=y+2+(sel-top)*rowh+rowh-1;
-        fmt(&out,"\033[%d;%dH\033[?25h",row,vx+caret);
-        outall(out.s,out.n);free(out.s);
-        fresh=0;
-        k=key();
-        if(k==K_ESC||k==K_EOF||k==CTRL('G')) break;
-        if(k==K_RESIZE) {
+        color(editor, &out, C_MENU);
+        fmt(&out, "\033[%d;%dH", help, x + 2);
+        form_fill(editor, &out, *problem ? problem : fields[sel].hint ? fields[sel].hint : "", w - 4);
+        caret = fields[sel].nchoices ? 0 : form_caret(editor, &fields[sel], vw);
+        row = y + 2 + (sel - top)*rowh + rowh - 1;
+        fmt(&out, "\033[%d;%dH\033[?25h", row, vx + caret);
+        outall(out.s, out.n);
+        free(out.s);
+        fresh = 0;
+        k = key();
+        if (k == K_ESC || k == K_EOF || k == CTRL('G'))
+            break;
+        if (k == K_RESIZE) {
             dimensions(editor);
-            outall("\033[2J",4);
-            fresh=1;
+            outall("\033[2J", 4);
+            fresh = 1;
             continue;
         }
-        if(k==K_MOUSE) {
-            if(mouse.wheel) k=mouse.wheel<0?K_UP:K_DOWN;
-            else if(mouse.release||mouse.motion||mouse.button!=0) continue;
-            else if(mouse.x>x&&mouse.x<x+w-1&&mouse.y>=y+2&&mouse.y<help) {
-                i=top+(mouse.y-y-2)/rowh;
-                if(i<n&&!fields[i].locked) {
-                    if(i==sel&&fields[i].nchoices) k=K_RIGHT;
-                    else {sel=i;fresh=1;problem[0]=0;continue;}
-                } else continue;
-            } else if(mouse.y==buttons&&mouse.x>=x+2&&mouse.x<x+8) k='\r';
-            else if(mouse.y==buttons&&mouse.x>=x+9&&mouse.x<x+19) break;
-            else continue;
+        if (k == K_MOUSE) {
+            if (mouse.wheel)
+                k = mouse.wheel < 0 ? K_UP : K_DOWN;
+            else if (mouse.release || mouse.motion || mouse.button != 0)
+                continue;
+            else if (mouse.x > x && mouse.x < x + w - 1 && mouse.y >= y + 2 && mouse.y < help) {
+                i = top + (mouse.y - y - 2) / rowh;
+                if (i < n && !fields[i].locked) {
+                    if (i == sel && fields[i].nchoices)
+                        k = K_RIGHT;
+                    else {
+                        sel = i;
+                        fresh = 1;
+                        problem[0] = 0;
+                        continue;
+                    }
+                } else
+                    continue;
+            } else if (mouse.y == buttons && mouse.x >= x + 2 && mouse.x < x + 8)
+                k = '\r';
+            else if (mouse.y == buttons && mouse.x >= x + 9 && mouse.x < x + 19)
+                break;
+            else
+                continue;
         }
-        if(k=='\r'||k=='\n') {
-            int bad=check?check(fields,ctx):-1;
-            if(bad<0) {accepted=1;break;}
-            if(bad<n&&!fields[bad].locked) sel=bad;
-            snprintf(problem,sizeof problem,"%s",error_msg);
-            fresh=1;
+        if (k == '\r' || k == '\n') {
+            int bad = check ? check(fields, ctx) : -1;
+            if (bad < 0) {
+                accepted = 1;
+                break;
+            }
+            if (bad < n && !fields[bad].locked)
+                sel = bad;
+            snprintf(problem, sizeof problem, "%s", error_msg);
+            fresh = 1;
             continue;
         }
-        if(k=='\t'||k==K_DOWN||k==K_UP||k==K_BTAB) {
-            sel=form_move(fields,n,sel,k==K_UP||k==K_BTAB?-1:1);
-            fresh=1;problem[0]=0;continue;
+        if (k == '\t' || k == K_DOWN || k == K_UP || k == K_BTAB) {
+            sel = form_move(fields, n, sel, k == K_UP || k == K_BTAB ? -1 : 1);
+            fresh = 1;
+            problem[0] = 0;
+            continue;
         }
-        if(k==K_F4&&fields[sel].nchoices) {
-            form_choice_list(editor,&fields[sel]);fresh=1;problem[0]=0;continue;
+        if (k == K_F4 && fields[sel].nchoices) {
+            form_choice_list(editor, &fields[sel]);
+            fresh = 1;
+            problem[0] = 0;
+            continue;
         }
-        if(shortcut&&shortcut(fields,k,ctx)) {fresh=1;problem[0]=0;continue;}
-        if(form_key(&fields[sel],k)) problem[0]=0;
+        if (shortcut && shortcut(fields, k, ctx)) {
+            fresh = 1;
+            problem[0] = 0;
+            continue;
+        }
+        if (form_key(&fields[sel], k))
+            problem[0] = 0;
     }
     screenfree(editor);
     return accepted;
@@ -2763,24 +2795,29 @@ static int form_run(Editor *editor, const char *title, FormField *fields, int n,
 
 /* A pair of separate integer fields replaces the old "rows columns"
  * syntax. Validation happens before leaving the form. */
-typedef struct {int rows, cols, maxrows, maxcols, merging;} GridInput;
+typedef struct {
+    int rows, cols, maxrows, maxcols, merging;
+} GridInput;
 
 static int grid_check(FormField *field, void *context)
 {
-    GridInput *g=context;
+    GridInput *g = context;
     int i, limit;
     long v;
     char *end;
-    for(i=0;i<2;i++) {
-        limit=i?g->maxcols:g->maxrows;
-        v=strtol(field[i].value.s,&end,10);
-        if(end==field[i].value.s||*end||v<1||v>limit) {
-            err("Enter %s from 1 to %d",i?"columns":"rows",limit);
+    for (i = 0; i < 2; i++) {
+        limit = i ? g->maxcols : g->maxrows;
+        v = strtol(field[i].value.s, &end, 10);
+        if (end == field[i].value.s || *end || v < 1 || v > limit) {
+            err("Enter %s from 1 to %d", i ? "columns" : "rows", limit);
             return i;
         }
-        if(i) g->cols=(int)v; else g->rows=(int)v;
+        if (i)
+            g->cols = (int) v;
+        else
+            g->rows = (int) v;
     }
-    if(g->merging&&g->rows==1&&g->cols==1) {
+    if (g->merging && g->rows == 1 && g->cols == 1) {
         err("Choose at least two cells");
         return 1;
     }
@@ -2788,21 +2825,24 @@ static int grid_check(FormField *field, void *context)
 }
 
 static int grid_dialog(Editor *editor, const char *title, int maxrows, int maxcols,
-        int merge, int *rows, int *cols)
+    int merge, int *rows, int *cols)
 {
     FormField fields[2];
-    GridInput g={0,0,maxrows,maxcols,merge};
-    char rowhint[64],colhint[64], initial[16];
+    GridInput g = {0, 0, maxrows, maxcols, merge};
+    char rowhint[64], colhint[64], initial[16];
     int ok;
-    snprintf(rowhint,sizeof rowhint,"Rows: 1-%d",maxrows);
-    snprintf(colhint,sizeof colhint,"Columns: 1-%d",maxcols);
-    snprintf(initial,sizeof initial,"%d",merge||maxrows<2?1:2);
-    form_init(&fields[0],"Rows",initial,rowhint);
-    snprintf(initial,sizeof initial,"%d",maxcols<2?1:merge||maxcols<3?2:3);
-    form_init(&fields[1],"Columns",initial,colhint);
-    ok=form_run(editor,title,fields,2,NULL,grid_check,NULL,&g);
-    if(ok) {*rows=g.rows;*cols=g.cols;}
-    form_free(fields,2);
+    snprintf(rowhint, sizeof rowhint, "Rows: 1-%d", maxrows);
+    snprintf(colhint, sizeof colhint, "Columns: 1-%d", maxcols);
+    snprintf(initial, sizeof initial, "%d", merge || maxrows < 2 ? 1 : 2);
+    form_init(&fields[0], "Rows", initial, rowhint);
+    snprintf(initial, sizeof initial, "%d", maxcols < 2 ? 1 : merge || maxcols < 3 ? 2 : 3);
+    form_init(&fields[1], "Columns", initial, colhint);
+    ok = form_run(editor, title, fields, 2, NULL, grid_check, NULL, &g);
+    if (ok) {
+        *rows = g.rows;
+        *cols = g.cols;
+    }
+    form_free(fields, 2);
     return ok;
 }
 
@@ -2833,7 +2873,8 @@ static int save(Editor *editor, int as)
         }
         file = name;
     }
-    text = editor->d->file && !strcmp(file, editor->d->file) ? editor->d->plain : doc_text_target(editor->d, file);
+    text = editor->d->file && !strcmp(file, editor->d->file) ? editor->d->plain : doc_text_target(editor->d,
+        file);
     if (choose_odt && text) {
         message(editor, "Choose a new .odt filename to preserve formatting");
         free(name);
@@ -2894,8 +2935,7 @@ static void list_command(Editor *editor)
         if (!current_tree(editor, &tree))
             return;
         ok = struct_list_unwrap(&tree, tree_block_node(&tree, editor->pos.b), &xml);
-    }
-    else {
+    } else {
         if (!selection(editor, &position, &z))
             position = z = editor->pos;
         target = position.b;
@@ -2996,263 +3036,369 @@ static void cell_text(Editor *editor, XmlTree *tree, const TableCell *cell, Buf 
 /* Prompt for a rectangular merge, or split the anchor at the selected
  * logical coordinate. The navigator's covered slots can select an anchor. */
 static void table_span_command(Editor *editor, XmlTree *tree, const TableMap *map,
-        size_t table, int r, int c, int split)
+    size_t table, int r, int c, int split)
 {
-    const TableCell *anchor = table_map_anchor(map,r,c,NULL);
+    const TableCell *anchor = table_map_anchor(map, r, c, NULL);
     size_t target = editor->pos.b;
     Buf xml = {0};
-    int nr=1,nc=1;
+    int nr = 1, nc = 1;
     if (anchor && !anchor->covered) {
-        size_t b = cell_block(editor,tree,anchor->node,0);
-        if (b != NO_NODE) target=b;
+        size_t b = cell_block(editor, tree, anchor->node, 0);
+        if (b != NO_NODE)
+            target = b;
     }
     if (!split) {
-        int mr=map->rows-r+1, mc=map->cols-c+1;
-        if(mr>64) mr=64;
-        if(mc>64) mc=64;
-        if(mr<1||mc<1||(mr==1&&mc==1)) {
-            message(editor,"No rectangle of two cells fits from this cell");
+        int mr = map->rows - r + 1, mc = map->cols - c + 1;
+        if (mr > 64)
+            mr = 64;
+        if (mc > 64)
+            mc = 64;
+        if (mr < 1 || mc < 1 || (mr == 1 && mc == 1)) {
+            message(editor, "No rectangle of two cells fits from this cell");
             return;
         }
-        if(!grid_dialog(editor," Merge from selected cell ",mr,mc,1,&nr,&nc)) return;
+        if (!grid_dialog(editor, " Merge from selected cell ", mr, mc, 1, &nr, &nc))
+            return;
     }
-    if (struct_table_span(tree,table,r,c,nr,nc,split,&xml))
-        commit_structure(editor,&xml,0,target);
+    if (struct_table_span(tree, table, r, c, nr, nc, split, &xml))
+        commit_structure(editor, &xml, 0, target);
     else
-        message(editor,"%s",error_msg);
+        message(editor, "%s", error_msg);
     free(xml.s);
 }
 
 /* Resolve the displayed value without changing the shared style. */
 static const char *table_style_value(Doc *doc, XmlNode *node, const char *family,
-        const char *key)
+    const char *key)
 {
-    const char *name=xml_attr(node,NS_TABLE "|style-name");
-    Style *st=name ? style_find(doc,name,family) : NULL;
-    int depth=0;
+    const char *name = xml_attr(node, NS_TABLE "|style-name");
+    Style *st = name ? style_find(doc, name, family) : NULL;
+    int depth = 0;
     size_t i;
-    while(depth++<32) {
-        if (!st) st=style_find(doc,"",family);
-        if (!st) return NULL;
-        for(i=0;i<st->nprop;i++)
-            if (!strcmp(st->prop[i].key,key)) return st->prop[i].value;
-        if (!*st->name) break;
-        st=*st->parent ? style_find(doc,st->parent,family) : NULL;
+    while (depth++ < 32) {
+        if (!st)
+            st = style_find(doc, "", family);
+        if (!st)
+            return NULL;
+        for (i = 0; i < st->nprop; i++)
+            if (!strcmp(st->prop[i].key, key))
+                return st->prop[i].value;
+        if (!*st->name)
+            break;
+        st = *st->parent ? style_find(doc, st->parent, family) : NULL;
     }
     return NULL;
 }
 
 static int table_length(const char *s, int zero)
 {
-    return style_value_valid(P_LEFT,s) && (zero ? strtod(s,NULL)>=0 : strtod(s,NULL)>0);
+    return style_value_valid(P_LEFT, s) && (zero ? strtod(s, NULL) >= 0 : strtod(s, NULL) > 0);
 }
 
 static int table_border_value(const char *s)
 {
-    char units[32],pattern[32],rgb[32],extra;
-    return !strcmp(s,"none") || (sscanf(s,"%31s %31s %31s %c",units,pattern,rgb,&extra)==3 &&
-            table_length(units,0) && !strcmp(pattern,"solid") && style_value_valid(P_COLOUR,rgb));
+    char units[32], pattern[32], rgb[32], extra;
+    return !strcmp(s, "none") || (sscanf(s, "%31s %31s %31s %c", units, pattern, rgb, &extra) == 3 &&
+        table_length(units, 0) && !strcmp(pattern, "solid") && style_value_valid(P_COLOUR, rgb));
 }
 
 /* The common table layout properties edit a local automatic style. The
  * selected cell is the logical anchor, even when navigator focus is covered. */
 static void table_format_command(Editor *editor, XmlTree *tree, const TableMap *map,
-        size_t table, int r, int c)
+    size_t table, int r, int c)
 {
-    static const char *labels[]={"W  Table width", "A  Table alignment",
-        "B  Cell border (all sides)", "G  Cell background", "P  Cell padding",
-        "V  Cell vertical alignment", "H  Row minimum height", "C  Column width"};
-    static const char letters[]="wabgpvhc";
-    const TableRow *ar=NULL;
-    const TableCell *anchor=table_map_anchor(map,r,c,&ar);
-    const char *family=NULL,*elem=NULL,*prop=NULL,*current=NULL,*label=NULL,*initial=NULL;
-    size_t sel=0,node=table,target=editor->pos.b,i;
-    Buf xml={0};
-    char *v,*end;
-    int k,valid=0;
+    static const char *labels[] = {
+        "W  Table width",
+        "A  Table alignment",
+        "B  Cell border (all sides)",
+        "G  Cell background",
+        "P  Cell padding",
+        "V  Cell vertical alignment",
+        "H  Row minimum height",
+        "C  Column width"
+    };
+    static const char letters[] = "wabgpvhc";
+    const TableRow *ar = NULL;
+    const TableCell *anchor = table_map_anchor(map, r, c, &ar);
+    const char *family = NULL, *elem = NULL, *prop = NULL, *current = NULL, *label = NULL, *initial = NULL;
+    size_t sel = 0, node = table, target = editor->pos.b, i;
+    Buf xml = {0};
+    char *v, *end;
+    int k, valid = 0;
     if (!anchor || anchor->covered || anchor->ro || !ar) {
-        message(editor,"Select an editable ordinary cell");
+        message(editor, "Select an editable ordinary cell");
         return;
     }
     {
-        size_t b=cell_block(editor,tree,anchor->node,0);
-        if (b!=NO_NODE) target=b;
+        size_t b = cell_block(editor, tree, anchor->node, 0);
+        if (b != NO_NODE)
+            target = b;
     }
-    for (;;) {
-        Buf out={0};
-        modal_title(editor,&out,"Table formatting");
-        for(i=0;i<sizeof labels/sizeof *labels && (int)i+3<editor->rows;i++) {
-            fmt(&out,"\033[%lu;3H",(unsigned long)i+3);
-            if(i==sel) color(editor,&out,C_SELECT);
-            safe_text(editor,&out,labels[i],editor->cols-4);
-            color(editor,&out,C_NORMAL);
+    for (; ;) {
+        Buf out = {0};
+        modal_title(editor, &out, "Table formatting");
+        for (i = 0; i < sizeof labels / sizeof *labels && (int) i + 3 < editor->rows; i++) {
+            fmt(&out, "\033[%lu;3H", (unsigned long) i + 3);
+            if (i == sel)
+                color(editor, &out, C_SELECT);
+            safe_text(editor, &out, labels[i], editor->cols - 4);
+            color(editor, &out, C_NORMAL);
         }
-        fmt(&out,"\033[%d;2H",editor->rows);
-        safe_text(editor,&out,"Arrows / Enter or letter   Esc cancels",editor->cols-3);
-        outall(out.s,out.n);free(out.s);
-        k=key();
-        if(k==K_ESC || k==K_EOF) return;
-        if(k==K_RESIZE) dimensions(editor);
-        else if(k==K_UP && sel) sel--;
-        else if(k==K_DOWN && sel+1<sizeof labels/sizeof *labels) sel++;
-        else if(k=='\r') break;
-        else if(k>0 && k<128 && strchr(letters,tolower(k))) {
-            sel=(size_t)(strchr(letters,tolower(k))-letters);
+        fmt(&out, "\033[%d;2H", editor->rows);
+        safe_text(editor, &out, "Arrows / Enter or letter   Esc cancels", editor->cols - 3);
+        outall(out.s, out.n);
+        free(out.s);
+        k = key();
+        if (k == K_ESC || k == K_EOF)
+            return;
+        if (k == K_RESIZE)
+            dimensions(editor);
+        else if (k == K_UP && sel)
+            sel--;
+        else if (k == K_DOWN && sel + 1 < sizeof labels / sizeof *labels)
+            sel++;
+        else if (k == '\r')
+            break;
+        else if (k > 0 && k < 128 && strchr(letters, tolower(k))) {
+            sel = (size_t)(strchr(letters, tolower(k)) - letters);
             break;
         }
     }
-    if(sel==7) {
-        int before,repeat;
-        node=table_column_node(tree,table,c,&before,&repeat);
-        current=node==NO_NODE?NULL:table_style_value(editor->d,&tree->n[node],"table-column",NS_STY "|column-width");
-        v=prompt_detail(editor,"Column width (e.g. 2in or 5cm): ",current?current:"2in",
-                "Sets the selected logical column; remaining columns share available width.");
-        if(!v)return;
-        if(!table_length(v,0))message(editor,"Enter a positive physical width");
-        else if(table_column_width(editor->d,tree,table,c,map->cols,v,&xml))commit_structure(editor,&xml,0,target);
-        else message(editor,"%s",error_msg);
-        free(v);free(xml.s);return;
+    if (sel == 7) {
+        int before, repeat;
+        node = table_column_node(tree, table, c, &before, &repeat);
+        current = node == NO_NODE ? NULL : table_style_value(editor->d, &tree->n[node], "table-column",
+            NS_STY "|column-width");
+        v = prompt_detail(editor, "Column width (e.g. 2in or 5cm): ", current ? current : "2in",
+            "Sets the selected logical column; remaining columns share available width.");
+        if (!v)
+            return;
+        if (!table_length(v, 0))
+            message(editor, "Enter a positive physical width");
+        else if (table_column_width(editor->d, tree, table, c, map->cols, v, &xml))
+            commit_structure(editor, &xml, 0, target);
+        else
+            message(editor, "%s", error_msg);
+        free(v);
+        free(xml.s);
+        return;
     }
-    if(sel<2) {
-        family="table";elem=NS_STY "|table-properties";
-        if(sel==0) {
-            prop=NS_STY "|rel-width";
-            current=table_style_value(editor->d,&tree->n[node],family,prop);
-            if(!current) prop=NS_STY "|width";
-            label="Table width (e.g. 14cm or 80%): ";initial="100%";
+    if (sel < 2) {
+        family = "table";
+        elem = NS_STY "|table-properties";
+        if (sel == 0) {
+            prop = NS_STY "|rel-width";
+            current = table_style_value(editor->d, &tree->n[node], family, prop);
+            if (!current)
+                prop = NS_STY "|width";
+            label = "Table width (e.g. 14cm or 80%): ";
+            initial = "100%";
         } else {
-            prop=NS_TABLE "|align";label="Alignment (left/center/right/auto): ";initial="left";
+            prop = NS_TABLE "|align";
+            label = "Alignment (left/center/right/auto): ";
+            initial = "left";
         }
-    } else if(sel==6) {
-        node=ar->node;family="table-row";elem=NS_STY "|table-row-properties";
-        prop=NS_STY "|min-row-height";label="Minimum row height: ";initial="18pt";
+    } else if (sel == 6) {
+        node = ar->node;
+        family = "table-row";
+        elem = NS_STY "|table-row-properties";
+        prop = NS_STY "|min-row-height";
+        label = "Minimum row height: ";
+        initial = "18pt";
     } else {
-        node=anchor->node;family="table-cell";elem=NS_STY "|table-cell-properties";
-        if (!xml_attr(&tree->n[node],NS_TABLE "|style-name")) {
+        node = anchor->node;
+        family = "table-cell";
+        elem = NS_STY "|table-cell-properties";
+        if (!xml_attr(&tree->n[node], NS_TABLE "|style-name")) {
             /* Row/column default-cell styles may be inherited in Writer.
                An explicit style must not silently replace that inheritance. */
-            for (i=table+1;i<tree->count && tree->n[i].part==0 &&
-                    tree->n[i].start<tree->n[table].end;i++)
-                if (xml_attr(&tree->n[i],NS_TABLE "|default-cell-style-name")) {
-                    message(editor,"Inherited default cell style; explicit editing protected");
+            for (i = table + 1; i < tree->count && tree->n[i].part == 0 &&
+                tree->n[i].start < tree->n[table].end; i++)
+                if (xml_attr(&tree->n[i], NS_TABLE "|default-cell-style-name")) {
+                    message(editor, "Inherited default cell style; explicit editing protected");
                     return;
                 }
         }
-        if(sel==2) {prop=NS_FO "|border";label="Border (none or 0.5pt solid #000000): ";initial="0.5pt solid #000000";}
-        else if(sel==3) {prop=NS_FO "|background-color";label="Background (#RRGGBB or transparent): ";initial="transparent";}
-        else if(sel==4) {prop=NS_FO "|padding";label="Cell padding (e.g. 4pt): ";initial="4pt";}
-        else {prop=NS_STY "|vertical-align";label="Vertical alignment (top/middle/bottom): ";initial="top";}
+        if (sel == 2) {
+            prop = NS_FO "|border";
+            label = "Border (none or 0.5pt solid #000000): ";
+            initial = "0.5pt solid #000000";
+        } else if (sel == 3) {
+            prop = NS_FO "|background-color";
+            label = "Background (#RRGGBB or transparent): ";
+            initial = "transparent";
+        } else if (sel == 4) {
+            prop = NS_FO "|padding";
+            label = "Cell padding (e.g. 4pt): ";
+            initial = "4pt";
+        } else {
+            prop = NS_STY "|vertical-align";
+            label = "Vertical alignment (top/middle/bottom): ";
+            initial = "top";
+        }
     }
-    if(!current) current=table_style_value(editor->d,&tree->n[node],family,prop);
-    v=prompt(editor,label,current ? current : initial);
-    if(!v) return;
-    if(sel==0) {
-        double pct=strtod(v,&end);
-        if(end!=v && !strcmp(end,"%") && pct>0 && pct<=100) {
-            prop=NS_STY "|rel-width";valid=1;
-        } else {prop=NS_STY "|width";valid=table_length(v,0);}
-    } else if(sel==1) valid=!strcmp(v,"left") || !strcmp(v,"center") || !strcmp(v,"right") || !strcmp(v,"auto");
-    else if(sel==2) valid=table_border_value(v);
-    else if(sel==3) valid=style_value_valid(P_BG,v);
-    else if(sel==4 || sel==6) valid=table_length(v,1);
-    else valid=!strcmp(v,"top") || !strcmp(v,"middle") || !strcmp(v,"bottom");
-    if(!valid) message(editor,"Invalid table property value");
-    else if(tree_set_table_style(editor->d,tree,node,family,elem,prop,v,&xml))
-        commit_structure(editor,&xml,0,target);
-    else message(editor,"%s",error_msg);
-    free(v);free(xml.s);
+    if (!current)
+        current = table_style_value(editor->d, &tree->n[node], family, prop);
+    v = prompt(editor, label, current ? current : initial);
+    if (!v)
+        return;
+    if (sel == 0) {
+        double pct = strtod(v, &end);
+        if (end != v && !strcmp(end, "%") && pct > 0 && pct <= 100) {
+            prop = NS_STY "|rel-width";
+            valid = 1;
+        } else {
+            prop = NS_STY "|width";
+            valid = table_length(v, 0);
+        }
+    } else if (sel == 1)
+        valid = !strcmp(v, "left") || !strcmp(v, "center") || !strcmp(v, "right") || !strcmp(v, "auto");
+    else if (sel == 2)
+        valid = table_border_value(v);
+    else if (sel == 3)
+        valid = style_value_valid(P_BG, v);
+    else if (sel == 4 || sel == 6)
+        valid = table_length(v, 1);
+    else
+        valid = !strcmp(v, "top") || !strcmp(v, "middle") || !strcmp(v, "bottom");
+    if (!valid)
+        message(editor, "Invalid table property value");
+    else if (tree_set_table_style(editor->d, tree, node, family, elem, prop, v, &xml))
+        commit_structure(editor, &xml, 0, target);
+    else
+        message(editor, "%s", error_msg);
+    free(v);
+    free(xml.s);
 }
 
 /* Change numbering without joining distinct ODT list containers. */
-static int numbering_check(FormField *f,void *unused)
+static int numbering_check(FormField *f, void *unused)
 {
-    char *end;long n;
-    (void)unused;
-    if(f[0].choice!=0)return -1;
-    n=strtol(f[1].value.s,&end,10);
-    if(*end||n<1||n>=1000000) {err("Enter 1 to 999999");return 0;}
+    char *end;
+    long n;
+    (void) unused;
+    if (f[0].choice != 0)
+        return -1;
+    n = strtol(f[1].value.s, &end, 10);
+    if (*end || n < 1 || n >= 1000000) {
+        err("Enter 1 to 999999");
+        return 0;
+    }
     return -1;
 }
 
 static void list_numbering(Editor *editor)
 {
-    static const char *const choices[]={"Set item number","Automatic item number","Continue previous list","Restart list at 1"};
+    static const char *const choices[] = {"Set item number", "Automatic item number", "Continue previous list",
+        "Restart list at 1"};
     FormField f[2];
-    Pos old=editor->pos;
-    Block *b=&editor->d->b[old.b];
-    char n[32];int mode;
-    XmlTree tree={0};Buf xml={0};
-    if(b->ro||!b->list_ordered||editor->d->tracked) {
-        message(editor,"Select an editable numbered list item");return;
+    Pos old = editor->pos;
+    Block *b = &editor->d->b[old.b];
+    char n[32];
+    int mode;
+    XmlTree tree = {0};
+    Buf xml = {0};
+    if (b->ro || !b->list_ordered || editor->d->tracked) {
+        message(editor, "Select an editable numbered list item");
+        return;
     }
-    snprintf(n,sizeof n,"%d",b->list_number);
-    form_init(f,"Numbering","","Choose item override, automatic, continue or restart.");
-    form_choices(f,choices,4,0);
-    form_init(f+1,"Item number",n,"Used only for Set item number.");
-    if(form_run(editor," List numbering ",f,2,NULL,numbering_check,NULL,NULL)) {
-        mode=f[0].choice;
-        if(current_tree(editor,&tree)) {
-            if(struct_list_numbering(editor->d,&tree,old.b,mode,atoi(f[1].value.s),&xml)) {
-                if(xml.n==tree.len[0]&&!memcmp(xml.s,tree.raw[0],xml.n))message(editor,"Numbering already current");
-                else if(commit_structure(editor,&xml,0,old.b)) {
-                    if(old.p<=editor->d->b[editor->pos.b].n)editor->pos.p=old.p;
-                    message(editor,"List numbering updated (Ctrl-Z to undo)");
+    snprintf(n, sizeof n, "%d", b->list_number);
+    form_init(f, "Numbering", "", "Choose item override, automatic, continue or restart.");
+    form_choices(f, choices, 4, 0);
+    form_init(f + 1, "Item number", n, "Used only for Set item number.");
+    if (form_run(editor, " List numbering ", f, 2, NULL, numbering_check, NULL, NULL)) {
+        mode = f[0].choice;
+        if (current_tree(editor, &tree)) {
+            if (struct_list_numbering(editor->d, &tree, old.b, mode, atoi(f[1].value.s), &xml)) {
+                if (xml.n == tree.len[0] && !memcmp(xml.s, tree.raw[0], xml.n))
+                    message(editor, "Numbering already current");
+                else if (commit_structure(editor, &xml, 0, old.b)) {
+                    if (old.p <= editor->d->b[editor->pos.b].n)
+                        editor->pos.p = old.p;
+                    message(editor, "List numbering updated (Ctrl-Z to undo)");
                 }
-            } else message(editor,"%s",error_msg);
+            } else
+                message(editor, "%s", error_msg);
         }
     }
-    form_free(f,2);tree_free(&tree);free(xml.s);
+    form_free(f, 2);
+    tree_free(&tree);
+    free(xml.s);
 }
 
 /* A newly created caption style and its paragraph are one undo transaction. */
 static void caption_command(Editor *editor)
 {
-    Doc *doc=editor->d;
-    XmlTree tree={0};
-    Buf initial={0},xml={0};
-    size_t pic,cap,old=doc->version,version=old,target=editor->pos.b,j;
-    char *v=NULL;
+    Doc *doc = editor->d;
+    XmlTree tree = {0};
+    Buf initial = {0}, xml = {0};
+    size_t pic, cap, old = doc->version, version = old, target = editor->pos.b, j;
+    char *v = NULL;
     FormField f;
-    if(doc->tracked||!current_tree(editor,&tree))goto done;
-    if(!picture_caption_find(doc,&tree,target,&pic,&cap)) {
-        message(editor,"Select a standalone image or its Figure Caption paragraph");goto done;
+    if (doc->tracked || !current_tree(editor, &tree))
+        goto done;
+    if (!picture_caption_find(doc, &tree, target, &pic, &cap)) {
+        message(editor, "Select a standalone image or its Figure Caption paragraph");
+        goto done;
     }
-    if(cap!=NO_NODE&&tree.n[cap].block!=NO_NODE) {
-        Block *b=&doc->b[tree.n[cap].block];
-        for(j=0;j<b->n;j++) {
-            if(b->g[j].ch<32) {message(editor,"Edit multiline caption directly");goto done;}
-            utfput(&initial,b->g[j].ch);
+    if (cap != NO_NODE && tree.n[cap].block != NO_NODE) {
+        Block *b = &doc->b[tree.n[cap].block];
+        for (j = 0; j < b->n; j++) {
+            if (b->g[j].ch < 32) {
+                message(editor, "Edit multiline caption directly");
+                goto done;
+            }
+            utfput(&initial, b->g[j].ch);
         }
     }
-    form_init(&f,"Caption",initial.s?initial.s:"","Blank removes an existing caption; style it like any paragraph.");
-    if(form_run(editor," Figure caption ",&f,1,NULL,NULL,NULL,NULL))v=xs(f.value.s);
-    form_free(&f,1);
-    if(!v)goto done;
-    if(!strcmp(v,initial.s?initial.s:"")) {message(editor,"Caption unchanged");goto done;}
-    if(!picture_caption_change(&tree,pic,cap,v,&xml)) {message(editor,"%s",error_msg);goto done;}
-    if(*v&&cap==NO_NODE) {
-        Style *st=style_find(doc,CAPTION_STYLE,"paragraph");
-        if(st&&(st->automatic||st->part!=1)) {
-            message(editor,"Figure Caption style name already used by a local style");goto done;
+    form_init(&f, "Caption", initial.s ? initial.s : "",
+        "Blank removes an existing caption; style it like any paragraph.");
+    if (form_run(editor, " Figure caption ", &f, 1, NULL, NULL, NULL, NULL))
+        v = xs(f.value.s);
+    form_free(&f, 1);
+    if (!v)
+        goto done;
+    if (!strcmp(v, initial.s ? initial.s : "")) {
+        message(editor, "Caption unchanged");
+        goto done;
+    }
+    if (!picture_caption_change(&tree, pic, cap, v, &xml)) {
+        message(editor, "%s", error_msg);
+        goto done;
+    }
+    if (*v && cap == NO_NODE) {
+        Style *st = style_find(doc, CAPTION_STYLE, "paragraph");
+        if (st && (st->automatic || st->part != 1)) {
+            message(editor, "Figure Caption style name already used by a local style");
+            goto done;
         }
     }
-    if(*v&&!style_find(doc,CAPTION_STYLE,"paragraph")) {
-        if(!style_create_named(doc,"Figure Caption","paragraph","") ||
-                !style_edit_named(doc,CAPTION_STYLE,"paragraph",P_ITALIC,"italic") ||
-                !style_edit_named(doc,CAPTION_STYLE,"paragraph",P_ALIGN,"center")) {
-            doc->version=old;message(editor,"%s",error_msg);goto done;
+    if (*v && !style_find(doc, CAPTION_STYLE, "paragraph")) {
+        if (!style_create_named(doc, "Figure Caption", "paragraph", "") ||
+            !style_edit_named(doc, CAPTION_STYLE, "paragraph", P_ITALIC, "italic") ||
+            !style_edit_named(doc, CAPTION_STYLE, "paragraph", P_ALIGN, "center")) {
+            doc->version = old;
+            message(editor, "%s", error_msg);
+            goto done;
         }
-        version=doc->version;doc->version=old;
+        version = doc->version;
+        doc->version = old;
     }
-    target=tree.n[pic].block;
-    if(target==NO_NODE)target=editor->pos.b;
-    if(*v)target++;
-    if(commit_structure(editor,&xml,0,target)) {
-        doc->version=version;editor->layout_dirty=1;
-        message(editor,*v?"Caption updated (Ctrl-Z to undo)":"Caption removed (Ctrl-Z to undo)");
+    target = tree.n[pic].block;
+    if (target == NO_NODE)
+        target = editor->pos.b;
+    if (*v)
+        target++;
+    if (commit_structure(editor, &xml, 0, target)) {
+        doc->version = version;
+        editor->layout_dirty = 1;
+        message(editor, *v ? "Caption updated (Ctrl-Z to undo)" : "Caption removed (Ctrl-Z to undo)");
     }
 done:
-    free(initial.s);free(xml.s);free(v);tree_free(&tree);
+    free(initial.s);
+    free(xml.s);
+    free(v);
+    tree_free(&tree);
 }
 
 /* Insert a local PNG/JPEG or edit the standalone as-character image at
@@ -3260,73 +3406,99 @@ done:
  * undo path; the original package resource is never destroyed. */
 static void picture_command(Editor *editor)
 {
-    Doc *doc=editor->d;
-    Block *b=&doc->b[editor->pos.b];
-    size_t frame=NO_NODE,im=psimage_candidate(doc,b,&frame),target=editor->pos.b;
-    int op='i',ok=0;
-    char *v=NULL,*path=NULL,initial[64];
-    double width=0;
-    PsImage image={0};
-    Buf data={0},xml={0};
-    XmlTree tree={0};
-    if(doc->tracked) {message(editor,"Tracked changes: document protected");return;}
-    if(im!=NO_NODE) {
-        v=prompt(editor,"Picture: R resize, P replace, D remove, C caption: ","r");
-        if(!v)return;
-        op=tolower((unsigned char)v[0]);
-        free(v);v=NULL;
-        if(op=='c') {caption_command(editor);return;}
-        if(op!='r'&&op!='p'&&op!='d')return;
-        if(frame==NO_NODE||!tree_is(doc->tree,frame,NS_DRAW "|frame")) {
-            message(editor,"Only standalone framed images are editable");
-            return;
-        }
-        width=picture_length(xml_attr(&doc->tree->n[frame],NS_SVG "|width"));
-    } else if(b->ro||b->table!=NO_NODE||b->list!=NO_NODE) {
-        message(editor,"Move to an ordinary body paragraph or standalone image");
+    Doc *doc = editor->d;
+    Block *b = &doc->b[editor->pos.b];
+    size_t frame = NO_NODE, im = psimage_candidate(doc, b, &frame), target = editor->pos.b;
+    int op = 'i', ok = 0;
+    char *v = NULL, *path = NULL, initial[64];
+    double width = 0;
+    PsImage image = {0};
+    Buf data = {0}, xml = {0};
+    XmlTree tree = {0};
+    if (doc->tracked) {
+        message(editor, "Tracked changes: document protected");
         return;
     }
-    if(op=='d') {
-        v=prompt(editor,"Remove this image? (y/N): ","");
-        if(!v||tolower((unsigned char)*v)!='y')goto done;
-        free(v);v=NULL;
+    if (im != NO_NODE) {
+        v = prompt(editor, "Picture: R resize, P replace, D remove, C caption: ", "r");
+        if (!v)
+            return;
+        op = tolower((unsigned char) v[0]);
+        free(v);
+        v = NULL;
+        if (op == 'c') {
+            caption_command(editor);
+            return;
+        }
+        if (op != 'r' && op != 'p' && op != 'd')
+            return;
+        if (frame == NO_NODE || !tree_is(doc->tree, frame, NS_DRAW "|frame")) {
+            message(editor, "Only standalone framed images are editable");
+            return;
+        }
+        width = picture_length(xml_attr(&doc->tree->n[frame], NS_SVG "|width"));
+    } else if (b->ro || b->table != NO_NODE || b->list != NO_NODE) {
+        message(editor, "Move to an ordinary body paragraph or standalone image");
+        return;
+    }
+    if (op == 'd') {
+        v = prompt(editor, "Remove this image? (y/N): ", "");
+        if (!v || tolower((unsigned char)*v) != 'y')
+            goto done;
+        free(v);
+        v = NULL;
     } else {
-        if(op=='r') {
-            if(!psimage_load_node(doc,im,&image)) {
-                message(editor,"Cannot inspect this PNG/JPEG for resizing");
+        if (op == 'r') {
+            if (!psimage_load_node(doc, im, &image)) {
+                message(editor, "Cannot inspect this PNG/JPEG for resizing");
                 goto done;
             }
         } else {
-            path=file_chooser(editor,op=='p'?-2:-1);
-            if(!path||!*path)goto done;
-            if(!psimage_read_file(path,&data,&image)) {
-                message(editor,"%s",error_msg);goto done;
+            path = file_chooser(editor, op == 'p' ? -2 : -1);
+            if (!path || !*path)
+                goto done;
+            if (!psimage_read_file(path, &data, &image)) {
+                message(editor, "%s", error_msg);
+                goto done;
             }
         }
-        if(width<=0) {
-            width=image.width*.75;
-            if(width>432)width=432;
-            if(width*image.height/image.width>648)width=648.0*image.width/image.height;
+        if (width <= 0) {
+            width = image.width*.75;
+            if (width > 432)
+                width = 432;
+            if (width*image.height / image.width > 648)
+                width = 648.0*image.width / image.height;
             /* Tiny images must still meet the one-point minimum height. */
-            if(width*image.height/image.width<1 && image.width/(double)image.height<2000)
-                width=1.01*image.width/image.height;
+            if (width*image.height / image.width < 1 && image.width / (double) image.height < 2000)
+                width = 1.01*image.width / image.height;
         }
-        snprintf(initial,sizeof initial,"%.6gpt",width);
-        v=prompt(editor,"Image width (aspect ratio retained): ",initial);
-        if(!v)goto done;
-        width=picture_length(v);
-        if(width<=0) {message(editor,"Enter a positive image width, e.g. 3in");goto done;}
+        snprintf(initial, sizeof initial, "%.6gpt", width);
+        v = prompt(editor, "Image width (aspect ratio retained): ", initial);
+        if (!v)
+            goto done;
+        width = picture_length(v);
+        if (width <= 0) {
+            message(editor, "Enter a positive image width, e.g. 3in");
+            goto done;
+        }
     }
-    if(!current_tree(editor,&tree))goto done;
-    if(op=='i')
-        ok=picture_insert(doc,&tree,editor->pos.b,&data,&image,width,&xml,&target);
+    if (!current_tree(editor, &tree))
+        goto done;
+    if (op == 'i')
+        ok = picture_insert(doc, &tree, editor->pos.b, &data, &image, width, &xml, &target);
     else
-        ok=picture_change(&tree,editor->pos.b,op,&data,&image,width,&xml);
-    if(ok)
-        commit_structure(editor,&xml,0,target);
-    else message(editor,"%s",error_msg);
+        ok = picture_change(&tree, editor->pos.b, op, &data, &image, width, &xml);
+    if (ok)
+        commit_structure(editor, &xml, 0, target);
+    else
+        message(editor, "%s", error_msg);
 done:
-    free(v);free(path);free(data.s);free(image.data.s);free(xml.s);tree_free(&tree);
+    free(v);
+    free(path);
+    free(data.s);
+    free(image.data.s);
+    free(xml.s);
+    tree_free(&tree);
 }
 
 /* Dispatch table navigation or structural editing commands. */
@@ -3347,7 +3519,7 @@ static void table_command(Editor *editor, int op)
             message(editor, "Table structure cannot be projected safely; use View > ODT structure");
             return;
         }
-        if (!grid_dialog(editor," Insert table ",30,20,0,&rows,&cols))
+        if (!grid_dialog(editor, " Insert table ", 30, 20, 0, &rows, &cols))
             return;
         if (!current_tree(editor, &tree))
             return;
@@ -3386,7 +3558,7 @@ static void table_command(Editor *editor, int op)
     }
     if (op > 1) {
         if (op == 'f')
-            table_format_command(editor,&tree,&table_map,table,r,c);
+            table_format_command(editor, &tree, &table_map, table, r, c);
         else if (op == 'm' || op == 's')
             table_span_command(editor, &tree, &table_map, table, r, c, op == 's');
         else if (!simple && (op == 'c' || op == 'x'))
@@ -3400,12 +3572,13 @@ static void table_command(Editor *editor, int op)
         tree_free(&tree);
         return;
     }
-    for (;;) {
+    for (; ;) {
         Buf out = {0}, label = {0};
-        int y, rr, cc, visible, cw, gutter, base, bc, framed = editor->rows >= 10, first = framed ? 5 : 4, h = editor->rows - (framed ? 8 : 6);
+        int y, rr, cc, visible, cw, gutter, base, bc, framed = editor->rows >= 10, first = framed ? 5 : 4,
+            h = editor->rows - (framed ? 8 : 6);
         const TableRow *tr = NULL, *ar = NULL;
         const TableCell *slot = table_map_slot(&table_map, r, c, &tr), *anchor = table_map_anchor(&table_map, r, c,
-                &ar);
+            &ar);
         char digits[24];
         snprintf(digits, sizeof digits, "%d", rows);
         gutter = (int) strlen(digits) + 2;
@@ -3491,9 +3664,10 @@ static void table_command(Editor *editor, int op)
         }
         fmt(&out, "\033[%d;2H", editor->rows - 1);
         safe_text(editor, &out, simple ? "R/C add row/col  D/X delete empty  M merge  S split  F format" : "R/D regular row  M merge  S split  F format",
-                editor->cols - 3);
+            editor->cols - 3);
         fmt(&out, "\033[%d;2H", editor->rows);
-        safe_text(editor, &out, "Arrows / PgUp/PgDn  Enter jump  Esc  (! read-only, * repeat)", editor->cols - 3);
+        safe_text(editor, &out, "Arrows / PgUp/PgDn  Enter jump  Esc  (! read-only, * repeat)",
+            editor->cols - 3);
         outall(out.s, out.n);
         free(out.s);
         k = key();
@@ -3502,7 +3676,8 @@ static void table_command(Editor *editor, int op)
         if (k == K_MOUSE) {
             if (mouse.wheel)
                 k = mouse.wheel < 0 ? K_UP : K_DOWN;
-            else if (!mouse.release && !mouse.motion && mouse.button == 0 && mouse.y >= first && mouse.y < first + h && mouse.x >= gutter + 2) {
+            else if (!mouse.release && !mouse.motion && mouse.button == 0 && mouse.y >= first && mouse.y < first + h &&
+                mouse.x >= gutter + 2) {
                 int nr = base + mouse.y - first, nc = bc + (mouse.x - gutter - 2) / (cw + 1);
                 if (nr <= rows && nc <= cols && nc < bc + visible) {
                     if (nr == r && nc == c)
@@ -3538,15 +3713,14 @@ static void table_command(Editor *editor, int op)
                     editor->typing = editor->selecting = 0;
                     editor->preferred = -1;
                 }
-            }
-            else
+            } else
                 message(editor, "No independent cell at that coordinate");
             break;
         } else if (k == 'f') {
-            table_format_command(editor,&tree,&table_map,table,r,c);
+            table_format_command(editor, &tree, &table_map, table, r, c);
             break;
         } else if (k == 'm' || k == 's') {
-            table_span_command(editor,&tree,&table_map,table,r,c,k == 's');
+            table_span_command(editor, &tree, &table_map, table, r, c, k == 's');
             break;
         } else if (k == 'r' || k == 'c' || k == 'd' || k == 'x') {
             size_t target = editor->pos.b;
@@ -3575,7 +3749,8 @@ static int list_mouse(int k, int first, int height, size_t top, size_t count, si
         return k;
     if (mouse.wheel)
         return mouse.wheel < 0 ? K_UP : K_DOWN;
-    if (!mouse.release && !mouse.motion && mouse.button == 0 && mouse.y >= first && mouse.y < first + height && top + (size_t)(mouse.y - first) < count) {
+    if (!mouse.release && !mouse.motion && mouse.button == 0 && mouse.y >= first && mouse.y < first + height &&
+        top + (size_t)(mouse.y - first) < count) {
         *sel = top + mouse.y - first;
     }
     return K_MOUSE;
@@ -3661,8 +3836,7 @@ static void body_fold(Editor *editor)
         editor->folds[at] = 0;
         editor->fold_count--;
         message(editor, "Section expanded");
-    }
-    else {
+    } else {
         editor->folds[at] = 1;
         editor->fold_count++;
         message(editor, "Section folded (view only)");
@@ -3684,7 +3858,7 @@ static void reference_jump(Editor *editor, int dir)
     Block *block = &editor->d->b[bi];
     if (p < block->n)
         current = path_atom(editor->d, block->g[p].path);
-    for (;;) {
+    for (; ;) {
         unsigned atom;
         int kind;
         block = &editor->d->b[bi];
@@ -3712,7 +3886,8 @@ static void reference_jump(Editor *editor, int dir)
                 p--;
             outline_jump(editor, bi);
             editor->pos.p = p;
-            message(editor, "%s reference", kind == ATOM_LINK ? "Hyperlink" : kind == ATOM_FOOTNOTE ? "Footnote" : "Endnote");
+            message(editor, "%s reference",
+                kind == ATOM_LINK ? "Hyperlink" : kind == ATOM_FOOTNOTE ? "Footnote" : "Endnote");
             return;
         }
         if (dir > 0)
@@ -3751,7 +3926,7 @@ static void outline_level(Editor *editor, size_t at, int dir, int subtree)
         editor->undo.a[editor->undo.n++] = snap;
         editor->undo.bytes += snap.bytes;
         histfree(&editor->redo);
-        editor->rev =++editor->clock;
+        editor->rev = ++editor->clock;
         editor->layout_dirty = 1;
     } else
         change(editor);
@@ -3800,8 +3975,8 @@ static int outline_range(XmlTree *tree, size_t first, size_t stop, size_t *a, si
         if (i == NO_NODE || !tree_whitespace(tree, 0, prev, tree->n[i].start))
             return 0;
         if (!tree_is(tree, i, NS_TXT "|p") && !tree_is(tree, i, NS_TXT "|h") &&
-                !tree_is(tree, i, NS_TXT "|list") && !tree_is(tree, i, NS_TABLE "|table") &&
-                !tree_is(tree, i, NS_TXT "|section"))
+            !tree_is(tree, i, NS_TXT "|list") && !tree_is(tree, i, NS_TABLE "|table") &&
+            !tree_is(tree, i, NS_TXT "|section"))
             return 0;
         prev = tree->n[i].end;
     }
@@ -3829,7 +4004,8 @@ static void outline_move(Editor *editor, size_t at, int dir)
             if (outline_heading(&doc->b[other]) && doc->b[other].heading <= level)
                 break;
         }
-        if (!outline_heading(&doc->b[other]) || doc->b[other].heading != level || other == at || outline_end(doc, other) != at)
+        if (!outline_heading(&doc->b[other]) || doc->b[other].heading != level || other == at || outline_end(doc,
+                other) != at)
             goto no_sibling;
         first = other;
         second = at;
@@ -3847,7 +4023,7 @@ static void outline_move(Editor *editor, size_t at, int dir)
     second = tree_block_node(&tree, second);
     stop = end < doc->n ? tree_block_node(&tree, end) : NO_NODE;
     if ((end < doc->n && stop == NO_NODE) || !outline_range(&tree, first, second, &a, &b) ||
-            !outline_range(&tree, second, stop, &c, &z) || !tree_whitespace(&tree, 0, b, c))
+        !outline_range(&tree, second, stop, &c, &z) || !tree_whitespace(&tree, 0, b, c))
         goto unsafe;
     /* Count the projected blocks in their new order, ignoring deleted
      * blocks. This includes invisible metadata before the moved range. */
@@ -3865,7 +4041,8 @@ static void outline_move(Editor *editor, size_t at, int dir)
     add(&replacement, tree.raw[0] + c, z - c);
     add(&replacement, tree.raw[0] + b, c - b);
     add(&replacement, tree.raw[0] + a, b - a);
-    if (tree_replace(&tree, 0, a, z, replacement.s, replacement.n, &xml) && commit_structure(editor, &xml, 0, target))
+    if (tree_replace(&tree, 0, a, z, replacement.s, replacement.n, &xml) && commit_structure(editor, &xml, 0,
+            target))
         message(editor, "Section moved (Ctrl-Z to undo); refresh contents if needed");
     free(replacement.s);
     free(xml.s);
@@ -3908,7 +4085,7 @@ static void outline(Editor *editor)
     }
     screenfree(editor);
     dimensions(editor);
-    for (;;) {
+    for (; ;) {
         Buf out = {0}, rowbuf = {0};
         int y;
         n = 0;
@@ -3953,8 +4130,9 @@ static void outline(Editor *editor)
                 q = list[index] + 1;
                 while (q < doc->n && !outline_heading(&doc->b[q]))
                     q++;
-                fmt(&rowbuf, "%c H%d ", q < doc->n && doc->b[q].heading > block->heading ? (folded[list[index]] ? '+' : '-') : ' ',
-                        block->heading);
+                fmt(&rowbuf, "%c H%d ", q < doc->n &&
+                    doc->b[q].heading > block->heading ? (folded[list[index]] ? '+' : '-') : ' ',
+                    block->heading);
                 for (q = 0; q < block->n; q++)
                     utfput(&title, block->g[q].ch == '\n' || block->g[q].ch == '\t' ? ' ' : block->g[q].ch);
                 safe_text(editor, &rowbuf, title.s ? title.s : "", editor->cols - indent - 9);
@@ -4009,20 +4187,16 @@ static void outline(Editor *editor)
         else if (k == '\r') {
             outline_jump(editor, at);
             break;
-        }
-        else if (k == 'm' || k == 'M') {
+        } else if (k == 'm' || k == 'M') {
             outline_mark(editor, at);
             break;
-        }
-        else if (k == '+' || k == '-') {
+        } else if (k == '+' || k == '-') {
             outline_level(editor, at, k == '+' ? 1 : -1, 0);
             break;
-        }
-        else if (k == 'p' || k == 'P' || k == 'd' || k == 'D') {
+        } else if (k == 'p' || k == 'P' || k == 'd' || k == 'D') {
             outline_level(editor, at, k == 'p' || k == 'P' ? -1 : 1, 1);
             break;
-        }
-        else if (k == 'u' || k == 'U' || k == 'j' || k == 'J') {
+        } else if (k == 'u' || k == 'U' || k == 'j' || k == 'J') {
             outline_move(editor, at, k == 'u' || k == 'U' ? -1 : 1);
             break;
         }
@@ -4054,13 +4228,14 @@ static int match_at(Editor *editor, const Block *block, size_t at, const uint32_
     if (at > block->n || count > block->n - at)
         return 0;
     if (editor->search_whole &&
-            ((at && (iswalnum((wint_t)block->g[at-1].ch) || block->g[at-1].ch=='_')) ||
-             (at+count<block->n && (iswalnum((wint_t)block->g[at+count].ch) || block->g[at+count].ch=='_'))))
+        ((at && (iswalnum((wint_t) block->g[at - 1].ch) || block->g[at - 1].ch == '_')) ||
+            (at + count < block->n && (iswalnum((wint_t) block->g[at + count].ch) ||
+                    block->g[at + count].ch == '_'))))
         return 0;
     for (i = 0; i < count; i++)
         if (editor->search_nocase ?
-                towlower((wint_t)block->g[at+i].ch)!=towlower((wint_t)needle[i]) :
-                block->g[at+i].ch != needle[i])
+            towlower((wint_t) block->g[at + i].ch) != towlower((wint_t) needle[i]) :
+            block->g[at + i].ch != needle[i])
             return 0;
     return 1;
 }
@@ -4091,36 +4266,42 @@ static int find_match(Editor *editor, const uint32_t *needle, size_t count, Pos 
 }
 
 /* Search from just before the caret, wrapping once if necessary. */
-static int find_previous(Editor *editor,const uint32_t *needle,size_t count,Pos start,Pos *found,int *wrapped)
+static int find_previous(Editor *editor, const uint32_t *needle, size_t count, Pos start, Pos *found,
+    int *wrapped)
 {
-    size_t pass,b=start.b,i,stop;
-    *wrapped=0;
-    for(pass=0;pass<=editor->d->n;pass++) {
-        Block *block=&editor->d->b[b];
-        i=pass==0?start.p:block->n;
-        stop=pass==editor->d->n?start.p:0;
-        if(!block->hidden&&!block->invisible)
-            while(i>stop) {
+    size_t pass, b = start.b, i, stop;
+    *wrapped = 0;
+    for (pass = 0; pass <= editor->d->n; pass++) {
+        Block *block = &editor->d->b[b];
+        i = pass == 0 ? start.p : block->n;
+        stop = pass == editor->d->n ? start.p : 0;
+        if (!block->hidden && !block->invisible)
+            while (i > stop) {
                 i--;
-                if(match_at(editor,block,i,needle,count)) {
-                    found->b=b;found->p=i;return 1;
+                if (match_at(editor, block, i, needle, count)) {
+                    found->b = b;
+                    found->p = i;
+                    return 1;
                 }
             }
-        if(!b) {b=editor->d->n-1;*wrapped=1;}
-        else b--;
+        if (!b) {
+            b = editor->d->n - 1;
+            *wrapped = 1;
+        } else
+            b--;
     }
     return 0;
 }
 
-static const char *const search_cases[]={"Match case","Ignore case"};
-static const char *const search_words[]={"Any substring","Whole words"};
+static const char *const search_cases[] = {"Match case", "Ignore case"};
+static const char *const search_words[] = {"Any substring", "Whole words"};
 
-static void search_options(Editor *editor,FormField *fields)
+static void search_options(Editor *editor, FormField *fields)
 {
-    form_init(fields,"Case","","Match or ignore capitalisation.");
-    form_choices(fields,search_cases,2,editor->search_nocase);
-    form_init(fields+1,"Match","","Whole words exclude adjacent letters, digits and underscores.");
-    form_choices(fields+1,search_words,2,editor->search_whole);
+    form_init(fields, "Case", "", "Match or ignore capitalisation.");
+    form_choices(fields, search_cases, 2, editor->search_nocase);
+    form_init(fields + 1, "Match", "", "Whole words exclude adjacent letters, digits and underscores.");
+    form_choices(fields + 1, search_words, 2, editor->search_whole);
 }
 
 static int replace_check(FormField *fields, void *unused);
@@ -4135,22 +4316,23 @@ static void find(Editor *editor, int again)
     int wrapped;
     if (!again || !editor->search) {
         FormField fields[3];
-        form_init(fields,"Find:",editor->search?editor->search:"","Text to find.");
-        search_options(editor,fields+1);
-        if(!form_run(editor," Find ",fields,3,NULL,replace_check,NULL,NULL)) {
-            form_free(fields,3);return;
+        form_init(fields, "Find:", editor->search ? editor->search : "", "Text to find.");
+        search_options(editor, fields + 1);
+        if (!form_run(editor, " Find ", fields, 3, NULL, replace_check, NULL, NULL)) {
+            form_free(fields, 3);
+            return;
         }
-        text=xs(fields[0].value.s);
-        editor->search_nocase=fields[1].choice;
-        editor->search_whole=fields[2].choice;
-        form_free(fields,3);
+        text = xs(fields[0].value.s);
+        editor->search_nocase = fields[1].choice;
+        editor->search_whole = fields[2].choice;
+        form_free(fields, 3);
         free(editor->search);
         editor->search = text;
-    } else if (again>0&&start.p < editor->d->b[start.b].n)
+    } else if (again > 0 && start.p < editor->d->b[start.b].n)
         start.p++;
     needle = search_chars(editor->search, &count);
-    if (again<0?find_previous(editor,needle,count,start,&found,&wrapped):
-            find_match(editor, needle, count, start, &found, &wrapped)) {
+    if (again < 0 ? find_previous(editor, needle, count, start, &found, &wrapped) :
+        find_match(editor, needle, count, start, &found, &wrapped)) {
         editor->mark = found;
         editor->mark.p += count;
         editor->pos = found;
@@ -4169,7 +4351,7 @@ static int replacement_safe(const Block *block, size_t at, size_t count, size_t 
 {
     size_t i;
     if (block->ro || new_count > MAX_XML / sizeof (Glyph) ||
-            block->n - count > MAX_XML / sizeof (Glyph) - new_count)
+        block->n - count > MAX_XML / sizeof (Glyph) - new_count)
         return 0;
     for (i = 1; i < count; i++)
         if (block->g[at + i].path != block->g[at].path)
@@ -4193,8 +4375,11 @@ static void replace_at(Block *block, size_t at, size_t count, Glyph *replacement
 
 static int replace_check(FormField *fields, void *unused)
 {
-    (void)unused;
-    if(!*fields[0].value.s) {err("Enter the text to find");return 0;}
+    (void) unused;
+    if (!*fields[0].value.s) {
+        err("Enter the text to find");
+        return 0;
+    }
     return -1;
 }
 
@@ -4209,22 +4394,26 @@ static void replace_text(Editor *editor)
     Pos found, last = editor->pos;
     int all, wrapped;
     {
-        static const char *const modes[]={"Next occurrence","All occurrences"};
+        static const char *const modes[] = {"Next occurrence", "All occurrences"};
         FormField fields[5];
         int ok;
-        form_init(&fields[0],"Replace text",editor->search?editor->search:"","Text to find (must not be empty).");
-        form_init(&fields[1],"Replace with","","Leave blank to delete matching text.");
-        form_init(&fields[2],"Scope",modes[0],"Left / Right, Space or F4: choose next / all.");
-        form_choices(&fields[2],modes,2,0);
-        search_options(editor,fields+3);
-        ok=form_run(editor," Find and replace ",fields,5,NULL,replace_check,NULL,NULL);
-        if(!ok) {form_free(fields,5);return;}
-        text=xs(fields[0].value.s);
-        value=xs(fields[1].value.s);
-        all=fields[2].choice;
-        editor->search_nocase=fields[3].choice;
-        editor->search_whole=fields[4].choice;
-        form_free(fields,5);
+        form_init(&fields[0], "Replace text", editor->search ? editor->search : "",
+            "Text to find (must not be empty).");
+        form_init(&fields[1], "Replace with", "", "Leave blank to delete matching text.");
+        form_init(&fields[2], "Scope", modes[0], "Left / Right, Space or F4: choose next / all.");
+        form_choices(&fields[2], modes, 2, 0);
+        search_options(editor, fields + 3);
+        ok = form_run(editor, " Find and replace ", fields, 5, NULL, replace_check, NULL, NULL);
+        if (!ok) {
+            form_free(fields, 5);
+            return;
+        }
+        text = xs(fields[0].value.s);
+        value = xs(fields[1].value.s);
+        all = fields[2].choice;
+        editor->search_nocase = fields[3].choice;
+        editor->search_whole = fields[4].choice;
+        form_free(fields, 5);
     }
     needle = search_chars(text, &count);
     chars = search_chars(value, &new_count);
@@ -4276,7 +4465,7 @@ static void replace_text(Editor *editor)
     editor->selecting = editor->typing = editor->group = 0;
     editor->preferred = -1;
     message(editor, "Replaced %lu; skipped %lu (protected/mixed formatting)",
-            (unsigned long) done, (unsigned long) skipped);
+        (unsigned long) done, (unsigned long) skipped);
     free(needle);
     free(replacement);
 }
@@ -4306,10 +4495,10 @@ static void spell_case(char *suggestion, const char *original)
 /* Two footer lines keep the selected word visible in its original paragraph,
  * while offering suggestions and explicit keyboard controls. */
 static int spell_choice(Editor *editor, const char *word,
-        char suggestions[SPELL_SUGGESTIONS][SPELL_WORD_MAX + 1], size_t count)
+    char suggestions[SPELL_SUGGESTIONS][SPELL_WORD_MAX + 1], size_t count)
 {
     int k;
-    for (;;) {
+    for (; ;) {
         Buf out = {0}, line = {0};
         size_t i;
         render(editor);
@@ -4317,7 +4506,7 @@ static int spell_choice(Editor *editor, const char *word,
         for (i = 0; i < count; i++) {
             if (line.n + strlen(suggestions[i]) + 4 > (size_t)(editor->cols - 2))
                 break;
-            fmt(&line, "  %lu:%s", (unsigned long)i + 1, suggestions[i]);
+            fmt(&line, "  %lu:%s", (unsigned long) i + 1, suggestions[i]);
         }
         if (!count)
             str(&line, "  (no suggestion)");
@@ -4329,7 +4518,7 @@ static int spell_choice(Editor *editor, const char *word,
         color(editor, &out, C_NORMAL);
         str(&out, "\033[2K ");
         safe_text(editor, &out, i ? "1-3 choose R replace Enter skip I ignore Esc" :
-                "R replace Enter skip I ignore Esc stop", editor->cols - 2);
+            "R replace Enter skip I ignore Esc stop", editor->cols - 2);
         outall(out.s, out.n);
         free(out.s);
         free(line.s);
@@ -4338,8 +4527,8 @@ static int spell_choice(Editor *editor, const char *word,
         editor->screen[editor->rows - 2] = editor->screen[editor->rows - 1] = NULL;
         k = key();
         if (k == K_EOF || k == K_ESC || k == CTRL('G') || k == '\r' || k == '\n' ||
-                k == 'r' || k == 'R' || k == 'i' || k == 'I' ||
-                (k >= '1' && k < '1' + (int)i))
+            k == 'r' || k == 'R' || k == 'i' || k == 'I' ||
+            (k >= '1' && k < '1' + (int) i))
             return k;
     }
 }
@@ -4362,7 +4551,7 @@ static void spell_check(Editor *editor)
         message(editor, "%s", error_msg);
         return;
     }
-    message(editor, "Spell checking %lu dictionary words...", (unsigned long)dict.count);
+    message(editor, "Spell checking %lu dictionary words...", (unsigned long) dict.count);
     render(editor);
     for (b = 0; b < editor->d->n && !cancelled && !stop_flag; b++) {
         Block *block = &editor->d->b[b];
@@ -4380,12 +4569,12 @@ static void spell_check(Editor *editor)
             }
             z = a + 1;
             while (z < block->n && (spell_letter(block->g[z].ch) ||
-                        (spell_apostrophe(block->g[z].ch) && z + 1 < block->n &&
-                         spell_letter(block->g[z + 1].ch))))
+                    (spell_apostrophe(block->g[z].ch) && z + 1 < block->n &&
+                        spell_letter(block->g[z + 1].ch))))
                 z++;
             if (z - a < 2 || z - a > SPELL_WORD_MAX ||
-                    (a && spell_identifier(block->g[a-1].ch)) ||
-                    (z < block->n && spell_identifier(block->g[z].ch)))
+                (a && spell_identifier(block->g[a - 1].ch)) ||
+                (z < block->n && spell_identifier(block->g[z].ch)))
                 continue;
             for (i = a; i < z; i++) {
                 if (path_atom(editor->d, block->g[i].path)) {
@@ -4406,7 +4595,7 @@ static void spell_check(Editor *editor)
                     break;
             if (i < ni)
                 goto next_word;
-            if (!replacement_safe(block, a, z-a, 0)) {
+            if (!replacement_safe(block, a, z - a, 0)) {
                 skipped++;
                 goto next_word;
             }
@@ -4433,19 +4622,19 @@ static void spell_check(Editor *editor)
             }
             if (k == 'r' || k == 'R')
                 replacement = prompt(editor, "Replace word with: ", word.s);
-            else if (k >= '1' && k < '1' + (int)count)
-                replacement = xs(suggestions[k-'1']);
+            else if (k >= '1' && k < '1' + (int) count)
+                replacement = xs(suggestions[k - '1']);
             if (replacement && *replacement && strcmp(replacement, word.s)) {
                 uint32_t *chars;
                 Glyph *glyph;
                 size_t length;
                 chars = search_chars(replacement, &length);
-                if (length && replacement_safe(block, a, z-a, length)) {
+                if (length && replacement_safe(block, a, z - a, length)) {
                     glyph = xmalloc(length * sizeof *glyph);
                     for (i = 0; i < length; i++)
                         glyph[i].ch = chars[i];
                     change(editor);
-                    replace_at(block, a, z-a, glyph, length);
+                    replace_at(block, a, z - a, glyph, length);
                     free(glyph);
                     z = a + length;
                     editor->pos.p = z;
@@ -4471,8 +4660,8 @@ next_word:
     editor->selecting = editor->typing = editor->group = 0;
     editor->preferred = -1;
     message(editor, "Spell %s: %lu flagged, %lu corrected, %lu mixed/protected skipped",
-            cancelled || stop_flag ? "stopped" : "complete",
-            (unsigned long)flagged, (unsigned long)corrected, (unsigned long)skipped);
+        cancelled || stop_flag ? "stopped" : "complete",
+        (unsigned long) flagged, (unsigned long) corrected, (unsigned long) skipped);
 }
 
 /* Select visible document content; destructive edits still use range_safe. */
@@ -4663,20 +4852,21 @@ static void clear_format(Editor *editor)
                 goto done;
             }
             snap = history.a[0];
-            while (editor->undo.n && (editor->undo.n == 32 || editor->undo.bytes + snap.bytes > 4 * 1024 * 1024))
+            while (editor->undo.n && (editor->undo.n == 32 ||
+                    editor->undo.bytes + snap.bytes > 4 * 1024 * 1024))
                 dropfirst(&editor->undo);
             editor->undo.a[editor->undo.n++] = snap;
             editor->undo.bytes += snap.bytes;
             history.n = 0;
             histfree(&editor->redo);
-            editor->rev =++editor->clock;
+            editor->rev = ++editor->clock;
             editor->layout_dirty = 1;
             editor->typing = editor->group = 0;
         }
     }
     message(editor, "Direct formatting cleared (Ctrl-Z to undo)");
     goto done;
-    protected:
+protected:
     message(editor, "Clear formatting: protected content or unresolved style; no changes made");
 done:
     free(map);
@@ -4706,7 +4896,8 @@ static void statistics(Editor *editor)
         in_word = 0;
         for (i = first; i < last; i++) {
             uint32_t ch = block->g[i].ch;
-            int space = ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' || ch == 0xa0 || iswspace((wint_t) ch);
+            int space = ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' || ch == 0xa0 ||
+                iswspace((wint_t) ch);
             characters++;
             if (!space && !in_word)
                 words++;
@@ -4715,7 +4906,7 @@ static void statistics(Editor *editor)
     }
     /* Use a modal rather than the transient status line. Redraw on resize
      * only; consume all input until dismissal, leaving the selection intact. */
-    for (;;) {
+    for (; ;) {
         Buf out = {0}, line = {0};
         const char *labels[] = {"Words:", "Characters:", "Paragraphs:"};
         unsigned long counts[3];
@@ -4731,8 +4922,8 @@ static void statistics(Editor *editor)
         str(&out, "\033[?25l");
         color(editor, &out, C_MENU);
         box_rule(editor, &out, x, y, w, 'l', 'k', w < 25 ?
-                (marked ? " Selection stats " : " Document stats ") :
-                (marked ? " Selection statistics " : " Document statistics "));
+            (marked ? " Selection stats " : " Document stats ") :
+            (marked ? " Selection statistics " : " Document statistics "));
         for (j = 0; j < 3; j++) {
             fmt(&out, "\033[%d;%dH", y + j + 1, x);
             line_art(editor, &out, 'x', 1);
@@ -4755,12 +4946,12 @@ static void statistics(Editor *editor)
         color(editor, &out, C_NORMAL);
         outall(out.s, out.n);
         free(out.s);
-        for (;;) {
+        for (; ;) {
             k = key();
             if (k == K_RESIZE || k == K_ESC || k == K_EOF || k == '\r' || k == '\n' || k == ' ')
                 break;
             if (k == K_MOUSE && !mouse.release && !mouse.motion && !mouse.wheel &&
-                    mouse.button == 0 && mouse.y == y + 4 && mouse.x >= button && mouse.x < button + 6)
+                mouse.button == 0 && mouse.y == y + 4 && mouse.x >= button && mouse.x < button + 6)
                 break;
         }
         if (k != K_RESIZE)
@@ -4867,7 +5058,8 @@ static void pick_style(Editor *editor)
     names[2] = "Heading 2";
     for (i = 0; i < editor->d->ns; i++) {
         Style *s = &editor->d->styles[i];
-        if (!style_in_source(editor->d, s) || strcmp(s->family, "paragraph") || !*s->name || style_find(editor->d,s->name,"paragraph")!=s)
+        if (!style_in_source(editor->d, s) || strcmp(s->family, "paragraph") || !*s->name || style_find(editor->d, s->name,
+                "paragraph") != s)
             continue;
         for (j = 3; j < n; j++)
             if (!strcmp(names[j], s->name))
@@ -4875,7 +5067,7 @@ static void pick_style(Editor *editor)
         if (j == n)
             names[n++] = s->name;
     }
-    for (;;) {
+    for (; ;) {
         Buf buffer = {0};
         int y, height = editor->rows - 4;
         if (sel < top)
@@ -4888,7 +5080,8 @@ static void pick_style(Editor *editor)
             fmt(&buffer, "\033[%d;3H", y + 3);
             if (k2 == sel)
                 color(editor, &buffer, C_SELECT);
-            safe_text(editor, &buffer, k2>=3?style_display(editor->d,names[k2],"paragraph"):names[k2], editor->cols - 5);
+            safe_text(editor, &buffer, k2 >= 3 ? style_display(editor->d, names[k2], "paragraph") : names[k2],
+                editor->cols - 5);
             color(editor, &buffer, C_NORMAL);
         }
         fmt(&buffer, "\033[%d;2H", editor->rows);
@@ -4941,148 +5134,205 @@ static unsigned inspect_path(Editor *editor)
 
 /* Publish a preflight snapshot as one undo step. Unlike a keystroke,
  * a multi-paragraph operation must be reversible or not run at all. */
-static void publish_format_history(Editor *editor,History *history)
+static void publish_format_history(Editor *editor, History *history)
 {
-    Snapshot snap=history->a[0];
-    while(editor->undo.n&&(editor->undo.n==32||editor->undo.bytes+snap.bytes>4*1024*1024))
+    Snapshot snap = history->a[0];
+    while (editor->undo.n && (editor->undo.n == 32 || editor->undo.bytes + snap.bytes > 4*1024*1024))
         dropfirst(&editor->undo);
-    editor->undo.a[editor->undo.n++]=snap;
-    editor->undo.bytes+=snap.bytes;
-    history->n=0;
+    editor->undo.a[editor->undo.n++] = snap;
+    editor->undo.bytes += snap.bytes;
+    history->n = 0;
     histfree(&editor->redo);
-    editor->rev=++editor->clock;
-    editor->layout_dirty=1;
-    editor->typing=editor->group=0;
+    editor->rev = ++editor->clock;
+    editor->layout_dirty = 1;
+    editor->typing = editor->group = 0;
 }
 
 /* Apply the same direct property to the visible touched paragraphs.
  * Cache the newly generated style per original style, so a large selection
  * with one style does not clone/parse the document once per paragraph.
  * Roll back the entire projection if any paragraph cannot be edited. */
-static int apply_para_property(Editor *editor,int id,const char *value,int marked)
+static int apply_para_property(Editor *editor, int id, const char *value, int marked)
 {
-    Doc *doc=editor->d;
-    History history={0};
-    size_t a,z,i,ns=doc->ns,count=0;
+    Doc *doc = editor->d;
+    History history = {0};
+    size_t a, z, i, ns = doc->ns, count = 0;
     char **cache;
-    if(doc->tracked) {message(editor,"Tracked changes: document protected");return 0;}
-    if(marked) {
-        if(!paragraph_range(editor,&a,&z)) return 0;
+    if (doc->tracked) {
+        message(editor, "Tracked changes: document protected");
+        return 0;
+    }
+    if (marked) {
+        if (!paragraph_range(editor, &a, &z))
+            return 0;
     } else {
-        a=z=editor->pos.b;
-        if(!editable(editor)||!doc->b[a].style_safe) {
-            message(editor,"Protected paragraph");return 0;
+        a = z = editor->pos.b;
+        if (!editable(editor) || !doc->b[a].style_safe) {
+            message(editor, "Protected paragraph");
+            return 0;
         }
     }
-    push(editor,&history);
-    if(!history.n) {message(editor,"Document too large for reversible formatting edit");return 0;}
-    cache=calloc(ns+1,sizeof *cache);
-    if(!cache) {histfree(&history);message(editor,"Out of memory");return 0;}
-    for(i=a;i<=z;i++) {
-        Block *b=&doc->b[i];
+    push(editor, &history);
+    if (!history.n) {
+        message(editor, "Document too large for reversible formatting edit");
+        return 0;
+    }
+    cache = calloc(ns + 1, sizeof *cache);
+    if (!cache) {
+        histfree(&history);
+        message(editor, "Out of memory");
+        return 0;
+    }
+    for (i = a; i <= z; i++) {
+        Block *b = &doc->b[i];
         Style *base;
         size_t key;
-        if(b->hidden||b->invisible) continue;
-        base=*b->style?style_find(doc,b->style,"paragraph"):NULL;
-        if(*b->style&&!base) {err("Unresolved paragraph style; no changes made");goto rollback;}
-        key=base?(size_t)(base-doc->styles):ns;
-        if(key<=ns&&cache[key]) {
-            if(strcmp(b->style,cache[key])&&!doc_restyle(doc,i,cache[key],b->heading)) {
-                err("Protected paragraph");goto rollback;
+        if (b->hidden || b->invisible)
+            continue;
+        base = *b->style ? style_find(doc, b->style, "paragraph") : NULL;
+        if (*b->style && !base) {
+            err("Unresolved paragraph style; no changes made");
+            goto rollback;
+        }
+        key = base ? (size_t)(base - doc->styles) : ns;
+        if (key <= ns && cache[key]) {
+            if (strcmp(b->style, cache[key]) && !doc_restyle(doc, i, cache[key], b->heading)) {
+                err("Protected paragraph");
+                goto rollback;
             }
         } else {
-            if(!style_edit_para(doc,i,id,value)) goto rollback;
-            if(key<=ns) cache[key]=xs(b->style);
+            if (!style_edit_para(doc, i, id, value))
+                goto rollback;
+            if (key <= ns)
+                cache[key] = xs(b->style);
         }
-        if(strcmp(b->style,history.a[0].b[i].style)) count++;
+        if (strcmp(b->style, history.a[0].b[i].style))
+            count++;
     }
-    if(count) {
-        publish_format_history(editor,&history);
-        if(value) message(editor,"Property applied locally; named style preserved (%lu paragraph%s)",
-                (unsigned long)count,count==1?"":"s");
-        else message(editor,"Property reset to inherit (%lu paragraph%s)",(unsigned long)count,count==1?"":"s");
+    if (count) {
+        publish_format_history(editor, &history);
+        if (value)
+            message(editor, "Property applied locally; named style preserved (%lu paragraph%s)",
+                (unsigned long) count, count == 1 ? "" : "s");
+        else
+            message(editor, "Property reset to inherit (%lu paragraph%s)", (unsigned long) count,
+                count == 1 ? "" : "s");
     } else {
-        message(editor,value?"Property already set":"Property already inherited or supplied by a named style");
+        message(editor, value ? "Property already set" : "Property already inherited or supplied by a named style");
     }
     goto done;
 rollback:
-    for(i=0;i<doc->n;i++) block_free(&doc->b[i]);
+    for (i = 0; i < doc->n; i++)
+        block_free(&doc->b[i]);
     free(doc->b);
-    doc->b=history.a[0].b;
-    doc->n=doc->cap=history.a[0].n;
-    history.n=0;
-    message(editor,"%s; no paragraphs changed",error_msg);
-    count=0;
+    doc->b = history.a[0].b;
+    doc->n = doc->cap = history.a[0].n;
+    history.n = 0;
+    message(editor, "%s; no paragraphs changed", error_msg);
+    count = 0;
 done:
-    for(i=0;i<=ns;i++) free(cache[i]);
-    free(cache);histfree(&history);
-    return count!=0;
+    for (i = 0; i <= ns; i++)
+        free(cache[i]);
+    free(cache);
+    histfree(&history);
+    return count != 0;
 }
 
 /* Preflight and remap all inline paths before changing any marked text.
  * The same reset operation also works on the current typing style. */
-static int reset_character_property(Editor *editor,int id)
+static int reset_character_property(Editor *editor, int id)
 {
-    Doc *doc=editor->d;
-    Block *block=&doc->b[editor->pos.b];
-    Pos a,z;
-    size_t i,j,lo,hi,n=doc->np;
-    unsigned *map,old,next;
-    int changed=0;
-    if(!editable(editor)||doc->tracked) return 0;
-    if(propdefs[id].para) {message(editor,"Paragraph property - switch to paragraph scope");return 0;}
-    if(!selection(editor,&a,&z)) {
-        old=inspect_path(editor);
-        if(!block->n||editor->typing) {
-            if(!style_reset_char(doc,old,id,&next)) {message(editor,"%s",error_msg);return 0;}
-            editor->path=next;editor->typing=1;
-            message(editor,"Property inherited for typing");
+    Doc *doc = editor->d;
+    Block *block = &doc->b[editor->pos.b];
+    Pos a, z;
+    size_t i, j, lo, hi, n = doc->np;
+    unsigned *map, old, next;
+    int changed = 0;
+    if (!editable(editor) || doc->tracked)
+        return 0;
+    if (propdefs[id].para) {
+        message(editor, "Paragraph property - switch to paragraph scope");
+        return 0;
+    }
+    if (!selection(editor, &a, &z)) {
+        old = inspect_path(editor);
+        if (!block->n || editor->typing) {
+            if (!style_reset_char(doc, old, id, &next)) {
+                message(editor, "%s", error_msg);
+                return 0;
+            }
+            editor->path = next;
+            editor->typing = 1;
+            message(editor, "Property inherited for typing");
             return 1;
         }
-        a.b=z.b=editor->pos.b;
-        a.p=editor->pos.p<block->n?editor->pos.p:block->n-1;
-        z.p=a.p+1;
-        while(a.p&&block->g[a.p-1].path==old) a.p--;
-        while(z.p<block->n&&block->g[z.p].path==old) z.p++;
+        a.b = z.b = editor->pos.b;
+        a.p = editor->pos.p < block->n ? editor->pos.p : block->n - 1;
+        z.p = a.p + 1;
+        while (a.p && block->g[a.p - 1].path == old)
+            a.p--;
+        while (z.p < block->n && block->g[z.p].path == old)
+            z.p++;
     }
-    map=xmalloc(n*sizeof *map);
-    for(i=0;i<n;i++) map[i]=(unsigned)-1;
-    for(i=a.b;i<=z.b;i++) {
-        block=&doc->b[i];
-        if(block->hidden||block->invisible) continue;
-        lo=i==a.b?a.p:0;hi=i==z.b?z.p:block->n;
-        if(lo==hi) continue;
-        if(block->ro) {err("Selection includes protected structure");goto fail;}
-        for(j=lo;j<hi;j++) {
-            old=block->g[j].path;
-            if(old>=n) {err("Invalid character path");goto fail;}
-            if(map[old]==(unsigned)-1) {
-                if(!style_reset_char(doc,old,id,&next)) goto fail;
-                map[old]=next;
+    map = xmalloc(n*sizeof *map);
+    for (i = 0; i < n; i++)
+        map[i] = (unsigned) - 1;
+    for (i = a.b; i <= z.b; i++) {
+        block = &doc->b[i];
+        if (block->hidden || block->invisible)
+            continue;
+        lo = i == a.b ? a.p : 0;
+        hi = i == z.b ? z.p : block->n;
+        if (lo == hi)
+            continue;
+        if (block->ro) {
+            err("Selection includes protected structure");
+            goto fail;
+        }
+        for (j = lo; j < hi; j++) {
+            old = block->g[j].path;
+            if (old >= n) {
+                err("Invalid character path");
+                goto fail;
             }
-            if(map[old]!=old) changed=1;
+            if (map[old] == (unsigned) - 1) {
+                if (!style_reset_char(doc, old, id, &next))
+                    goto fail;
+                map[old] = next;
+            }
+            if (map[old] != old)
+                changed = 1;
         }
     }
-    if(changed) {
-        History history={0};
-        push(editor,&history);
-        if(!history.n) {err("Document too large for reversible formatting edit");goto fail;}
-        publish_format_history(editor,&history);
-        for(i=a.b;i<=z.b;i++) {
-            block=&doc->b[i];
-            if(block->hidden||block->invisible) continue;
-            lo=i==a.b?a.p:0;hi=i==z.b?z.p:block->n;
-            for(j=lo;j<hi;j++) {
-                old=block->g[j].path;
-                if(map[old]!=old) {block->g[j].path=map[old];block->changed=1;}
+    if (changed) {
+        History history = {0};
+        push(editor, &history);
+        if (!history.n) {
+            err("Document too large for reversible formatting edit");
+            goto fail;
+        }
+        publish_format_history(editor, &history);
+        for (i = a.b; i <= z.b; i++) {
+            block = &doc->b[i];
+            if (block->hidden || block->invisible)
+                continue;
+            lo = i == a.b ? a.p : 0;
+            hi = i == z.b ? z.p : block->n;
+            for (j = lo; j < hi; j++) {
+                old = block->g[j].path;
+                if (map[old] != old) {
+                    block->g[j].path = map[old];
+                    block->changed = 1;
+                }
             }
         }
-        message(editor,"Property reset to inherit; named style preserved");
-    } else message(editor,"Property already inherited or supplied by a named style");
+        message(editor, "Property reset to inherit; named style preserved");
+    } else
+        message(editor, "Property already inherited or supplied by a named style");
     free(map);
     return changed;
 fail:
-    message(editor,"%s; no text changed",error_msg);
+    message(editor, "%s; no text changed", error_msg);
     free(map);
     return 0;
 }
@@ -5094,9 +5344,12 @@ static int apply_property(Editor *editor, int charscope, int id, const char *v)
     Block *block = &doc->b[editor->pos.b];
     Pos position, z;
     size_t i, j;
-    if(!charscope) return apply_para_property(editor,id,v,1);
-    if(!v) return reset_character_property(editor,id);
-    if(!editable(editor)) return 0;
+    if (!charscope)
+        return apply_para_property(editor, id, v, 1);
+    if (!v)
+        return reset_character_property(editor, id);
+    if (!editable(editor))
+        return 0;
     {
         if (propdefs[id].para) {
             message(editor, "Paragraph property - switch to paragraph scope");
@@ -5190,7 +5443,8 @@ static void edit_link_target(Editor *editor)
     }
     url = prompt(editor, "Hyperlink target: ", old);
     if (url && *url && strcmp(old, url)) {
-        if (tree_patch_attribute(&tree, link, NS_XLINK "|href", url, &xml) && commit_structure(editor, &xml, 0, editor->pos.b))
+        if (tree_patch_attribute(&tree, link, NS_XLINK "|href", url, &xml) && commit_structure(editor, &xml, 0,
+                editor->pos.b))
             message(editor, "Hyperlink target updated");
         else
             message(editor, "Cannot safely update hyperlink");
@@ -5203,8 +5457,11 @@ done:
 
 static int link_check(FormField *fields, void *unused)
 {
-    (void)unused;
-    if(!*fields[0].value.s) {err("Enter a hyperlink target");return 0;}
+    (void) unused;
+    if (!*fields[0].value.s) {
+        err("Enter a hyperlink target");
+        return 0;
+    }
     return -1;
 }
 
@@ -5240,14 +5497,18 @@ static void hyperlink(Editor *editor)
     {
         FormField fields[2];
         int ok;
-        form_init(&fields[0],"Hyperlink target","","URL or other ODF link target, e.g. https://example.org");
-        form_init(&fields[1],"Link text","","Leave blank to use the target as the visible text.");
-        ok=form_run(editor," Insert hyperlink ",fields,marked?1:2,
-                marked?"Marked text will become the link label.":NULL,link_check,NULL,NULL);
-        if(!ok) {form_free(fields,2);return;}
-        url=xs(fields[0].value.s);
-        if(!marked) label=xs(*fields[1].value.s?fields[1].value.s:url);
-        form_free(fields,2);
+        form_init(&fields[0], "Hyperlink target", "", "URL or other ODF link target, e.g. https://example.org");
+        form_init(&fields[1], "Link text", "", "Leave blank to use the target as the visible text.");
+        ok = form_run(editor, " Insert hyperlink ", fields, marked ? 1 : 2,
+            marked ? "Marked text will become the link label." : NULL, link_check, NULL, NULL);
+        if (!ok) {
+            form_free(fields, 2);
+            return;
+        }
+        url = xs(fields[0].value.s);
+        if (!marked)
+            label = xs(*fields[1].value.s ? fields[1].value.s : url);
+        form_free(fields, 2);
     }
     str(&buffer, "<text:a xmlns:text=\"" NS_TXT "\" xmlns:xlink=\"" NS_XLINK "\" xlink:type=\"simple\" xlink:href=\"");
     escxml(&buffer, url);
@@ -5261,8 +5522,7 @@ static void hyperlink(Editor *editor)
     if (marked) {
         for (j = position.p; j < z.p; j++)
             block->g[j].path = link;
-    }
-    else {
+    } else {
         Glyph *glyph = xmalloc((strlen(label) + 1)*sizeof *glyph);
         size_t len = strlen(label);
         while (k < len) {
@@ -5303,13 +5563,15 @@ static void section_insert(Editor *editor)
         return;
     first = tree_block_node(&tree, position.b);
     last = tree_block_node(&tree, z.b);
-    if (first == NO_NODE || last == NO_NODE || !tree_is(&tree, tree.n[first].parent, NS_OFF "|text") || tree.n[first].parent != tree.n[last].parent) {
+    if (first == NO_NODE || last == NO_NODE || !tree_is(&tree, tree.n[first].parent, NS_OFF "|text") ||
+        tree.n[first].parent != tree.n[last].parent) {
         message(editor, "Section requires adjacent top-level paragraphs");
         goto done;
     }
-    for (i = first;; i = tree.n[i].next) {
-        if (i == NO_NODE || (!tree_is(&tree, i, NS_TXT "|p") && !tree_is(&tree, i, NS_TXT "|h")) || tree.n[i].block == NO_NODE
-                || editor->d->b[tree.n[i].block].ro) {
+    for (i = first; ; i = tree.n[i].next) {
+        if (i == NO_NODE || (!tree_is(&tree, i, NS_TXT "|p") && !tree_is(&tree, i, NS_TXT "|h")) ||
+            tree.n[i].block == NO_NODE
+            || editor->d->b[tree.n[i].block].ro) {
             message(editor, "Section requires editable paragraphs or headings");
             goto done;
         }
@@ -5331,7 +5593,7 @@ static void section_insert(Editor *editor)
             }
         }
     do {
-        snprintf(prefix, sizeof prefix, "rwsection%u",++serial);
+        snprintf(prefix, sizeof prefix, "rwsection%u", ++serial);
     } while (strstr(tree.raw[0], prefix));
     fmt(&wrapper, "<%s:section xmlns:%s=\"" NS_TXT "\" %s:name=\"", prefix, prefix, prefix);
     escxml(&wrapper, name);
@@ -5339,8 +5601,9 @@ static void section_insert(Editor *editor)
     str(&wrapper, "\">");
     add(&wrapper, tree.raw[0] + tree.n[first].start, tree.n[last].end - tree.n[first].start);
     fmt(&wrapper, "</%s:section>", prefix);
-    if (tree_replace(&tree, 0, tree.n[first].start, tree.n[last].end, wrapper.s, wrapper.n, &xml) && commit_structure(editor,
-                &xml, 0, position.b))
+    if (tree_replace(&tree, 0, tree.n[first].start, tree.n[last].end, wrapper.s, wrapper.n, &xml) &&
+        commit_structure(editor,
+            &xml, 0, position.b))
         message(editor, "Section inserted (Ctrl-Z to undo)");
 done:
     free(wrapper.s);
@@ -5358,8 +5621,7 @@ static void note_text(Buf *out, const char *text)
             while (*q == ' ')
                 q++;
             fmt(out, "<text:s xmlns:text=\"" NS_TXT "\" text:c=\"%lu\"/>", (unsigned long)(q - p));
-        }
-        else {
+        } else {
             char *v;
             while (*q && *q != ' ')
                 q++;
@@ -5376,7 +5638,7 @@ static void note_text(Buf *out, const char *text)
 static int running_text(XmlTree *tree, size_t node, Buf *before, Buf *after, size_t *number)
 {
     size_t p, i;
-    Buf *out=before;
+    Buf *out = before;
     if (tree->n[node].na)
         return 0;
     p = tree->n[node].first;
@@ -5404,19 +5666,22 @@ static int running_text(XmlTree *tree, size_t node, Buf *before, Buf *after, siz
             }
             while (count--)
                 str(out, " ");
-        } else if (tree_is(tree,i,NS_TXT "|page-number") && *number==NO_NODE) {
+        } else if (tree_is(tree, i, NS_TXT "|page-number") && *number == NO_NODE) {
             size_t k;
-            for(k=0;k<n->na;k++) {
-                const char *key=n->a[k].name,*v=n->a[k].value;
-                if ((!strcmp(key,NS_TXT "|select-page")&&!strcmp(v,"current")) ||
-                    (!strcmp(key,NS_TXT "|page-adjust")&&!strcmp(v,"0")) ||
-                    (!strcmp(key,NS_STY "|num-format")&&!strcmp(v,"1"))) continue;
+            for (k = 0; k < n->na; k++) {
+                const char *key = n->a[k].name, *v = n->a[k].value;
+                if ((!strcmp(key, NS_TXT "|select-page") && !strcmp(v, "current")) ||
+                    (!strcmp(key, NS_TXT "|page-adjust") && !strcmp(v, "0")) ||
+                    (!strcmp(key, NS_STY "|num-format") && !strcmp(v, "1")))
+                    continue;
                 return 0;
             }
-            for(k=n->first;k!=NO_NODE;k=tree->n[k].next)
-                if(tree->n[k].kind!=XN_TEXT||tree->n[k].truncated||
-                    strspn(tree->n[k].value,"0123456789")!=strlen(tree->n[k].value)) return 0;
-            *number=i;out=after;
+            for (k = n->first; k != NO_NODE; k = tree->n[k].next)
+                if (tree->n[k].kind != XN_TEXT || tree->n[k].truncated ||
+                    strspn(tree->n[k].value, "0123456789") != strlen(tree->n[k].value))
+                    return 0;
+            *number = i;
+            out = after;
         } else
             return 0;
         if (out->n > 4096)
@@ -5427,16 +5692,16 @@ static int running_text(XmlTree *tree, size_t node, Buf *before, Buf *after, siz
 
 /* Keep an imported supported field verbatim when its surroundings change. */
 static void running_emit(Buf *out, XmlTree *tree, size_t number,
-        const char *before, const char *after, int numbered)
+    const char *before, const char *after, int numbered)
 {
-    note_text(out,before);
-    if(numbered) {
-        if(number!=NO_NODE)
-            add(out,tree->raw[1]+tree->n[number].start,tree->n[number].end-tree->n[number].start);
+    note_text(out, before);
+    if (numbered) {
+        if (number != NO_NODE)
+            add(out, tree->raw[1] + tree->n[number].start, tree->n[number].end - tree->n[number].start);
         else
-            str(out,"<text:page-number xmlns:text=\"" NS_TXT "\" text:select-page=\"current\">1</text:page-number>");
+            str(out, "<text:page-number xmlns:text=\"" NS_TXT "\" text:select-page=\"current\">1</text:page-number>");
     }
-    note_text(out,after);
+    note_text(out, after);
 }
 
 /* Edit the regular header/footer of a selected master page in styles.xml.
@@ -5445,19 +5710,21 @@ static void running_emit(Buf *out, XmlTree *tree, size_t number,
 static void running_edit(Editor *editor, int footer)
 {
     XmlTree tree = {0};
-    Buf raw = {0}, old = {0}, old_after={0}, rep = {0}, xml = {0};
+    Buf raw = {0}, old = {0}, old_after = {0}, rep = {0}, xml = {0};
     size_t i, j, master = NO_NODE, first = NO_NODE, count = 0, node = NO_NODE, at, p;
     const char *key = footer ? NS_STY "|footer" : NS_STY "|header";
     const char *tag = footer ? "footer" : "header", *name;
-    char *choice = NULL, *value = NULL, *after=NULL;
-    size_t number=NO_NODE;
-    int numbered=0,present;
+    char *choice = NULL, *value = NULL, *after = NULL;
+    size_t number = NO_NODE;
+    int numbered = 0, present;
     if (editor->d->tracked)
         return;
-    if (!package_member(editor->d, "styles.xml", &raw) || !tree_parse(&tree, 1, "styles.xml", raw.s, raw.n) || tree.limited)
+    if (!package_member(editor->d, "styles.xml", &raw) || !tree_parse(&tree, 1, "styles.xml", raw.s, raw.n) ||
+        tree.limited)
         goto unsupported;
     for (i = 0; i < tree.count; i++)
-        if (tree_is(&tree, i, NS_STY "|master-page") && tree_is(&tree, tree.n[i].parent, NS_OFF "|master-styles")) {
+        if (tree_is(&tree, i, NS_STY "|master-page") && tree_is(&tree, tree.n[i].parent,
+                NS_OFF "|master-styles")) {
             if (first == NO_NODE)
                 first = i;
             name = xml_attr(&tree.n[i], NS_STY "|name");
@@ -5470,26 +5737,34 @@ static void running_edit(Editor *editor, int footer)
     master = first;
     if (count > 1) {
         FormField field;
-        const char **masters=xmalloc(count*sizeof *masters);
-        int selected=0,k=0;
-        for(i=0;i<tree.count;i++)
-            if(tree_is(&tree,i,NS_STY "|master-page")&&tree_is(&tree,tree.n[i].parent,NS_OFF "|master-styles")) {
-                name=xml_attr(&tree.n[i],NS_STY "|name");
-                if(name&&*name) {
-                    if(i==first) selected=k;
-                    masters[k++]=name;
+        const char **masters = xmalloc(count*sizeof *masters);
+        int selected = 0, k = 0;
+        for (i = 0; i < tree.count; i++)
+            if (tree_is(&tree, i, NS_STY "|master-page") && tree_is(&tree, tree.n[i].parent,
+                    NS_OFF "|master-styles")) {
+                name = xml_attr(&tree.n[i], NS_STY "|name");
+                if (name && *name) {
+                    if (i == first)
+                        selected = k;
+                    masters[k++] = name;
                 }
             }
-        if(!k) {free(masters);goto unsupported;}
-        form_init(&field,"Master page",masters[selected],"Left / Right or F4: choose the master page.");
-        form_choices(&field,masters,k,selected);
-        if(form_run(editor," Choose master page ",&field,1,NULL,NULL,NULL,NULL))
-            choice=xs(field.value.s);
-        form_free(&field,1);free(masters);
-        if(!choice) goto done;
+        if (!k) {
+            free(masters);
+            goto unsupported;
+        }
+        form_init(&field, "Master page", masters[selected], "Left / Right or F4: choose the master page.");
+        form_choices(&field, masters, k, selected);
+        if (form_run(editor, " Choose master page ", &field, 1, NULL, NULL, NULL, NULL))
+            choice = xs(field.value.s);
+        form_free(&field, 1);
+        free(masters);
+        if (!choice)
+            goto done;
         master = NO_NODE;
         for (i = 0; i < tree.count; i++)
-            if (tree_is(&tree, i, NS_STY "|master-page") && tree_is(&tree, tree.n[i].parent, NS_OFF "|master-styles")) {
+            if (tree_is(&tree, i, NS_STY "|master-page") && tree_is(&tree, tree.n[i].parent,
+                    NS_OFF "|master-styles")) {
                 name = xml_attr(&tree.n[i], NS_STY "|name");
                 if (name && !strcmp(name, choice)) {
                     if (master != NO_NODE)
@@ -5512,39 +5787,48 @@ static void running_edit(Editor *editor, int footer)
         goto unsupported;
     {
         FormField field[3];
-        static const char *const numbers[]={"None","Current page"};
-        Buf description={0};
-        const char *mastername=xml_attr(&tree.n[master],NS_STY "|name");
-        fmt(&description,"Master page: %s (shared across its pages)",mastername?mastername:"(unnamed)");
-        form_init(&field[0],footer?"Footer text":"Header text",old.s?old.s:"","Text before the page number (or the entire ordinary header/footer).");
-        form_init(&field[1],"Page number",numbers[number!=NO_NODE],"Left / Right or F4: insert a live decimal page number.");
-        form_choices(&field[1],numbers,2,number!=NO_NODE);
-        form_init(&field[2],"Text after number",old_after.s?old_after.s:"","Optional suffix. Leave all text blank and choose None to remove.");
-        if(form_run(editor,footer?" Page footer ":" Page header ",field,3,description.s,NULL,NULL,NULL)) {
-            value=xs(field[0].value.s);
-            numbered=!strcmp(field[1].value.s,numbers[1]);
-            after=xs(field[2].value.s);
+        static const char *const numbers[] = {"None", "Current page"};
+        Buf description = {0};
+        const char *mastername = xml_attr(&tree.n[master], NS_STY "|name");
+        fmt(&description, "Master page: %s (shared across its pages)", mastername ? mastername : "(unnamed)");
+        form_init(&field[0], footer ? "Footer text" : "Header text", old.s ? old.s : "",
+            "Text before the page number (or the entire ordinary header/footer).");
+        form_init(&field[1], "Page number", numbers[number != NO_NODE],
+            "Left / Right or F4: insert a live decimal page number.");
+        form_choices(&field[1], numbers, 2, number != NO_NODE);
+        form_init(&field[2], "Text after number", old_after.s ? old_after.s : "",
+            "Optional suffix. Leave all text blank and choose None to remove.");
+        if (form_run(editor, footer ? " Page footer " : " Page header ", field, 3, description.s, NULL, NULL,
+                NULL)) {
+            value = xs(field[0].value.s);
+            numbered = !strcmp(field[1].value.s, numbers[1]);
+            after = xs(field[2].value.s);
         }
-        form_free(field,3);free(description.s);
-        if(!value) goto done;
+        form_free(field, 3);
+        free(description.s);
+        if (!value)
+            goto done;
     }
-    present=*value||*after||numbered;
+    present = *value || *after || numbered;
     if (!present && node != NO_NODE)
         for (i = tree.n[master].first; i != NO_NODE; i = tree.n[i].next)
-            if (tree_is(&tree, i, footer ? NS_STY "|footer-left" : NS_STY "|header-left") || tree_is(&tree, i, footer ? NS_STY "|footer-first" : NS_STY "|header-first"))
+            if (tree_is(&tree, i, footer ? NS_STY "|footer-left" : NS_STY "|header-left") || tree_is(&tree, i,
+                    footer ? NS_STY "|footer-first" : NS_STY "|header-first"))
                 goto unsupported;
-    if (!strcmp(value, old.s ? old.s : "") && !strcmp(after,old_after.s?old_after.s:"") && numbered==(number!=NO_NODE) && (node == NO_NODE || present)) {
+    if (!strcmp(value, old.s ? old.s : "") && !strcmp(after, old_after.s ? old_after.s : "") &&
+        numbered == (number != NO_NODE) && (node == NO_NODE || present)) {
         message(editor, "Header/footer unchanged");
         goto done;
     }
-    if (node != NO_NODE && present && (p = tree.n[node].first) != NO_NODE && tree.n[p].close_start >= tree.n[p].open_end) {
-        running_emit(&rep,&tree,number,value,after,numbered);
+    if (node != NO_NODE && present && (p = tree.n[node].first) != NO_NODE &&
+        tree.n[p].close_start >= tree.n[p].open_end) {
+        running_emit(&rep, &tree, number, value, after, numbered);
         if (!tree_replace(&tree, 1, tree.n[p].open_end, tree.n[p].close_start, rep.s, rep.n, &xml))
             goto unsupported;
     } else {
         if (present) {
             fmt(&rep, "<style:%s xmlns:style=\"" NS_STY "\"><text:p xmlns:text=\"" NS_TXT "\">", tag);
-            running_emit(&rep,&tree,number,value,after,numbered);
+            running_emit(&rep, &tree, number, value, after, numbered);
             fmt(&rep, "</text:p></style:%s>", tag);
         }
         if (node != NO_NODE) {
@@ -5578,8 +5862,9 @@ static void running_edit(Editor *editor, int footer)
             for (i = tree.n[master].first; i != NO_NODE; i = tree.n[i].next) {
                 if (tree.n[i].kind != XN_ELEMENT)
                     continue;
-                if (footer && (tree_is(&tree, i, NS_STY "|header") || tree_is(&tree, i, NS_STY "|header-left") || tree_is(&tree,
-                                i, NS_STY "|header-first")))
+                if (footer && (tree_is(&tree, i, NS_STY "|header") || tree_is(&tree, i, NS_STY "|header-left") ||
+                        tree_is(&tree,
+                            i, NS_STY "|header-first")))
                     continue;
                 at = tree.n[i].start;
                 break;
@@ -5589,7 +5874,8 @@ static void running_edit(Editor *editor, int footer)
         }
     }
     if (commit_structure(editor, &xml, 1, editor->pos.b))
-        message(editor, "%s %s (Ctrl-Z to undo)", footer ? "Footer" : "Header", present ? "updated" : "removed");
+        message(editor, "%s %s (Ctrl-Z to undo)", footer ? "Footer" : "Header",
+            present ? "updated" : "removed");
     goto done;
 unsupported:
     message(editor, "Header/footer or master page is complex; original preserved");
@@ -5607,115 +5893,149 @@ done:
 
 /* Metadata is a single transaction. Individual complex/duplicated fields
  * are locked, rather than preventing unrelated simple fields from editing. */
-static const char *const meta_keys[] = {NS_DC "|title", NS_DC "|subject", NS_DC "|description",
-    NS_DC "|creator", NS_META "|initial-creator", NS_DC "|language"};
-static const char *const meta_names[] = {"title","subject","description","creator","initial-creator","language"};
+static const char *const meta_keys[] = {
+    NS_DC "|title",
+    NS_DC "|subject",
+    NS_DC "|description",
+    NS_DC "|creator",
+    NS_META "|initial-creator",
+    NS_DC "|language"
+};
+static const char *const meta_names[] = {"title", "subject", "description", "creator", "initial-creator",
+    "language"};
 
 static size_t metadata_root(XmlTree *tree)
 {
-    size_t i, root=NO_NODE;
-    for(i=0;i<tree->count;i++)
-        if(tree_is(tree,i,NS_OFF "|meta")&&tree_is(tree,tree->n[i].parent,NS_OFF "|document-meta")) {
-            if(root!=NO_NODE) return NO_NODE;
-            root=i;
+    size_t i, root = NO_NODE;
+    for (i = 0; i < tree->count; i++)
+        if (tree_is(tree, i, NS_OFF "|meta") && tree_is(tree, tree->n[i].parent, NS_OFF "|document-meta")) {
+            if (root != NO_NODE)
+                return NO_NODE;
+            root = i;
         }
     return root;
 }
 
 /* Read only plain text, never flatten foreign metadata or XML markup. */
-static int metadata_field(XmlTree *tree,size_t root,int id,size_t *field,Buf *old)
+static int metadata_field(XmlTree *tree, size_t root, int id, size_t *field, Buf *old)
 {
-    size_t i,j;
-    *field=NO_NODE;
-    for(i=tree->n[root].first;i!=NO_NODE;i=tree->n[i].next)
-        if(tree_is(tree,i,meta_keys[id])) {
-            if(*field!=NO_NODE||tree->n[i].na) return 0;
-            *field=i;
+    size_t i, j;
+    *field = NO_NODE;
+    for (i = tree->n[root].first; i != NO_NODE; i = tree->n[i].next)
+        if (tree_is(tree, i, meta_keys[id])) {
+            if (*field != NO_NODE || tree->n[i].na)
+                return 0;
+            *field = i;
         }
-    if(*field!=NO_NODE)
-        for(j=tree->n[*field].first;j!=NO_NODE;j=tree->n[j].next) {
-            XmlNode *n=&tree->n[j];
-            if(n->kind!=XN_TEXT||n->truncated||strpbrk(n->value,"\n\r\t")) return 0;
-            str(old,n->value);
-            if(old->n>4096) return 0;
+    if (*field != NO_NODE)
+        for (j = tree->n[*field].first; j != NO_NODE; j = tree->n[j].next) {
+            XmlNode *n = &tree->n[j];
+            if (n->kind != XN_TEXT || n->truncated || strpbrk(n->value, "\n\r\t"))
+                return 0;
+            str(old, n->value);
+            if (old->n > 4096)
+                return 0;
         }
     return 1;
 }
 
 /* Reindex each staged change, because edits shift source offsets. Original
  * metadata and all untouched fields stay byte-for-byte intact. */
-static int metadata_patch(Buf *raw,int id,const char *value,Buf *xml)
+static int metadata_patch(Buf *raw, int id, const char *value, Buf *xml)
 {
-    XmlTree tree={0};
-    Buf old={0},rep={0};
-    size_t root,field;
-    int ok=0;
-    if(!tree_parse(&tree,3,"meta.xml",raw->s,raw->n)||tree.limited||
-            (root=metadata_root(&tree))==NO_NODE||!metadata_field(&tree,root,id,&field,&old))
+    XmlTree tree = {0};
+    Buf old = {0}, rep = {0};
+    size_t root, field;
+    int ok = 0;
+    if (!tree_parse(&tree, 3, "meta.xml", raw->s, raw->n) || tree.limited ||
+        (root = metadata_root(&tree)) == NO_NODE || !metadata_field(&tree, root, id, &field, &old))
         goto done;
-    if(*value) {
-        fmt(&rep,"<rwfield:%s xmlns:rwfield=\"%s\">",meta_names[id],id==4?NS_META:NS_DC);
-        escxml(&rep,value);
-        fmt(&rep,"</rwfield:%s>",meta_names[id]);
+    if (*value) {
+        fmt(&rep, "<rwfield:%s xmlns:rwfield=\"%s\">", meta_names[id], id == 4 ? NS_META : NS_DC);
+        escxml(&rep, value);
+        fmt(&rep, "</rwfield:%s>", meta_names[id]);
     }
-    if(field!=NO_NODE)
-        ok=tree_replace(&tree,3,tree.n[field].start,tree.n[field].end,rep.s,rep.n,xml);
-    else if(tree.n[root].close_start<tree.n[root].open_end) {
-        Buf wrapper={0};
-        size_t a=tree.n[root].start,z=tree.n[root].open_end,k=a+1;
-        while(k<z&&!strchr(" \t\r\n/>",raw->s[k])) k++;
-        if(z<a+3||raw->s[z-2]!='/') goto done;
-        add(&wrapper,raw->s+a,z-a-2);
-        str(&wrapper,">");add(&wrapper,rep.s,rep.n);str(&wrapper,"</");
-        add(&wrapper,raw->s+a+1,k-a-1);str(&wrapper,">");
-        ok=tree_replace(&tree,3,a,z,wrapper.s,wrapper.n,xml);
+    if (field != NO_NODE)
+        ok = tree_replace(&tree, 3, tree.n[field].start, tree.n[field].end, rep.s, rep.n, xml);
+    else if (tree.n[root].close_start < tree.n[root].open_end) {
+        Buf wrapper = {0};
+        size_t a = tree.n[root].start, z = tree.n[root].open_end, k = a + 1;
+        while (k < z && !strchr(" \t\r\n/>", raw->s[k]))
+            k++;
+        if (z < a + 3 || raw->s[z - 2] != '/')
+            goto done;
+        add(&wrapper, raw->s + a, z - a - 2);
+        str(&wrapper, ">");
+        add(&wrapper, rep.s, rep.n);
+        str(&wrapper, "</");
+        add(&wrapper, raw->s + a + 1, k - a - 1);
+        str(&wrapper, ">");
+        ok = tree_replace(&tree, 3, a, z, wrapper.s, wrapper.n, xml);
         free(wrapper.s);
     } else
-        ok=tree_replace(&tree,3,tree.n[root].close_start,tree.n[root].close_start,rep.s,rep.n,xml);
+        ok = tree_replace(&tree, 3, tree.n[root].close_start, tree.n[root].close_start, rep.s, rep.n, xml);
 done:
-    free(old.s);free(rep.s);tree_free(&tree);
+    free(old.s);
+    free(rep.s);
+    tree_free(&tree);
     return ok;
 }
 
 static void metadata_edit(Editor *editor)
 {
-    static const char *const labels[]={"Title","Subject","Description","Creator","Initial creator","Language"};
-    static const char *const hints[]={"Document title. Blank removes this field.","Short subject or topic.",
-        "A brief plain-text description.","Author or current creator.","Original author of the document.",
-        "Language tag, e.g. en-CA, fr or es. Blank removes it."};
-    XmlTree tree={0};
-    Buf raw={0},old[6]={{0}},next={0};
+    static const char *const labels[] = {"Title", "Subject", "Description", "Creator", "Initial creator",
+        "Language"};
+    static const char *const hints[] = {
+        "Document title. Blank removes this field.",
+        "Short subject or topic.",
+        "A brief plain-text description.",
+        "Author or current creator.",
+        "Original author of the document.",
+        "Language tag, e.g. en-CA, fr or es. Blank removes it."
+    };
+    XmlTree tree = {0};
+    Buf raw = {0}, old[6] = {{0}}, next = {0};
     FormField fields[6];
-    size_t root,field;
-    int i,changed=0;
-    if(editor->d->tracked) return;
-    memset(fields,0,sizeof fields);
-    if(!package_member(editor->d,"meta.xml",&raw)||!tree_parse(&tree,3,"meta.xml",raw.s,raw.n)||
-            tree.limited||(root=metadata_root(&tree))==NO_NODE)
+    size_t root, field;
+    int i, changed = 0;
+    if (editor->d->tracked)
+        return;
+    memset(fields, 0, sizeof fields);
+    if (!package_member(editor->d, "meta.xml", &raw) || !tree_parse(&tree, 3, "meta.xml", raw.s, raw.n) ||
+        tree.limited || (root = metadata_root(&tree)) == NO_NODE)
         goto unsupported;
-    for(i=0;i<6;i++) {
-        int simple=metadata_field(&tree,root,i,&field,&old[i]);
-        form_init(&fields[i],labels[i],simple?old[i].s:"",hints[i]);
-        fields[i].locked=!simple;
+    for (i = 0; i < 6; i++) {
+        int simple = metadata_field(&tree, root, i, &field, &old[i]);
+        form_init(&fields[i], labels[i], simple ? old[i].s : "", hints[i]);
+        fields[i].locked = !simple;
     }
     tree_free(&tree);
-    if(!form_run(editor," Document metadata ",fields,6,NULL,NULL,NULL,NULL)) goto done;
-    for(i=0;i<6;i++) {
-        if(fields[i].locked||!strcmp(fields[i].value.s,old[i].s?old[i].s:"")) continue;
-        if(!metadata_patch(&raw,i,fields[i].value.s,&next)) goto unsupported;
-        free(raw.s);raw=next;memset(&next,0,sizeof next);
-        changed=1;
+    if (!form_run(editor, " Document metadata ", fields, 6, NULL, NULL, NULL, NULL))
+        goto done;
+    for (i = 0; i < 6; i++) {
+        if (fields[i].locked || !strcmp(fields[i].value.s, old[i].s ? old[i].s : ""))
+            continue;
+        if (!metadata_patch(&raw, i, fields[i].value.s, &next))
+            goto unsupported;
+        free(raw.s);
+        raw = next;
+        memset(&next, 0, sizeof next);
+        changed = 1;
     }
-    if(!changed) message(editor,"Metadata unchanged");
-    else if(commit_structure(editor,&raw,3,editor->pos.b))
-        message(editor,"Metadata updated (Ctrl-Z to undo)");
+    if (!changed)
+        message(editor, "Metadata unchanged");
+    else if (commit_structure(editor, &raw, 3, editor->pos.b))
+        message(editor, "Metadata updated (Ctrl-Z to undo)");
     goto done;
 unsupported:
-    message(editor,"Metadata missing or complex; original preserved");
+    message(editor, "Metadata missing or complex; original preserved");
 done:
-    free(raw.s);free(next.s);
-    for(i=0;i<6;i++) free(old[i].s);
-    form_free(fields,6);tree_free(&tree);
+    free(raw.s);
+    free(next.s);
+    for (i = 0; i < 6; i++)
+        free(old[i].s);
+    form_free(fields, 6);
+    tree_free(&tree);
 }
 
 /* Insert a native ODF index with a cached, unpaginated heading list.
@@ -5725,7 +6045,8 @@ static void toc_insert(Editor *editor)
 {
     XmlTree tree;
     Buf body = {0}, index = {0}, xml = {0};
-    size_t i, j, node = NO_NODE, existing = NO_NODE, cache = NO_NODE, source = NO_NODE, count = 0, target = editor->pos.b;
+    size_t i, j, node = NO_NODE, existing = NO_NODE, cache = NO_NODE, source = NO_NODE, count = 0,
+           target = editor->pos.b;
     int level, refresh = 0;
     char *v = NULL, *end;
     long depth = 3;
@@ -5751,21 +6072,21 @@ static void toc_insert(Editor *editor)
                 if (cache != NO_NODE)
                     goto unsafe;
                 cache = i;
-            }
-            else if (tree_is(&tree, i, NS_TXT "|table-of-content-source")) {
+            } else if (tree_is(&tree, i, NS_TXT "|table-of-content-source")) {
                 if (source != NO_NODE)
                     goto unsafe;
                 source = i;
-            }
-            else if (tree.n[i].kind != XN_TEXT)
+            } else if (tree.n[i].kind != XN_TEXT)
                 goto unsafe;
         }
         /* Only replace an explicitly Oddtext-owned cache. A renderer may
          * have rebuilt it; require the original marker and simple structure. */
-        if (cache == NO_NODE || source == NO_NODE || tree.n[cache].na || tree.n[cache].close_start < tree.n[cache].open_end)
+        if (cache == NO_NODE || source == NO_NODE || tree.n[cache].na ||
+            tree.n[cache].close_start < tree.n[cache].open_end)
             goto unsafe;
         i = tree.n[cache].first;
-        if (i == NO_NODE || tree.n[i].kind != XN_COMMENT || strcmp(tree.n[i].value, "Oddtext unpaginated cache"))
+        if (i == NO_NODE || tree.n[i].kind != XN_COMMENT || strcmp(tree.n[i].value,
+                "Oddtext unpaginated cache"))
             goto unsafe;
         for (j = i + 1; j < tree.count && tree.n[j].start < tree.n[cache].close_start; j++) {
             XmlNode *n = &tree.n[j];
@@ -5777,8 +6098,9 @@ static void toc_insert(Editor *editor)
                 continue;
             if (tree_is(&tree, j, NS_TXT "|s") && n->na == 1 && xml_attr(n, NS_TXT "|c") && n->first == NO_NODE)
                 continue;
-            if (tree_is(&tree, j, NS_TXT "|index-title") && n->na == 1 && xml_attr(n, NS_TXT "|name") && !strcmp(xml_attr(n,
-                            NS_TXT "|name"), "Oddtext Contents Title"))
+            if (tree_is(&tree, j, NS_TXT "|index-title") && n->na == 1 && xml_attr(n, NS_TXT "|name") &&
+                !strcmp(xml_attr(n,
+                        NS_TXT "|name"), "Oddtext Contents Title"))
                 continue;
             goto unsafe;
         }
@@ -5829,13 +6151,13 @@ static void toc_insert(Editor *editor)
         }
         if (!tree_replace(&tree, 0, a, z, body.s, body.n, &xml))
             goto unsafe;
-    }
-    else {
+    } else {
         /* Refer only to a real named paragraph style, if one is available. */
         for (i = 0; i < editor->d->ns; i++) {
             Style *s = &editor->d->styles[i];
-            if (s->part != 1 || s->automatic || strcmp(s->family, "paragraph") || !*s->name || !style_in_source(editor->d,
-                        s) || style_find(editor->d, s->name, "paragraph") != s)
+            if (s->part != 1 || s->automatic || strcmp(s->family, "paragraph") || !*s->name ||
+                !style_in_source(editor->d,
+                    s) || style_find(editor->d, s->name, "paragraph") != s)
                 continue;
             if (!style)
                 style = s->name;
@@ -5845,7 +6167,7 @@ static void toc_insert(Editor *editor)
             }
         }
         fmt(&index, "<text:table-of-content xmlns:text=\"" NS_TXT "\" xmlns:style=\"" NS_STY "\" text:name=\"Oddtext Contents\" text:protected=\"true\"><text:table-of-content-source text:outline-level=\"%ld\" text:use-outline-level=\"true\" text:use-index-marks=\"false\" text:use-index-source-styles=\"false\">",
-                depth);
+            depth);
         str(&index, "<text:index-title-template");
         if (style) {
             str(&index, " text:style-name=\"");
@@ -5855,7 +6177,8 @@ static void toc_insert(Editor *editor)
         str(&index, ">Contents</text:index-title-template>");
         if (style)
             for (level = 1; level <= depth; level++) {
-                fmt(&index, "<text:table-of-content-entry-template text:outline-level=\"%d\" text:style-name=\"", level);
+                fmt(&index, "<text:table-of-content-entry-template text:outline-level=\"%d\" text:style-name=\"",
+                    level);
                 escxml(&index, style);
                 str(&index, "\"><text:index-entry-text/><text:index-entry-tab-stop style:type=\"right\" style:leader-char=\".\"/><text:index-entry-page-number/></text:table-of-content-entry-template>");
             }
@@ -5868,8 +6191,9 @@ static void toc_insert(Editor *editor)
     /* Leave the cursor in the original paragraph on insertion, rather than
      * on the newly inserted read-only title. Refresh may change block count. */
     if (commit_structure(editor, &xml, 0, refresh ? target : target + count + 1))
-        message(editor, "Contents %s: %lu headings; page numbers in renderer", refresh ? "refreshed" : "inserted",
-                (unsigned long) count);
+        message(editor, "Contents %s: %lu headings; page numbers in renderer",
+            refresh ? "refreshed" : "inserted",
+            (unsigned long) count);
     goto done;
 unsafe:
     message(editor, "Cannot safely insert or refresh this contents index");
@@ -5913,8 +6237,9 @@ static void note_edit(Editor *editor, int endnote)
                 goto protected;
             body = i;
         }
-    if (body == NO_NODE || (p = tree.n[body].first) == NO_NODE || !tree_is(&tree, p, NS_TXT "|p") || tree.n[p].next != NO_NODE
-            || tree.n[p].close_start < tree.n[p].open_end)
+    if (body == NO_NODE || (p = tree.n[body].first) == NO_NODE || !tree_is(&tree, p, NS_TXT "|p") ||
+        tree.n[p].next != NO_NODE
+        || tree.n[p].close_start < tree.n[p].open_end)
         goto protected;
     for (j = tree.n[p].first; j != NO_NODE; j = tree.n[j].next) {
         XmlNode *node = &tree.n[j];
@@ -5922,8 +6247,7 @@ static void note_edit(Editor *editor, int endnote)
             if (strpbrk(node->value, "\r\n\t"))
                 goto protected;
             str(&text, node->value);
-        }
-        else if (tree_is(&tree, j, NS_TXT "|s") && node->first == NO_NODE && node->na <= 1) {
+        } else if (tree_is(&tree, j, NS_TXT "|s") && node->first == NO_NODE && node->na <= 1) {
             const char *c = xml_attr(node, NS_TXT "|c");
             unsigned long count = 1;
             char *end;
@@ -5945,21 +6269,22 @@ static void note_edit(Editor *editor, int endnote)
     if (v) {
         if (!*v) {
             char *yes = prompt(editor, "Remove this note? (y/N): ", "");
-            if (yes && (*yes == 'y' || *yes == 'Y') && tree_replace(&tree, 0, tree.n[note].start, tree.n[note].end, NULL,
-                        0, &xml) && commit_structure(editor, &xml, 0, editor->pos.b))
+            if (yes && (*yes == 'y' || *yes == 'Y') && tree_replace(&tree, 0, tree.n[note].start, tree.n[note].end,
+                    NULL,
+                    0, &xml) && commit_structure(editor, &xml, 0, editor->pos.b))
                 message(editor, "Note removed");
             free(yes);
-        }
-        else if (strcmp(v, text.s ? text.s : "")) {
+        } else if (strcmp(v, text.s ? text.s : "")) {
             note_text(&replacement, v);
-            if (tree_replace(&tree, 0, tree.n[p].open_end, tree.n[p].close_start, replacement.s, replacement.n, &xml) && commit_structure(editor,
-                        &xml, 0, editor->pos.b))
+            if (tree_replace(&tree, 0, tree.n[p].open_end, tree.n[p].close_start, replacement.s, replacement.n, &xml) &&
+                commit_structure(editor,
+                    &xml, 0, editor->pos.b))
                 message(editor, "Note updated");
         }
         free(v);
     }
     goto done;
-    protected:
+protected:
     message(editor, "No single simple note of this type; original XML preserved");
 done:
     free(text.s);
@@ -6018,11 +6343,11 @@ static void note_insert(Editor *editor, int endnote)
                 number++;
         }
     do {
-        snprintf(id, sizeof id, "Oddtext_Note_%u",++doc->serial);
+        snprintf(id, sizeof id, "Oddtext_Note_%u", ++doc->serial);
     } while (strstr(tree.raw[0], id));
     tree_free(&tree);
     fmt(&buffer, "<text:note xmlns:text=\"" NS_TXT "\" text:id=\"%s\" text:note-class=\"%s\"><text:note-citation>",
-            id, kind);
+        id, kind);
     str(&close, "</text:note-citation><text:note-body><text:p>");
     note_text(&close, body);
     free(body);
@@ -6053,10 +6378,10 @@ static void note_insert(Editor *editor, int endnote)
 /* Apply a change to a shared style after confirmation. */
 static int apply_named(Editor *editor, const char *name, const char *family, int id, const char *value)
 {
-    History history={0};
-    push(editor,&history);
-    if(!history.n) {
-        message(editor,"Document too large for reversible shared-style edit");
+    History history = {0};
+    push(editor, &history);
+    if (!history.n) {
+        message(editor, "Document too large for reversible shared-style edit");
         return 0;
     }
     if (!style_edit_named(editor->d, name, family, id, value)) {
@@ -6064,7 +6389,7 @@ static int apply_named(Editor *editor, const char *name, const char *family, int
         message(editor, "%s", error_msg);
         return 0;
     }
-    publish_format_history(editor,&history);
+    publish_format_history(editor, &history);
     message(editor, *name ? "Shared named style changed" : "Default paragraph style changed");
     return 1;
 }
@@ -6084,7 +6409,7 @@ static char *alignment_pick(Editor *editor, const char *value)
         else if (!strcmp(value, "justify"))
             sel = 3;
     }
-    for (;;) {
+    for (; ;) {
         Buf out = {0};
         modal_title(editor, &out, "Paragraph alignment");
         for (i = 0; i < 4; i++) {
@@ -6151,47 +6476,62 @@ static const char *const property_help[P_N] = {
 /* Enumerated values are chosen, not memorised. The optional final entry
  * opens a free-form editor for fonts and sizes outside the built-in list. */
 static char *value_pick(Editor *editor, const char *title, const char *current,
-        const char *const *choices, size_t n, const char *custom, const char *hint)
+    const char *const *choices, size_t n, const char *custom, const char *hint)
 {
     size_t sel = 0, top = 0, i, count = n + (custom != NULL);
     int k, height, y;
     char *result = NULL;
     for (i = 0; current && i < n; i++)
-        if (!strcasecmp(current, choices[i])) { sel = i; break; }
-    for (;;) {
-        Buf out = {0};
-        height = editor->rows-5;
-        if (height < 1) height = 1;
-        if (sel < top) top = sel;
-        if (sel >= top+(size_t)height) top = sel-height+1;
-        modal_title(editor,&out,title);
-        fmt(&out,"\033[2;2H");
-        safe_text(editor,&out,hint,editor->cols-3);
-        for (y=0;y<height && top+(size_t)y<count;y++) {
-            i=top+y;
-            fmt(&out,"\033[%d;3H",y+3);
-            if(i==sel) color(editor,&out,C_SELECT);
-            safe_text(editor,&out,i<n?choices[i]:custom,editor->cols-4);
-            color(editor,&out,C_NORMAL);
-        }
-        fmt(&out,"\033[%d;2H",editor->rows);
-        safe_text(editor,&out,"Arrows / Enter   PgUp / PgDn   Esc cancel",editor->cols-3);
-        outall(out.s,out.n);free(out.s);
-        k=list_mouse(key(),3,height,top,count,&sel);
-        if(k==K_ESC||k==K_EOF) break;
-        if(k==K_RESIZE) dimensions(editor);
-        else if(k==K_UP && sel) sel--;
-        else if(k==K_DOWN && sel+1<count) sel++;
-        else if(k==K_PGUP) sel=sel>(size_t)height?sel-height:0;
-        else if(k==K_PGDN) sel=sel+height<count?sel+height:count-1;
-        else if(k==K_HOME) sel=0;
-        else if(k==K_END) sel=count-1;
-        else if(k=='\r'||k=='\n') {
-            result=sel<n?xs(choices[sel]):prompt_detail(editor,title,current?current:"",hint);
+        if (!strcasecmp(current, choices[i])) {
+            sel = i;
             break;
         }
-        else if(custom && (k=='c'||k=='C')) {
-            result=prompt_detail(editor,title,current?current:"",hint);
+    for (; ;) {
+        Buf out = {0};
+        height = editor->rows - 5;
+        if (height < 1)
+            height = 1;
+        if (sel < top)
+            top = sel;
+        if (sel >= top + (size_t) height)
+            top = sel - height + 1;
+        modal_title(editor, &out, title);
+        fmt(&out, "\033[2;2H");
+        safe_text(editor, &out, hint, editor->cols - 3);
+        for (y = 0; y < height && top + (size_t) y < count; y++) {
+            i = top + y;
+            fmt(&out, "\033[%d;3H", y + 3);
+            if (i == sel)
+                color(editor, &out, C_SELECT);
+            safe_text(editor, &out, i < n ? choices[i] : custom, editor->cols - 4);
+            color(editor, &out, C_NORMAL);
+        }
+        fmt(&out, "\033[%d;2H", editor->rows);
+        safe_text(editor, &out, "Arrows / Enter   PgUp / PgDn   Esc cancel", editor->cols - 3);
+        outall(out.s, out.n);
+        free(out.s);
+        k = list_mouse(key(), 3, height, top, count, &sel);
+        if (k == K_ESC || k == K_EOF)
+            break;
+        if (k == K_RESIZE)
+            dimensions(editor);
+        else if (k == K_UP && sel)
+            sel--;
+        else if (k == K_DOWN && sel + 1 < count)
+            sel++;
+        else if (k == K_PGUP)
+            sel = sel > (size_t) height ? sel - height : 0;
+        else if (k == K_PGDN)
+            sel = sel + height < count ? sel + height : count - 1;
+        else if (k == K_HOME)
+            sel = 0;
+        else if (k == K_END)
+            sel = count - 1;
+        else if (k == '\r' || k == '\n') {
+            result = sel < n ? xs(choices[sel]) : prompt_detail(editor, title, current ? current : "", hint);
+            break;
+        } else if (custom && (k == 'c' || k == 'C')) {
+            result = prompt_detail(editor, title, current ? current : "", hint);
             break;
         }
     }
@@ -6203,107 +6543,190 @@ static char *value_pick(Editor *editor, const char *title, const char *current,
  * The ASCII names remain legible in a non-Unicode terminal. */
 static void special_character(Editor *editor)
 {
-    static const char *const choices[]={
-        "U+00A0  Non-breaking space", "U+00A3  Pound sterling (£)",
-        "U+20AC  Euro (€)", "U+00A2  Cent (¢)", "U+00A5  Yen (¥)",
-        "U+00A9  Copyright (©)", "U+00AE  Registered (®)", "U+2122  Trademark (™)",
-        "U+00B0  Degree (°)", "U+00B1  Plus-minus (±)", "U+00D7  Multiply (×)",
-        "U+00F7  Divide (÷)", "U+00B5  Micro (µ)", "U+2212  Minus (−)",
-        "U+2260  Not equal (≠)", "U+2264  Less or equal (≤)", "U+2265  Greater or equal (≥)",
-        "U+2248  Approximately equal (≈)", "U+221E  Infinity (∞)", "U+221A  Square root (√)",
-        "U+222B  Integral (∫)", "U+2202  Partial derivative (∂)", "U+2207  Nabla (∇)",
-        "U+03B1  Alpha (α)", "U+03B2  Beta (β)", "U+03B3  Gamma (γ)",
-        "U+03B4  Delta (δ)", "U+03B5  Epsilon (ε)", "U+03B8  Theta (θ)",
-        "U+03BB  Lambda (λ)", "U+03BC  Mu (μ)", "U+03C0  Pi (π)",
-        "U+03C3  Sigma (σ)", "U+03C6  Phi (φ)", "U+03C9  Omega (ω)",
-        "U+0394  Capital delta (Δ)", "U+03A3  Capital sigma (Σ)", "U+03A9  Capital omega (Ω)",
-        "U+2190  Left arrow (←)", "U+2192  Right arrow (→)", "U+2191  Up arrow (↑)", "U+2193  Down arrow (↓)",
-        "U+2013  En dash (–)", "U+2014  Em dash (—)", "U+2026  Ellipsis (…) ",
-        "U+2018  Left single quote (‘)", "U+2019  Right single quote (’)",
-        "U+201C  Left double quote (“)", "U+201D  Right double quote (”)", "U+2022  Bullet (•)",
-        "U+00E9  E acute (é)", "U+00E8  E grave (è)", "U+00E0  A grave (à)",
-        "U+00F1  N tilde (ñ)", "U+00FC  U umlaut (ü)", "U+00DF  Sharp S (ß)",
-        "U+00E7  C cedilla (ç)", "U+0153  OE ligature (œ)"
+    static const char *const choices[] = {
+        "U+00A0  Non-breaking space",
+        "U+00A3  Pound sterling (£)",
+        "U+20AC  Euro (€)",
+        "U+00A2  Cent (¢)",
+        "U+00A5  Yen (¥)",
+        "U+00A9  Copyright (©)",
+        "U+00AE  Registered (®)",
+        "U+2122  Trademark (™)",
+        "U+00B0  Degree (°)",
+        "U+00B1  Plus-minus (±)",
+        "U+00D7  Multiply (×)",
+        "U+00F7  Divide (÷)",
+        "U+00B5  Micro (µ)",
+        "U+2212  Minus (−)",
+        "U+2260  Not equal (≠)",
+        "U+2264  Less or equal (≤)",
+        "U+2265  Greater or equal (≥)",
+        "U+2248  Approximately equal (≈)",
+        "U+221E  Infinity (∞)",
+        "U+221A  Square root (√)",
+        "U+222B  Integral (∫)",
+        "U+2202  Partial derivative (∂)",
+        "U+2207  Nabla (∇)",
+        "U+03B1  Alpha (α)",
+        "U+03B2  Beta (β)",
+        "U+03B3  Gamma (γ)",
+        "U+03B4  Delta (δ)",
+        "U+03B5  Epsilon (ε)",
+        "U+03B8  Theta (θ)",
+        "U+03BB  Lambda (λ)",
+        "U+03BC  Mu (μ)",
+        "U+03C0  Pi (π)",
+        "U+03C3  Sigma (σ)",
+        "U+03C6  Phi (φ)",
+        "U+03C9  Omega (ω)",
+        "U+0394  Capital delta (Δ)",
+        "U+03A3  Capital sigma (Σ)",
+        "U+03A9  Capital omega (Ω)",
+        "U+2190  Left arrow (←)",
+        "U+2192  Right arrow (→)",
+        "U+2191  Up arrow (↑)",
+        "U+2193  Down arrow (↓)",
+        "U+2013  En dash (–)",
+        "U+2014  Em dash (—)",
+        "U+2026  Ellipsis (…) ",
+        "U+2018  Left single quote (‘)",
+        "U+2019  Right single quote (’)",
+        "U+201C  Left double quote (“)",
+        "U+201D  Right double quote (”)",
+        "U+2022  Bullet (•)",
+        "U+00E9  E acute (é)",
+        "U+00E8  E grave (è)",
+        "U+00E0  A grave (à)",
+        "U+00F1  N tilde (ñ)",
+        "U+00FC  U umlaut (ü)",
+        "U+00DF  Sharp S (ß)",
+        "U+00E7  C cedilla (ç)",
+        "U+0153  OE ligature (œ)"
     };
-    const char *hint="Choose a character, or C for a hexadecimal Unicode code point.";
-    char *v,*end;
+    const char *hint = "Choose a character, or C for a hexadecimal Unicode code point.";
+    char *v, *end;
     const char *hex;
     unsigned long cp;
     size_t i;
-    v=value_pick(editor," Special character ",NULL,choices,sizeof choices/sizeof *choices,
-                "Custom code point (U+....)...",hint);
-    if(!v) return;
-    hex=v;
-    if(!strncasecmp(hex,"U+",2)||!strncasecmp(hex,"0x",2)) hex+=2;
-    cp=strtoul(hex,&end,16);
-    for(i=0;i<sizeof choices/sizeof *choices;i++) if(!strcmp(v,choices[i])) break;
-    if(end==hex||!isxdigit((unsigned char)*hex)||(*end&&i==sizeof choices/sizeof *choices)||
-            cp<32||(cp>=0x7f&&cp<=0x9f)||(cp>=0xd800&&cp<=0xdfff)||
-            cp>0x10ffff||(cp>=0xfdd0&&cp<=0xfdef)||(cp&0xffff)>=0xfffe)
-        message(editor,"Invalid Unicode code point");
-    else insert_char(editor,(uint32_t)cp);
+    v = value_pick(editor, " Special character ", NULL, choices, sizeof choices / sizeof *choices,
+        "Custom code point (U+....)...", hint);
+    if (!v)
+        return;
+    hex = v;
+    if (!strncasecmp(hex, "U+", 2) || !strncasecmp(hex, "0x", 2))
+        hex += 2;
+    cp = strtoul(hex, &end, 16);
+    for (i = 0; i < sizeof choices / sizeof *choices; i++)
+        if (!strcmp(v, choices[i]))
+            break;
+    if (end == hex || !isxdigit((unsigned char)*hex) || (*end && i == sizeof choices / sizeof *choices) ||
+        cp < 32 || (cp >= 0x7f && cp <= 0x9f) || (cp >= 0xd800 && cp <= 0xdfff) ||
+        cp > 0x10ffff || (cp >= 0xfdd0 && cp <= 0xfdef) || (cp&0xffff) >= 0xfffe)
+        message(editor, "Invalid Unicode code point");
+    else
+        insert_char(editor, (uint32_t) cp);
     free(v);
 }
 
 static char *property_input(Editor *editor, int id, const char *value)
 {
-    static const char *const weight[]={"normal","bold","100","200","300","400","500","600","700","800","900"};
-    static const char *const italic[]={"normal","italic","oblique"};
-    static const char *const lines[]={"none","solid","dotted","dash","long-dash","dot-dash","dot-dot-dash","wave"};
-    static const char *const breaks[]={"auto","page","column"};
-    static const char *const keeps[]={"auto","always"};
-    const char *const *choices=NULL;
-    size_t count=0;
+    static const char *const weight[] = {"normal", "bold", "100", "200", "300", "400", "500", "600", "700", "800",
+        "900"};
+    static const char *const italic[] = {"normal", "italic", "oblique"};
+    static const char *const lines[] = {"none", "solid", "dotted", "dash", "long-dash", "dot-dash", "dot-dot-dash",
+        "wave"};
+    static const char *const breaks[] = {"auto", "page", "column"};
+    static const char *const keeps[] = {"auto", "always"};
+    const char *const *choices = NULL;
+    size_t count = 0;
     char label[100];
-    snprintf(label,sizeof label,"%s: ",propdefs[id].label);
-    if (id==P_ALIGN) return alignment_pick(editor,value);
-    if (id==P_POSITION) {
-        static const char *const positions[]={"0% 100%","super 58%","sub 58%"};
-        return value_pick(editor,"Text position",value,positions,3,"Custom position... ",property_help[id]);
+    snprintf(label, sizeof label, "%s: ", propdefs[id].label);
+    if (id == P_ALIGN)
+        return alignment_pick(editor, value);
+    if (id == P_POSITION) {
+        static const char *const positions[] = {"0% 100%", "super 58%", "sub 58%"};
+        return value_pick(editor, "Text position", value, positions, 3, "Custom position... ",
+            property_help[id]);
     }
-    if (id==P_WEIGHT) {choices=weight;count=sizeof weight/sizeof *weight;}
-    else if (id==P_ITALIC) {choices=italic;count=sizeof italic/sizeof *italic;}
-    else if (id==P_UNDER || id==P_STRIKE) {choices=lines;count=sizeof lines/sizeof *lines;}
-    else if (id==P_BREAK || id==P_BREAK_AFTER) {choices=breaks;count=sizeof breaks/sizeof *breaks;}
-    else if (id==P_KEEP_NEXT || id==P_KEEP_TOGETHER) {
-        choices=keeps;count=sizeof keeps/sizeof *keeps;
-        snprintf(label,sizeof label,"%s (auto/always): ",propdefs[id].label);
-    }
-    else if (id==P_ORPHANS || id==P_WIDOWS) snprintf(label,sizeof label,"%s (1-100): ",propdefs[id].label);
-    else if (id==P_TABS) snprintf(label,sizeof label,"Tabs (1in:L 3in:R:. 4in:D or none): ");
-    else if (id==P_TAB_DISTANCE) snprintf(label,sizeof label,"Tab interval (e.g. 0.5in): ");
-    if (choices) return value_pick(editor,label,value,choices,count,NULL,property_help[id]);
-    return prompt_detail(editor,label,value?value:"",property_help[id]);
+    if (id == P_WEIGHT) {
+        choices = weight;
+        count = sizeof weight / sizeof *weight;
+    } else if (id == P_ITALIC) {
+        choices = italic;
+        count = sizeof italic / sizeof *italic;
+    } else if (id == P_UNDER || id == P_STRIKE) {
+        choices = lines;
+        count = sizeof lines / sizeof *lines;
+    } else if (id == P_BREAK || id == P_BREAK_AFTER) {
+        choices = breaks;
+        count = sizeof breaks / sizeof *breaks;
+    } else if (id == P_KEEP_NEXT || id == P_KEEP_TOGETHER) {
+        choices = keeps;
+        count = sizeof keeps / sizeof *keeps;
+        snprintf(label, sizeof label, "%s (auto/always): ", propdefs[id].label);
+    } else if (id == P_ORPHANS || id == P_WIDOWS)
+        snprintf(label, sizeof label, "%s (1-100): ", propdefs[id].label);
+    else if (id == P_TABS)
+        snprintf(label, sizeof label, "Tabs (1in:L 3in:R:. 4in:D or none): ");
+    else if (id == P_TAB_DISTANCE)
+        snprintf(label, sizeof label, "Tab interval (e.g. 0.5in): ");
+    if (choices)
+        return value_pick(editor, label, value, choices, count, NULL, property_help[id]);
+    return prompt_detail(editor, label, value ? value : "", property_help[id]);
 }
 
 /* Convenient character formatting, with exactly the same selection/typing
  * semantics as Bold and Italic. Arbitrary family names remain possible. */
 static void direct_font(Editor *editor, int id)
 {
-    static const char *const fonts[]={"Liberation Serif","Liberation Sans","Liberation Mono","Times New Roman",
-        "Arial","Courier New","Helvetica","Palatino","Bookman","AvantGarde","DejaVu Sans","DejaVu Serif","DejaVu Sans Mono"};
-    static const char *const sizes[]={"8pt","9pt","10pt","11pt","12pt","14pt","16pt","18pt","20pt","24pt","28pt","36pt","48pt","72pt"};
-    Block *block=&editor->d->b[editor->pos.b];
-    Resolved r=style_resolve(editor->d,block,inspect_path(editor),id);
-    Pos a,z;
+    static const char *const fonts[] = {
+        "Liberation Serif",
+        "Liberation Sans",
+        "Liberation Mono",
+        "Times New Roman",
+        "Arial",
+        "Courier New",
+        "Helvetica",
+        "Palatino",
+        "Bookman",
+        "AvantGarde",
+        "DejaVu Sans",
+        "DejaVu Serif",
+        "DejaVu Sans Mono"
+    };
+    static const char *const sizes[] = {"8pt", "9pt", "10pt", "11pt", "12pt", "14pt", "16pt", "18pt", "20pt", "24pt",
+        "28pt", "36pt", "48pt", "72pt"};
+    Block *block = &editor->d->b[editor->pos.b];
+    Resolved r = style_resolve(editor->d, block, inspect_path(editor), id);
+    Pos a, z;
     char *v;
-    if(!editable(editor)) return;
-    v=id==P_FONT?value_pick(editor,"Font family",r.value?valueof(&r):NULL,fonts,sizeof fonts/sizeof *fonts,
-        "Custom family...","Choose common family or Custom (C); applied to mark or typing."):
-        value_pick(editor,"Font size",r.value?valueof(&r):NULL,sizes,sizeof sizes/sizeof *sizes,
-        "Custom size...","Choose point size or Custom (C); applied to mark or typing.");
-    if(!v) return;
-    if(id==P_SIZE) {
+    if (!editable(editor))
+        return;
+    v = id == P_FONT ? value_pick(editor, "Font family", r.value ? valueof(&r) : NULL, fonts,
+        sizeof fonts / sizeof *fonts,
+        "Custom family...", "Choose common family or Custom (C); applied to mark or typing.") :
+        value_pick(editor, "Font size", r.value ? valueof(&r) : NULL, sizes, sizeof sizes / sizeof *sizes,
+            "Custom size...", "Choose point size or Custom (C); applied to mark or typing.");
+    if (!v)
+        return;
+    if (id == P_SIZE) {
         char *end;
-        strtod(v,&end);
-        if(*v && !*end) {Buf b={0};fmt(&b,"%spt",v);free(v);v=b.s;}
+        strtod(v, &end);
+        if (*v && !*end) {
+            Buf b = {0};
+            fmt(&b, "%spt", v);
+            free(v);
+            v = b.s;
+        }
     }
-    if(!style_value_valid(id,v)) message(editor,"Invalid %s: %s",propdefs[id].label,property_help[id]);
-    else if(selection(editor,&a,&z)) apply_property(editor,1,id,v);
+    if (!style_value_valid(id, v))
+        message(editor, "Invalid %s: %s", propdefs[id].label, property_help[id]);
+    else if (selection(editor, &a, &z))
+        apply_property(editor, 1, id, v);
     else {
-        editor->path=style_edit_char(editor->d,curpath(editor),id,v);
-        editor->typing=1;
-        message(editor,"%s: %s for typing",propdefs[id].label,v);
+        editor->path = style_edit_char(editor->d, curpath(editor), id, v);
+        editor->typing = 1;
+        message(editor, "%s: %s for typing", propdefs[id].label, v);
     }
     free(v);
 }
@@ -6312,20 +6735,22 @@ static void direct_font(Editor *editor, int id)
 static void inspector_at(Editor *editor, const char *initial_name, const char *initial_family, int initial_prop)
 {
     int k, sel = initial_prop, top = 0, scope = initial_name ? 2 : 0;
-    char *named = initial_name ? xs(initial_name) : NULL, *family = xs(initial_family ? initial_family : "paragraph");
+    char *named = initial_name ? xs(initial_name) : NULL,
+         *family = xs(initial_family ? initial_family : "paragraph");
     char status[512] = "Enter edits locally; N shared style; D document default";
     if (initial_name)
         snprintf(status, sizeof status, "Shared edit affects every use or inheritor of this style");
-    else if(editor->selecting)
-        snprintf(status,sizeof status,"Marked range: paragraph edits affect all touched paragraphs");
-    for (;;) {
+    else if (editor->selecting)
+        snprintf(status, sizeof status, "Marked range: paragraph edits affect all touched paragraphs");
+    for (; ;) {
         Buf out = {0}, line = {0};
         Block *block = &editor->d->b[editor->pos.b];
         int chars = scope == 1 || (scope == 2 && !strcmp(family, "text"));
-        int y, height = editor->rows - 8, count = chars ? P_ALIGN+2 : P_N;
+        int y, height = editor->rows - 8, count = chars ? P_ALIGN + 2 : P_N;
         int prop;
         unsigned path = scope == 1 ? inspect_path(editor) : 0;
-        if (height<1) height=1;
+        if (height < 1)
+            height = 1;
         if (sel >= count)
             sel = count - 1;
         if (sel < top)
@@ -6342,9 +6767,9 @@ static void inspector_at(Editor *editor, const char *initial_name, const char *i
                 str(&line, family);
             }
             safe_text(editor, &out, line.s, editor->cols - 23);
-        }
-        else {
-            fmt(&out, "\033[2;2H%s scope%s - ", scope == 1 ? "Character" : "Paragraph",editor->selecting?" (mark)":"");
+        } else {
+            fmt(&out, "\033[2;2H%s scope%s - ", scope == 1 ? "Character" : "Paragraph",
+                editor->selecting ? " (mark)" : "");
             style_summary(editor->d, block, path, &line, 1);
             safe_text(editor, &out, line.s ? line.s : "", editor->cols - 23);
         }
@@ -6352,9 +6777,10 @@ static void inspector_at(Editor *editor, const char *initial_name, const char *i
         memset(&line, 0, sizeof line);
         fmt(&out, "\033[4;2H%-19s %-21s %s", "Property", "Effective value", "Source style");
         for (y = 0; y < height && top + y < count; y++) {
-            int row = top+y, id = chars && row>=P_ALIGN ? P_STRIKE+(row-P_ALIGN) : row;
-            Resolved r = scope == 2 ? style_named_resolve(editor->d, named, family, id) : style_resolve(editor->d, block,
-                    path, id);
+            int row = top + y, id = chars && row >= P_ALIGN ? P_STRIKE + (row - P_ALIGN) : row;
+            Resolved r = scope == 2 ? style_named_resolve(editor->d, named, family, id) : style_resolve(editor->d,
+                block,
+                path, id);
             Buf buffer = {0};
             const char *origin = r.source ? (*r.source->name ? r.source->name : "Default style") : "Application default";
             Buf source = {0};
@@ -6381,30 +6807,33 @@ static void inspector_at(Editor *editor, const char *initial_name, const char *i
                 str(&out, " ?");
             color(editor, &out, C_NORMAL);
         }
-        prop = chars && sel>=P_ALIGN ? P_STRIKE+(sel-P_ALIGN) : sel;
+        prop = chars && sel >= P_ALIGN ? P_STRIKE + (sel - P_ALIGN) : sel;
         if (editor->rows >= 10) {
-            const char *hint=property_help[prop];
-            size_t len=strlen(hint), split=len;
-            int limit=editor->cols-8;
-            if (split > (size_t)limit) {
-                split=limit;
-                while(split && hint[split]!=' ') split--;
-                if(!split) split=limit;
+            const char *hint = property_help[prop];
+            size_t len = strlen(hint), split = len;
+            int limit = editor->cols - 8;
+            if (split > (size_t) limit) {
+                split = limit;
+                while (split && hint[split] != ' ')
+                    split--;
+                if (!split)
+                    split = limit;
             }
-            fmt(&out,"\033[%d;2H",editor->rows-3);
-            color(editor,&out,C_ACCENT);
-            str(&out,"Help: ");
-            add(&out,hint,split);
-            if(split<len) {
-                fmt(&out,"\033[%d;8H",editor->rows-2);
-                safe_text(editor,&out,hint+split+(hint[split]==' '),editor->cols-8);
+            fmt(&out, "\033[%d;2H", editor->rows - 3);
+            color(editor, &out, C_ACCENT);
+            str(&out, "Help: ");
+            add(&out, hint, split);
+            if (split < len) {
+                fmt(&out, "\033[%d;8H", editor->rows - 2);
+                safe_text(editor, &out, hint + split + (hint[split] == ' '), editor->cols - 8);
             }
-            color(editor,&out,C_NORMAL);
+            color(editor, &out, C_NORMAL);
         }
         fmt(&out, "\033[%d;2H", editor->rows - 1);
         safe_text(editor, &out, status, editor->cols - 3);
         fmt(&out, "\033[%d;2H", editor->rows);
-        safe_text(editor, &out, "Enter edit  R inherit  Tab para/char  N shared  D default  Esc", editor->cols - 3);
+        safe_text(editor, &out, "Enter edit  R inherit  Tab para/char  N shared  D default  Esc",
+            editor->cols - 3);
         outall(out.s, out.n);
         free(out.s);
         k = key();
@@ -6419,23 +6848,27 @@ static void inspector_at(Editor *editor, const char *initial_name, const char *i
             sel--;
         else if (k == K_DOWN && sel + 1 < count)
             sel++;
-        else if(k==K_HOME) sel=0;
-        else if(k==K_END) sel=count-1;
-        else if(k==K_PGUP) sel=sel>height?sel-height:0;
-        else if(k==K_PGDN) sel=sel+height<count?sel+height:count-1;
+        else if (k == K_HOME)
+            sel = 0;
+        else if (k == K_END)
+            sel = count - 1;
+        else if (k == K_PGUP)
+            sel = sel > height ? sel - height : 0;
+        else if (k == K_PGDN)
+            sel = sel + height < count ? sel + height : count - 1;
         else if (k == '\t' || k == 'p' || k == 'c') {
             scope = k == 'p' ? 0 : k == 'c' ? 1 : scope == 0 ? 1 : 0;
             top = 0;
             snprintf(status, sizeof status, "Enter edits locally; N shared style; D document default");
-        }
-        else if (k == 'd' || k == 'D') {
+        } else if (k == 'd' || k == 'D') {
             free(named);
             named = xs("");
             free(family);
             family = xs("paragraph");
             scope = 2;
             top = 0;
-            snprintf(status, sizeof status, "Document default: affects all paragraphs that inherit this property");
+            snprintf(status, sizeof status,
+                "Document default: affects all paragraphs that inherit this property");
         } else if (k == 'n' || k == 'N') {
             const char *f = scope == 1 ? "text" : "paragraph";
             const char *base = scope == 1 ? (path ? editor->d->paths[path].name : "") : block->style;
@@ -6455,50 +6888,52 @@ static void inspector_at(Editor *editor, const char *initial_name, const char *i
                 scope = 2;
                 top = 0;
                 snprintf(status, sizeof status, "Shared edit affects every use or inheritor of this style");
-            }
-            else
-                snprintf(status, sizeof status, "No editable named style here; D edits document paragraph defaults.");
+            } else
+                snprintf(status, sizeof status,
+                    "No editable named style here; D edits document paragraph defaults.");
         } else if (k == K_RESIZE)
             dimensions(editor);
-        else if(k=='r'||k=='R') {
-            if(scope==2) {
-                Resolved r=style_named_resolve(editor->d,named,family,prop);
-                if(!r.source||r.source->part!=1||strcmp(r.source->name,named)||
-                        strcmp(r.source->family,family)||!style_has_local(r.source,prop))
-                    snprintf(status,sizeof status,"Property is already inherited");
+        else if (k == 'r' || k == 'R') {
+            if (scope == 2) {
+                Resolved r = style_named_resolve(editor->d, named, family, prop);
+                if (!r.source || r.source->part != 1 || strcmp(r.source->name, named) ||
+                    strcmp(r.source->family, family) || !style_has_local(r.source, prop))
+                    snprintf(status, sizeof status, "Property is already inherited");
                 else {
-                    char *yes=prompt(editor,"Remove property from shared style? (y/N): ","");
-                    if(yes&&(*yes=='y'||*yes=='Y')) {
-                        if(apply_named(editor,named,family,prop,NULL))
-                            snprintf(status,sizeof status,"Property reset to inherit (Ctrl-Z to undo)");
-                        else snprintf(status,sizeof status,"%s",editor->msg);
-                    } else snprintf(status,sizeof status,"Shared style unchanged");
-                    free(yes);
-                }
-            } else {
-                apply_property(editor,scope==1,prop,NULL);
-                snprintf(status,sizeof status,"%s",editor->msg);
-            }
-        }
-        else if (k == '\r' || k == '\n') {
-            Resolved r = scope == 2 ? style_named_resolve(editor->d, named, family, prop) : style_resolve(editor->d, &editor->d->b[editor->pos.b],
-                    scope == 1 ? inspect_path(editor) : 0, prop);
-            char *v=property_input(editor,prop,r.value?valueof(&r):NULL);
-            if (v) {
-                if (!style_value_valid(prop, v))
-                    snprintf(status, sizeof status, "Invalid value. %s", property_help[prop]);
-                else if (scope == 2) {
-                    char *yes = prompt(editor, "Modify property in shared style? (y/N): ", "");
+                    char *yes = prompt(editor, "Reset shared property to inherit everywhere? (y/N): ", "");
                     if (yes && (*yes == 'y' || *yes == 'Y')) {
-                        if (apply_named(editor, named, family, prop, v))
-                            snprintf(status, sizeof status, *named ? "Shared named style updated (Ctrl-Z to undo)" : "Default paragraph style updated (Ctrl-Z to undo)");
+                        if (apply_named(editor, named, family, prop, NULL))
+                            snprintf(status, sizeof status, "Property reset to inherit (Ctrl-Z to undo)");
                         else
                             snprintf(status, sizeof status, "%s", editor->msg);
                     } else
                         snprintf(status, sizeof status, "Shared style unchanged");
                     free(yes);
                 }
-                else if (apply_property(editor, scope == 1, prop, v))
+            } else {
+                apply_property(editor, scope == 1, prop, NULL);
+                snprintf(status, sizeof status, "%s", editor->msg);
+            }
+        } else if (k == '\r' || k == '\n') {
+            Resolved r = scope == 2 ? style_named_resolve(editor->d, named, family, prop) : style_resolve(editor->d,
+                &editor->d->b[editor->pos.b],
+                scope == 1 ? inspect_path(editor) : 0, prop);
+            char *v = property_input(editor, prop, r.value ? valueof(&r) : NULL);
+            if (v) {
+                if (!style_value_valid(prop, v))
+                    snprintf(status, sizeof status, "Invalid value. %s", property_help[prop]);
+                else if (scope == 2) {
+                    char *yes = prompt(editor, "Change shared style everywhere? (y/N): ", "");
+                    if (yes && (*yes == 'y' || *yes == 'Y')) {
+                        if (apply_named(editor, named, family, prop, v))
+                            snprintf(status, sizeof status,
+                                *named ? "Shared named style updated (Ctrl-Z to undo)" : "Default paragraph style updated (Ctrl-Z to undo)");
+                        else
+                            snprintf(status, sizeof status, "%s", editor->msg);
+                    } else
+                        snprintf(status, sizeof status, "Shared style unchanged");
+                    free(yes);
+                } else if (apply_property(editor, scope == 1, prop, v))
                     snprintf(status, sizeof status, "Applied locally. Enter edits; Tab changes scope.");
                 else
                     snprintf(status, sizeof status, "%s", editor->msg);
@@ -6526,12 +6961,12 @@ static void inspector(Editor *editor)
 /* Justification is a direct paragraph command, not an inspector shortcut. */
 static void alignment(Editor *editor)
 {
-    Resolved r=style_resolve(editor->d,&editor->d->b[editor->pos.b],0,P_ALIGN);
-    char *v=alignment_pick(editor,r.value);
+    Resolved r = style_resolve(editor->d, &editor->d->b[editor->pos.b], 0, P_ALIGN);
+    char *v = alignment_pick(editor, r.value);
     screenfree(editor);
-    if(v) {
-        if(apply_property(editor,0,P_ALIGN,v))
-            message(editor,"Paragraph alignment applied");
+    if (v) {
+        if (apply_property(editor, 0, P_ALIGN, v))
+            message(editor, "Paragraph alignment applied");
         free(v);
     }
 }
@@ -6626,11 +7061,11 @@ typedef struct {
 
 /* Creating a revision is the final validation step. Get the old version
  * before entering the dialog and publish one undo entry after success. */
-static int new_style_check(FormField *fields,void *context)
+static int new_style_check(FormField *fields, void *context)
 {
-    NewStyleForm *f=context;
-    return style_create_named(f->doc,fields[0].value.s,f->family,
-            f->names[fields[1].choice])?-1:0;
+    NewStyleForm *f = context;
+    return style_create_named(f->doc, fields[0].value.s, f->family,
+        f->names[fields[1].choice]) ? -1 : 0;
 }
 
 /* A small manager of common paragraph and character styles. Automatic
@@ -6640,7 +7075,7 @@ static void named_styles(Editor *editor)
     int chars = 0, k;
     size_t sel = 0, top = 0;
     char status[256] = "E edits shared style; Enter applies; default is editable";
-    for (;;) {
+    for (; ;) {
         const char *family = chars ? "text" : "paragraph", **names, *chosen;
         size_t i, j, n = 0;
         int height, y;
@@ -6651,7 +7086,8 @@ static void named_styles(Editor *editor)
         names[n++] = "";
         for (i = 0; i < editor->d->ns; i++) {
             Style *s = &editor->d->styles[i], *active;
-            if (s->part != 1 || s->automatic || !*s->name || strcmp(s->family, family) || !style_in_source(editor->d, s))
+            if (s->part != 1 || s->automatic || !*s->name || strcmp(s->family, family) || !style_in_source(editor->d,
+                    s))
                 continue;
             active = style_find(editor->d, s->name, family);
             if (!active || active->part != 1 || active->automatic)
@@ -6662,7 +7098,8 @@ static void named_styles(Editor *editor)
             if (j == n)
                 names[n++] = s->name;
         }
-        if(height<1) height=1;
+        if (height < 1)
+            height = 1;
         if (sel >= n)
             sel = n - 1;
         if (sel < top)
@@ -6691,7 +7128,8 @@ static void named_styles(Editor *editor)
         fmt(&out, "\033[%d;2H", editor->rows - 1);
         safe_text(editor, &out, status, editor->cols - 3);
         fmt(&out, "\033[%d;2H", editor->rows);
-        safe_text(editor, &out, "Tab family  N new  E edit  R rename  Del delete  Enter apply  Esc", editor->cols - 3);
+        safe_text(editor, &out, "Tab family  N new  E edit  R rename  Del delete  Enter apply  Esc",
+            editor->cols - 3);
         outall(out.s, out.n);
         free(out.s);
         k = list_mouse(key(), 3, height, top, n, &sel);
@@ -6708,48 +7146,57 @@ static void named_styles(Editor *editor)
             chars = !chars;
             sel = top = 0;
             *status = 0;
-        }
-        else if (k == 'n' || k == 'N') {
+        } else if (k == 'n' || k == 'N') {
             FormField fields[2];
             NewStyleForm f;
-            const char **parents=xmalloc(n*sizeof *parents);
-            size_t old=editor->d->version, newver;
-            parents[0]=chars?"(No parent)":"(Document default)";
-            for(i=1;i<n;i++) parents[i]=style_display(editor->d,names[i],family);
-            form_init(&fields[0],"New style name","","A unique name, up to 80 bytes.");
-            form_init(&fields[1],"Parent style",parents[sel],"Left / Right or F4: select a parent style.");
-            form_choices(&fields[1],parents,(int)n,(int)sel);
-            f.doc=editor->d;f.family=family;f.names=names;
-            if(form_run(editor,chars?" New character style ":" New paragraph style ",
-                        fields,2,NULL,new_style_check,NULL,&f)) {
-                newver=editor->d->version;
-                editor->d->version=old;
+            const char **parents = xmalloc(n*sizeof *parents);
+            size_t old = editor->d->version, newver;
+            parents[0] = chars ? "(No parent)" : "(Document default)";
+            for (i = 1; i < n; i++)
+                parents[i] = style_display(editor->d, names[i], family);
+            form_init(&fields[0], "New style name", "", "A unique name, up to 80 bytes.");
+            form_init(&fields[1], "Parent style", parents[sel], "Left / Right or F4: select a parent style.");
+            form_choices(&fields[1], parents, (int) n, (int) sel);
+            f.doc = editor->d;
+            f.family = family;
+            f.names = names;
+            if (form_run(editor, chars ? " New character style " : " New paragraph style ",
+                    fields, 2, NULL, new_style_check, NULL, &f)) {
+                newver = editor->d->version;
+                editor->d->version = old;
                 change(editor);
-                editor->d->version=newver;
-                sel=n;
-                snprintf(status,sizeof status,"Named style created; E edits, Enter applies");
-                message(editor,"Named style created");
+                editor->d->version = newver;
+                sel = n;
+                snprintf(status, sizeof status, "Named style created; E edits, Enter applies");
+                message(editor, "Named style created");
             }
-            free(parents);form_free(fields,2);
-        } else if(k=='r'||k=='R'||k==K_DEL||k=='d'||k=='D') {
-            if(!*chosen) snprintf(status,sizeof status,"Document defaults cannot be renamed or deleted");
+            free(parents);
+            form_free(fields, 2);
+        } else if (k == 'r' || k == 'R' || k == K_DEL || k == 'd' || k == 'D') {
+            if (!*chosen)
+                snprintf(status, sizeof status, "Document defaults cannot be renamed or deleted");
             else {
-                int rename=k=='r'||k=='R';
-                History history={0};
-                char *v=rename?prompt_detail(editor," Rename style ",style_display(editor->d,chosen,family),
-                    "Changes the visible name only. All existing style references remain valid."):
-                    prompt(editor,"Delete this style if unused? (y/N): ","");
-                if(v&&(rename||*v=='y'||*v=='Y')) {
-                    if(rename&&!strcmp(v,style_display(editor->d,chosen,family)))
-                        snprintf(status,sizeof status,"Style name unchanged");
+                int rename = k == 'r' || k == 'R';
+                History history = {0};
+                char *v = rename ? prompt_detail(editor, " Rename style ", style_display(editor->d, chosen,
+                        family),
+                    "Changes the visible name only. All existing style references remain valid.") :
+                    prompt(editor, "Delete this style if unused? (y/N): ", "");
+                if (v && (rename || *v == 'y' || *v == 'Y')) {
+                    if (rename && !strcmp(v, style_display(editor->d, chosen, family)))
+                        snprintf(status, sizeof status, "Style name unchanged");
                     else {
-                        push(editor,&history);
-                        if(!history.n) snprintf(status,sizeof status,"Document too large for reversible shared-style edit");
-                        else if(style_manage_named(editor->d,chosen,family,rename?v:NULL)) {
-                            publish_format_history(editor,&history);
-                            snprintf(status,sizeof status,rename?"Named style renamed (Ctrl-Z to undo)":"Named style deleted (Ctrl-Z to undo)");
-                            message(editor,"%s",status);
-                        } else snprintf(status,sizeof status,"%.250s",error_msg);
+                        push(editor, &history);
+                        if (!history.n)
+                            snprintf(status, sizeof status,
+                                "Document too large for reversible shared-style edit");
+                        else if (style_manage_named(editor->d, chosen, family, rename ? v : NULL)) {
+                            publish_format_history(editor, &history);
+                            snprintf(status, sizeof status,
+                                rename ? "Named style renamed (Ctrl-Z to undo)" : "Named style deleted (Ctrl-Z to undo)");
+                            message(editor, "%s", status);
+                        } else
+                            snprintf(status, sizeof status, "%.250s", error_msg);
                         histfree(&history);
                     }
                 }
@@ -6813,7 +7260,7 @@ static void node_details(Editor *editor, XmlNode *node)
         free(tmp.s);
     }
     str(&lines[n - 1], node->value);
-    for (;;) {
+    for (; ;) {
         Buf out = {0};
         int y, height = editor->rows - 3;
         modal_title(editor, &out, "XML node attributes");
@@ -6869,7 +7316,7 @@ static void structure(Editor *editor)
         if (x->part == 0 && (!strcmp(x->name, NS_OFF "|body") || !strcmp(x->name, NS_OFF "|text")))
             collapsed[i] = 0;
     }
-    for (;;) {
+    for (; ;) {
         Buf out = {0};
         size_t at;
         XmlNode *node;
@@ -6901,12 +7348,14 @@ static void structure(Editor *editor)
             color(editor, &out, C_NORMAL);
             free(buffer.s);
         }
-        fmt(&out, "\033[%d;2H%lu attributes, node %lu/%lu", editor->rows - 2, (unsigned long) node->na, (unsigned long) at + 1,
-                (unsigned long) tree.count);
+        fmt(&out, "\033[%d;2H%lu attributes, node %lu/%lu", editor->rows - 2, (unsigned long) node->na,
+            (unsigned long) at + 1,
+            (unsigned long) tree.count);
         fmt(&out, "\033[%d;2H", editor->rows - 1);
         safe_text(editor, &out, "Arrows navigate/expand  Enter jump  Esc return", editor->cols - 3);
         fmt(&out, "\033[%d;2H", editor->rows);
-        safe_text(editor, &out, "I Inspect  A Edit attribute  E Edit style  N Insert  D Delete  +/- Move", editor->cols - 3);
+        safe_text(editor, &out, "I Inspect  A Edit attribute  E Edit style  N Insert  D Delete  +/- Move",
+            editor->cols - 3);
         outall(out.s, out.n);
         free(out.s);
         k = list_mouse(key(), 3, height, top, n, &sel);
@@ -6932,8 +7381,7 @@ static void structure(Editor *editor)
                         break;
                     }
             }
-        }
-        else if (k == 'i' || k == 'I')
+        } else if (k == 'i' || k == 'I')
             node_details(editor, node);
         else if (k == 'a' || k == 'A' || k == 'n' || k == 'N' || k == 'd' || k == 'D' || k == '+' || k == '-') {
             Buf xml = {0};
@@ -6971,8 +7419,7 @@ static void structure(Editor *editor)
                 }
                 ok = struct_attribute(editor->d, &tree, at, node->a[num - 1].name, v, &xml);
                 free(v);
-            }
-            else if (k == 'n' || k == 'N')
+            } else if (k == 'n' || k == 'N')
                 ok = struct_node_insert(&tree, at, &xml);
             else if (k == 'd' || k == 'D') {
                 char *v = prompt(editor, "Delete selected paragraph? (y/N): ", "");
@@ -6985,8 +7432,7 @@ static void structure(Editor *editor)
                     continue;
                 }
                 free(v);
-            }
-            else {
+            } else {
                 ok = struct_node_move(&tree, at, k == '+' ? 1 : -1, &xml);
                 if (ok) {
                     if (k == '+' && target + 1 < editor->d->n)
@@ -7001,23 +7447,24 @@ static void structure(Editor *editor)
                 message(editor, "%s", error_msg);
             free(xml.s);
             break;
-        }
-        else if (k == 'e' || k == 'E') {
+        } else if (k == 'e' || k == 'E') {
             size_t j = at;
-            while (j != NO_NODE && strcmp(tree.n[j].name, NS_STY "|style") && strcmp(tree.n[j].name, NS_STY "|default-style"))
+            while (j != NO_NODE && strcmp(tree.n[j].name, NS_STY "|style") && strcmp(tree.n[j].name,
+                    NS_STY "|default-style"))
                 j = tree.n[j].parent;
             if (j != NO_NODE && tree.n[j].part == 1) {
-                const char *name = xml_attr(&tree.n[j], NS_STY "|name"), *family = xml_attr(&tree.n[j], NS_STY "|family");
+                const char *name = xml_attr(&tree.n[j], NS_STY "|name"), *family = xml_attr(&tree.n[j],
+                    NS_STY "|family");
                 if (!name && !strcmp(tree.n[j].name, NS_STY "|default-style"))
                     name = "";
-                if (name && family && (!strcmp(family, "paragraph") || (*name && !strcmp(family, "text"))) && tree.n[j].parent != NO_NODE
-                        && !strcmp(tree.n[tree.n[j].parent].name, NS_OFF "|styles")) {
+                if (name && family && (!strcmp(family, "paragraph") || (*name && !strcmp(family, "text"))) &&
+                    tree.n[j].parent != NO_NODE
+                    && !strcmp(tree.n[tree.n[j].parent].name, NS_OFF "|styles")) {
                     inspector_impl(editor, name, family);
                     break;
                 }
             }
-        }
-        else if (k == '\r' || k == '\n') {
+        } else if (k == '\r' || k == '\n') {
             size_t j = at;
             while (j != NO_NODE && tree.n[j].block == NO_NODE)
                 j = tree.n[j].parent;
@@ -7030,8 +7477,7 @@ static void structure(Editor *editor)
                 break;
             }
             collapsed[at] = !collapsed[at];
-        }
-        else if (k == K_RESIZE)
+        } else if (k == K_RESIZE)
             dimensions(editor);
     }
     free(list);
@@ -7147,8 +7593,10 @@ static int checked(Editor *editor, int a)
         return !!(b & UNDER);
     case A_STRIKE:
         return !!(b & STRIKE);
-    case A_SUPER: return !!(b&SUPER);
-    case A_SUB: return !!(b&SUB);
+    case A_SUPER:
+        return !!(b&SUPER);
+    case A_SUB:
+        return !!(b&SUB);
     case A_REVEAL:
         return editor->reveal;
     case A_OUTLINE_PANE:
@@ -7175,25 +7623,96 @@ static int menu_hit(Editor *editor, int x)
 /* Run the menu interaction loop and dispatch the selected command. */
 static int menu_loop(Editor *editor, int m)
 {
+    static const int file_items[] = {
+        A_NEW,
+        A_OPEN,
+        A_SAVE,
+        A_SAVE_AS,
+        A_NONE,
+        A_METADATA,
+        A_PAGE_SETUP,
+        A_NONE,
+        A_PRINT,
+        A_PREVIEW,
+        A_POSTSCRIPT,
+        A_PDF,
+        A_HTML,
+        A_MARKDOWN,
+        A_NONE,
+        A_RECOVERY,
+        A_QUIT
+    };
     static const int format_items[] = {
-        A_FONT,A_FONT_SIZE,A_BOLD,A_ITALIC,A_UNDERLINE,A_STRIKE,A_SUPER,A_SUB,A_CLEAR_FORMAT,
-        A_NONE,A_ALIGNMENT,A_STYLE,A_HEADING_LEVEL,A_PROPERTIES,A_NAMED_STYLES,A_DEFAULT_STYLE,
-        A_NONE,A_LIST_NUMBERING,A_LIST_INDENT,A_LIST_OUTDENT,A_LIST_GROUP_JOIN
+        A_FONT,
+        A_FONT_SIZE,
+        A_BOLD,
+        A_ITALIC,
+        A_UNDERLINE,
+        A_STRIKE,
+        A_SUPER,
+        A_SUB,
+        A_CLEAR_FORMAT,
+        A_NONE,
+        A_ALIGNMENT,
+        A_STYLE,
+        A_HEADING_LEVEL,
+        A_PROPERTIES,
+        A_NAMED_STYLES,
+        A_DEFAULT_STYLE,
+        A_NONE,
+        A_LIST_NUMBERING,
+        A_LIST_INDENT,
+        A_LIST_OUTDENT,
+        A_LIST_GROUP_JOIN
     };
     static const int edit_items[] = {
-        A_UNDO,A_REDO,A_MARK,A_CLEAR,A_CUT,A_COPY,A_PASTE,A_FIND,A_NEXT,A_FIND_PREV,A_REPLACE,A_SELECT_ALL,
-        A_DELETE,A_CANONICALIZE,A_SPELL,
-        A_NONE,A_SHARED_CUT,A_SHARED_COPY,A_SHARED_PASTE,A_SHARED_TEXT,A_SHARED_CLEAR
+        A_UNDO,
+        A_REDO,
+        A_MARK,
+        A_CLEAR,
+        A_CUT,
+        A_COPY,
+        A_PASTE,
+        A_FIND,
+        A_NEXT,
+        A_FIND_PREV,
+        A_REPLACE,
+        A_SELECT_ALL,
+        A_DELETE,
+        A_CANONICALIZE,
+        A_SPELL,
+        A_NONE,
+        A_SHARED_CUT,
+        A_SHARED_COPY,
+        A_SHARED_PASTE,
+        A_SHARED_TEXT,
+        A_SHARED_CLEAR
     };
     static const int view_items[] = {
-        A_REVEAL,A_TREE,A_OUTLINE,A_OUTLINE_PANE,A_STATS,A_DIAGNOSTICS,A_REDRAW,
-        A_NONE,A_DOC_HOME,A_DOC_END,A_PARAPREV,A_PARANEXT,A_HEADING_PREV,A_HEADING_NEXT,
-        A_REF_PREV,A_REF_NEXT,A_BODY_FOLD,A_UNFOLD_ALL
+        A_REVEAL,
+        A_TREE,
+        A_OUTLINE,
+        A_OUTLINE_PANE,
+        A_STATS,
+        A_DIAGNOSTICS,
+        A_REDRAW,
+        A_NONE,
+        A_DOC_HOME,
+        A_DOC_END,
+        A_PARAPREV,
+        A_PARANEXT,
+        A_HEADING_PREV,
+        A_HEADING_NEXT,
+        A_REF_PREV,
+        A_REF_NEXT,
+        A_BODY_FOLD,
+        A_UNFOLD_ALL
     };
-    int items[A_COUNT], n = 0, sel = 0, top = 0, k = 0, action = A_NONE, previous = -1, drawn_sel = -1, drawn_top = -1,
+    int items[A_COUNT], n = 0, sel = 0, top = 0, k = 0, action = A_NONE, previous = -1, drawn_sel = -1,
+        drawn_top = -1,
         drawn_rows = 0, drawn_cols = 0, overlay_h = 0;
     editor->mouse_down = 0;
-    for (;;) {
+    for (; ;) {
         Buf buffer = {0};
         int a, i, w = 0, labelw = 0, keyw = 0, x, y, h, r, role, act, full;
         full = previous != m || drawn_rows != editor->rows || drawn_cols != editor->cols;
@@ -7214,28 +7733,37 @@ static int menu_loop(Editor *editor, int m)
             drawn_cols = editor->cols;
         }
         n = 0;
-        if(m==M_FORMAT) {
-            n=sizeof format_items/sizeof *format_items;
-            memcpy(items,format_items,sizeof format_items);
-        } else if(m==M_EDIT) {
-            n=sizeof edit_items/sizeof *edit_items;
-            memcpy(items,edit_items,sizeof edit_items);
-        } else if(m==M_VIEW) {
-            n=sizeof view_items/sizeof *view_items;
-            memcpy(items,view_items,sizeof view_items);
+        if (m == M_FILE) {
+            n = sizeof file_items / sizeof *file_items;
+            memcpy(items, file_items, sizeof file_items);
+        } else if (m == M_FORMAT) {
+            n = sizeof format_items / sizeof *format_items;
+            memcpy(items, format_items, sizeof format_items);
+        } else if (m == M_EDIT) {
+            n = sizeof edit_items / sizeof *edit_items;
+            memcpy(items, edit_items, sizeof edit_items);
+        } else if (m == M_VIEW) {
+            n = sizeof view_items / sizeof *view_items;
+            memcpy(items, view_items, sizeof view_items);
         } else {
-            for(a=1;a<A_COUNT;a++) if(commands[a].menu==m) items[n++]=a;
+            for (a = 1; a < A_COUNT; a++)
+                if (commands[a].menu == m)
+                    items[n++] = a;
         }
-        for(i=0;i<n;i++) {
+        for (i = 0; i < n; i++) {
             char binding[32];
             int l;
-            a=items[i];
-            if(!a) continue;
-            l=(int)strlen(commands[a].label);
-            ui_keys(&editor->cfg,a,binding,sizeof binding,1);
-            if(a==A_CLEAR && !*binding) strcpy(binding,"Esc");
-            if(l>labelw) labelw=l;
-            if((int)strlen(binding)>keyw) keyw=(int)strlen(binding);
+            a = items[i];
+            if (!a)
+                continue;
+            l = (int) strlen(commands[a].label);
+            ui_keys(&editor->cfg, a, binding, sizeof binding, 1);
+            if (a == A_CLEAR && !*binding)
+                strcpy(binding, "Esc");
+            if (l > labelw)
+                labelw = l;
+            if ((int) strlen(binding) > keyw)
+                keyw = (int) strlen(binding);
         }
         h = editor->rows - 5;
         if (h > n)
@@ -7270,9 +7798,10 @@ static int menu_loop(Editor *editor, int m)
             if (!full && top + y != sel && top + y != drawn_sel)
                 continue;
             a = items[top + y];
-            if(!a) {
-                color(editor,&buffer,C_MENU);
-                box_rule(editor,&buffer,x,y+4,w,'t','u',m==M_VIEW?" Navigation ":m==M_EDIT?" Shared clipboard ":NULL);
+            if (!a) {
+                color(editor, &buffer, C_MENU);
+                box_rule(editor, &buffer, x, y + 4, w, 't', 'u',
+                    m == M_VIEW ? " Navigation " : m == M_EDIT ? " Shared clipboard " : NULL);
                 continue;
             }
             role = top + y == sel ? C_MENU_SEL : available(editor, a) ? C_MENU : C_DISABLED;
@@ -7334,7 +7863,8 @@ static int menu_loop(Editor *editor, int m)
                 m = next;
                 continue;
             } else if (mouse.x > x && mouse.x < x + w - 1 && mouse.y >= 4 && mouse.y < 4 + h) {
-                if(!items[top+mouse.y-4]) continue;
+                if (!items[top + mouse.y - 4])
+                    continue;
                 sel = top + mouse.y - 4;
                 k = '\r';
             } else if (mouse.y == h + 4 && mouse.x >= x && mouse.x < x + w && n > h) {
@@ -7347,28 +7877,31 @@ static int menu_loop(Editor *editor, int m)
         else if (k == K_RIGHT)
             m = (m + 1) % M_COUNT;
         else if (k == K_UP)
-            do { sel = (sel + n - 1) % n; } while (!items[sel]);
+            do {
+                sel = (sel + n - 1) % n;
+            } while (!items[sel]);
         else if (k == K_DOWN)
-            do { sel = (sel + 1) % n; } while (!items[sel]);
+            do {
+                sel = (sel + 1) % n;
+            } while (!items[sel]);
         else if (k == K_HOME)
             sel = 0;
         else if (k == K_END)
             sel = n - 1;
         else if (k == K_PGUP) {
             sel = sel > h ? sel - h : 0;
-            if(!items[sel]) sel--;
-        }
-        else if (k == K_PGDN) {
+            if (!items[sel])
+                sel--;
+        } else if (k == K_PGDN) {
             sel = sel + h < n ? sel + h : n - 1;
-            if(!items[sel]) sel++;
-        }
-        else if (k == '\r') {
+            if (!items[sel])
+                sel++;
+        } else if (k == '\r') {
             if (available(editor, items[sel])) {
                 action = items[sel];
                 break;
             }
-        }
-        else if (k >= 32 && k < 127) {
+        } else if (k >= 32 && k < 127) {
             for (i = 0; i < n; i++)
                 if (commands[items[i]].mnemonic == tolower(k)) {
                     sel = i;
@@ -7457,8 +7990,7 @@ static void mouse_document(Editor *editor)
         if (!editor->selecting)
             editor->mark = last;
         editor->selecting = 2;
-    }
-    else {
+    } else {
         editor->mark = editor->pos;
         editor->selecting = 0;
     }
@@ -7469,36 +8001,40 @@ static void mouse_document(Editor *editor)
 static void text_view(Editor *editor, const char *title, const char *const *lines, size_t n)
 {
     size_t top = 0, count = n;
-    int using_page = !strcmp(title,"Using Oddtext");
+    int using_page = !strcmp(title, "Using Oddtext");
+    int wrap_page = using_page || !strcmp(title, "About Oddtext");
     int k, y, h;
-    for (;;) {
+    for (; ;) {
         Buf buffer = {0};
-        char **wrapped=NULL;
-        const char *const *display=lines;
+        char **wrapped = NULL;
+        const char *const *display = lines;
         size_t i;
-        if(using_page) {
-            count=0;
-            for(i=0;i<n;i++) {
-                const char *p=lines[i];
+        if (wrap_page) {
+            count = 0;
+            for (i = 0; i < n; i++) {
+                const char *p = lines[i];
                 size_t len;
                 do {
                     char *line;
-                    len=strlen(p);
-                    if(len>(size_t)(editor->cols-4)) {
-                        len=editor->cols-4;
-                        while(len && p[len]!=' ') len--;
-                        if(!len) len=editor->cols-4;
+                    len = strlen(p);
+                    if (len > (size_t)(editor->cols - 4)) {
+                        len = editor->cols - 4;
+                        while (len && p[len] != ' ')
+                            len--;
+                        if (!len)
+                            len = editor->cols - 4;
                     }
-                    line=xmalloc(len+1);
-                    memcpy(line,p,len);
-                    line[len]=0;
-                    wrapped=xrealloc(wrapped,(count+1)*sizeof *wrapped);
-                    wrapped[count++]=line;
-                    p+=len;
-                    while(*p==' ') p++;
-                } while(*p);
+                    line = xmalloc(len + 1);
+                    memcpy(line, p, len);
+                    line[len] = 0;
+                    wrapped = xrealloc(wrapped, (count + 1)*sizeof *wrapped);
+                    wrapped[count++] = line;
+                    p += len;
+                    while (*p == ' ')
+                        p++;
+                } while (*p);
             }
-            display=(const char *const *)wrapped;
+            display = (const char *const *) wrapped;
         }
         h = editor->rows - 3;
         if (top + (size_t) h > count)
@@ -7506,12 +8042,13 @@ static void text_view(Editor *editor, const char *title, const char *const *line
         modal_title(editor, &buffer, title);
         for (y = 0; y < h && top + (size_t) y < count; y++) {
             fmt(&buffer, "\033[%d;2H", y + 2);
-            if(using_page && display[top+y][0]=='#') {
-                color(editor,&buffer,C_ACCENT);
-                str(&buffer,"\033[1m");
-                safe_text(editor,&buffer,display[top+y]+2,editor->cols-2);
-                color(editor,&buffer,C_NORMAL);
-            } else safe_text(editor, &buffer, display[top + y], editor->cols - 2);
+            if (using_page && display[top + y][0] == '#') {
+                color(editor, &buffer, C_ACCENT);
+                str(&buffer, "\033[1m");
+                safe_text(editor, &buffer, display[top + y] + 2, editor->cols - 2);
+                color(editor, &buffer, C_NORMAL);
+            } else
+                safe_text(editor, &buffer, display[top + y], editor->cols - 2);
         }
         fmt(&buffer, "\033[%d;1H", editor->rows);
         color(editor, &buffer, C_BAR);
@@ -7519,7 +8056,11 @@ static void text_view(Editor *editor, const char *title, const char *const *line
         safe_text(editor, &buffer, "Arrows / PgUp / PgDn / wheel   Esc or Enter return", editor->cols - 2);
         outall(buffer.s, buffer.n);
         free(buffer.s);
-        if(wrapped) {for(i=0;i<count;i++) free(wrapped[i]); free(wrapped);}
+        if (wrapped) {
+            for (i = 0; i < count; i++)
+                free(wrapped[i]);
+            free(wrapped);
+        }
         k = key();
         if (k == K_MOUSE && mouse.wheel)
             k = mouse.wheel < 0 ? K_UP : K_DOWN;
@@ -7559,8 +8100,10 @@ static void diagnostics(Editor *editor)
     while (p && n < sizeof lines / sizeof *lines) {
         lines[n++] = p;
         q = strchr(p, '\n');
-        if (!q) break;
-        *q = 0; p = q+1;
+        if (!q)
+            break;
+        *q = 0;
+        p = q + 1;
     }
     text_view(editor, "Formatting diagnostics", lines, n);
     free(report.s);
@@ -7615,8 +8158,7 @@ static void export_postscript(Editor *editor)
     if (!ok) {
         unlink(name);
         message(editor, "%s", error_msg);
-    }
-    else {
+    } else {
         postscript_warnings(flags, &warnings);
         if (warnings.n) {
             /* Split at sentence boundaries for a readable terminal modal. */
@@ -7651,22 +8193,41 @@ static void export_markup(Editor *editor, int markdown)
     unsigned flags = 0;
     if (source) {
         const char *slash = strrchr(source, '/'), *dot = strrchr(source, '.');
-        if (dot && (!slash || dot > slash + 1)) add(&suggested, source, (size_t)(dot-source));
-        else str(&suggested, source);
-    } else str(&suggested, "untitled");
+        if (dot && (!slash || dot > slash + 1))
+            add(&suggested, source, (size_t)(dot - source));
+        else
+            str(&suggested, source);
+    } else
+        str(&suggested, "untitled");
     str(&suggested, markdown ? ".md" : ".html");
     name = prompt(editor, markdown ? "Export Markdown to: " : "Export HTML to: ", suggested.s);
     free(suggested.s);
-    if (!name || !*name) { free(name); return; }
+    if (!name || !*name) {
+        free(name);
+        return;
+    }
     fd = open(name, O_WRONLY | O_CREAT | O_EXCL, 0600);
-    if (fd < 0) { message(editor, "Cannot create export: %s", strerror(errno)); free(name); return; }
+    if (fd < 0) {
+        message(editor, "Cannot create export: %s", strerror(errno));
+        free(name);
+        return;
+    }
     stream = fdopen(fd, "w");
-    if (!stream) { close(fd); unlink(name); free(name); message(editor, "Cannot open export stream"); return; }
+    if (!stream) {
+        close(fd);
+        unlink(name);
+        free(name);
+        message(editor, "Cannot open export stream");
+        return;
+    }
     doc_markup(editor->d, &output, markdown, &flags);
     ok = !output.n || fwrite(output.s, 1, output.n, stream) == output.n;
-    if (fclose(stream)) ok = 0;
-    if (!ok) { unlink(name); message(editor, "Cannot finish export"); }
-    else {
+    if (fclose(stream))
+        ok = 0;
+    if (!ok) {
+        unlink(name);
+        message(editor, "Cannot finish export");
+    } else {
         markup_warnings(flags, &warnings);
         if (warnings.n) {
             const char *lines[2];
@@ -7676,7 +8237,9 @@ static void export_markup(Editor *editor, int markdown)
         }
         message(editor, "Exported %s; active document unchanged", markdown ? "Markdown" : "HTML");
     }
-    free(name); free(output.s); free(warnings.s);
+    free(name);
+    free(output.s);
+    free(warnings.s);
 }
 
 /* Shared optional output commands. The live document is never saved or
@@ -7725,7 +8288,8 @@ static void output_document(Editor *editor, int action)
         if (ok) {
             message(editor, "Print preview opened in background; active document unchanged");
             free(path);
-            path=NULL; /* The detached viewer helper now owns the snapshot. */
+            path = NULL;
+            /* The detached viewer helper now owns the snapshot. */
         }
     } else {
         if (source) {
@@ -7762,7 +8326,8 @@ static void output_document(Editor *editor, int action)
 failed:
     message(editor, "%s", error_msg);
 done:
-    if(path)unlink(path);
+    if (path)
+        unlink(path);
     free(path);
     free(answer);
     free(name);
@@ -7779,34 +8344,47 @@ typedef struct {
     Buf xml;
 } PageForm;
 
-static int page_form_shortcut(FormField *fields,int k,void *unused)
+static int page_form_shortcut(FormField *fields, int k, void *unused)
 {
-    (void)unused;
-    if(k==ALT('a')) {form_set(&fields[0],"210mm");form_set(&fields[1],"297mm");}
-    else if(k==ALT('l')) {form_set(&fields[0],"8.5in");form_set(&fields[1],"11in");}
-    else if(k==ALT('g')) {form_set(&fields[0],"8.5in");form_set(&fields[1],"14in");}
-    else if(k==ALT('o')) {
-        char *width=xs(fields[0].value.s);
-        form_set(&fields[0],fields[1].value.s);form_set(&fields[1],width);free(width);
-    } else return 0;
+    (void) unused;
+    if (k == ALT('a')) {
+        form_set(&fields[0], "210mm");
+        form_set(&fields[1], "297mm");
+    } else if (k == ALT('l')) {
+        form_set(&fields[0], "8.5in");
+        form_set(&fields[1], "11in");
+    } else if (k == ALT('g')) {
+        form_set(&fields[0], "8.5in");
+        form_set(&fields[1], "14in");
+    } else if (k == ALT('o')) {
+        char *width = xs(fields[0].value.s);
+        form_set(&fields[0], fields[1].value.s);
+        form_set(&fields[1], width);
+        free(width);
+    } else
+        return 0;
     return 1;
 }
 
-static int page_form_check(FormField *fields,void *context)
+static int page_form_check(FormField *fields, void *context)
 {
-    PageForm *p=context;
-    Buf spec={0};
-    int i,result=-1;
-    for(i=0;i<6;i++) {
-        const char *v=fields[i].value.s;
-        if(!*v||strlen(v)>31||strpbrk(v," \t")||!style_value_valid(P_LEFT,v)||strtod(v,NULL)<0) {
+    PageForm *p = context;
+    Buf spec = {0};
+    int i, result = -1;
+    for (i = 0; i < 6; i++) {
+        const char *v = fields[i].value.s;
+        if (!*v || strlen(v) > 31 || strpbrk(v, " \t") || !style_value_valid(P_LEFT, v) || strtod(v,
+                NULL) < 0) {
             err("Enter a physical length (e.g. 1in, 15mm, 72pt)");
-            result=i;goto done;
+            result = i;
+            goto done;
         }
-        if(i) str(&spec," ");
-        str(&spec,v);
+        if (i)
+            str(&spec, " ");
+        str(&spec, v);
     }
-    if(strcmp(spec.s,p->original)&&!page_setup_patch(p->doc,spec.s,&p->xml)) result=0;
+    if (strcmp(spec.s, p->original) && !page_setup_patch(p->doc, spec.s, &p->xml))
+        result = 0;
 done:
     free(spec.s);
     return result;
@@ -7814,36 +8392,47 @@ done:
 
 static void page_setup(Editor *editor)
 {
-    static const char *const labels[]={"Page width","Page height","Left margin","Right margin","Top margin","Bottom margin"};
-    static const char *const hints[]={"Width in physical units, e.g. 210mm or 8.5in.","Height in physical units, e.g. 297mm or 11in.",
-        "Space from the left edge; e.g. 20mm.","Space from the right edge; e.g. 20mm.",
-        "Space from the top edge; e.g. 1in.","Space from the bottom edge; e.g. 1in."};
-    Buf old={0};
+    static const char *const labels[] = {"Page width", "Page height", "Left margin", "Right margin", "Top margin",
+        "Bottom margin"};
+    static const char *const hints[] = {
+        "Width in physical units, e.g. 210mm or 8.5in.",
+        "Height in physical units, e.g. 297mm or 11in.",
+        "Space from the left edge; e.g. 20mm.",
+        "Space from the right edge; e.g. 20mm.",
+        "Space from the top edge; e.g. 1in.",
+        "Space from the bottom edge; e.g. 1in."
+    };
+    Buf old = {0};
     PageForm p;
     FormField fields[6];
-    char dims[6][32],extra;
+    char dims[6][32], extra;
     int i;
-    memset(&p,0,sizeof p);
-    p.doc=editor->d;
-    if(!page_setup_values(editor->d,&old)) {
-        message(editor,"%s",error_msg);
+    memset(&p, 0, sizeof p);
+    p.doc = editor->d;
+    if (!page_setup_values(editor->d, &old)) {
+        message(editor, "%s", error_msg);
         goto done;
     }
-    if(sscanf(old.s,"%31s %31s %31s %31s %31s %31s %c",dims[0],dims[1],dims[2],dims[3],dims[4],dims[5],&extra)!=6) {
-        message(editor,"Page geometry is complex; original preserved");
+    if (sscanf(old.s, "%31s %31s %31s %31s %31s %31s %c", dims[0], dims[1], dims[2], dims[3], dims[4], dims[5],
+            &extra) != 6) {
+        message(editor, "Page geometry is complex; original preserved");
         goto done;
     }
-    p.original=old.s;
-    for(i=0;i<6;i++) form_init(&fields[i],labels[i],dims[i],hints[i]);
-    if(form_run(editor," Page setup ",fields,6,"Tab: fields  Alt-A A4  Alt-L Letter  Alt-G Legal  Alt-O rotate",
-                page_form_check,page_form_shortcut,&p)) {
-        if(!p.xml.s) message(editor,"Page setup unchanged");
-        else if(commit_structure(editor,&p.xml,1,editor->pos.b))
-            message(editor,"Page setup updated (Ctrl-Z to undo)");
+    p.original = old.s;
+    for (i = 0; i < 6; i++)
+        form_init(&fields[i], labels[i], dims[i], hints[i]);
+    if (form_run(editor, " Page setup ", fields, 6,
+            "Tab: fields  Alt-A A4  Alt-L Letter  Alt-G Legal  Alt-O rotate",
+            page_form_check, page_form_shortcut, &p)) {
+        if (!p.xml.s)
+            message(editor, "Page setup unchanged");
+        else if (commit_structure(editor, &p.xml, 1, editor->pos.b))
+            message(editor, "Page setup updated (Ctrl-Z to undo)");
     }
-    form_free(fields,6);
+    form_free(fields, 6);
 done:
-    free(old.s);free(p.xml.s);
+    free(old.s);
+    free(p.xml.s);
 }
 
 /* Display the configured keyboard shortcuts. */
@@ -7888,7 +8477,7 @@ static void help(Editor *e)
         "In a file picker use arrows/Enter, click an entry, or type a path. Tab switches list/filename; Alt-A shows all files, Alt-H hidden files, Ctrl-L refreshes.",
         "File > Export PostScript prints the live buffer to a .ps file. Print, Print preview and Export PDF use optional external programs. Preview opens in the background; keep editing while it is open.",
         "File > Page setup changes page size and margins. Alt-A A4, Alt-L Letter, Alt-G Legal, Alt-O swaps dimensions. File > Document metadata edits simple metadata fields together.",
-        "Save recovery copy writes a separate snapshot; automatic recovery runs every 60 seconds. oddtext --recoveries lists snapshots.",
+        "Save recovery copy writes a separate snapshot; automatic recovery runs every 60 seconds by default (autosave in preferences). oddtext --recoveries lists snapshots.",
         "",
         "# Editing text",
         "Alt-K starts a mark; move the cursor to select. Shift-arrows also work on terminals that report them. Ctrl-A selects all. Esc clears the mark.",
@@ -7924,92 +8513,43 @@ static void help(Editor *e)
     text_view(e, "Using Oddtext", lines, sizeof lines / sizeof *lines);
 }
 
-/* Choose a terminal colour theme. */
-static void theme_picker(Editor *editor)
+/* Both applications use the same appearance chooser. Changes remain local
+ * to the preview until accepted, so Esc also restores the old colours. */
+static void appearance_picker(Editor *editor, int is_border)
 {
-    size_t sel = editor->cfg.theme;
-    int k, y, original = editor->cfg.theme;
-    for (;;) {
+    Appearance a;
+    int k, click, result;
+    appearance_start(&a, is_border, is_border ? editor->cfg.borders : editor->cfg.theme);
+    for (; ;) {
         Buf buffer = {0};
-        int h = editor->rows - 3;
-        size_t top = sel >= (size_t) h ? sel - h + 1 : 0;
-        editor->cfg.theme = (int) sel;
-        modal_title(editor, &buffer, "Colour theme (live preview)");
-        for (y = 0; y < h && top + (size_t) y < (size_t) theme_count; y++) {
-            fmt(&buffer, "\033[%d;2H", y + 3);
-            color(editor, &buffer, top + (size_t) y == sel ? C_SELECT : C_NORMAL);
-            safe_text(editor, &buffer, themes[top + y].label, editor->cols - 3);
-            color(editor, &buffer, C_NORMAL);
-        }
-        fmt(&buffer, "\033[%d;2H", editor->rows);
-        safe_text(editor, &buffer, "Up/Down or click   Enter apply   Esc cancel", editor->cols - 3);
-        outall(buffer.s, buffer.n);
+        dimensions(editor);
+        appearance_draw(&a, &buffer, editor->rows, editor->cols, editor->cfg.theme,
+            editor->cfg.borders, !editor->ascii);
+        if (buffer.n)
+            outall(buffer.s, buffer.n);
         free(buffer.s);
-        k = list_mouse(key(), 3, h, top, theme_count, &sel);
-        if (k == K_ESC || k == K_EOF) {
-            editor->cfg.theme = original;
+        k = key();
+        click = 0;
+        if (k == K_MOUSE) {
+            if (mouse.wheel)
+                k = mouse.wheel < 0 ? K_UP : K_DOWN;
+            else if (!mouse.release && !mouse.motion && mouse.button == 0)
+                click = mouse.y;
+        }
+        result = appearance_key(&a, k, click);
+        if (result < 0)
+            break;
+        if (result > 0) {
+            if (is_border) {
+                editor->cfg.borders = a.selected;
+                message(editor, "Line drawing: %s (set borders in preferences to persist)",
+                    border_names[a.selected]);
+            } else {
+                editor->cfg.theme = a.selected;
+                message(editor, "Theme: %s (set theme in preferences to persist)", themes[a.selected].id);
+            }
             break;
         }
-        if (k == '\r') {
-            message(editor, "Theme: %s (set theme in preferences to persist)", themes[sel].id);
-            break;
-        }
-        if (k == K_UP && sel)
-            sel--;
-        if (k == K_DOWN && sel + 1 < (size_t) theme_count)
-            sel++;
-        if (k == K_RESIZE)
-            dimensions(editor);
-    }
-    screenfree(editor);
-}
-
-/* Choose the terminal line drawing convention. */
-static void border_picker(Editor *editor)
-{
-    size_t sel = editor->cfg.borders;
-    int original = editor->cfg.borders, k, y;
-    for (;;) {
-        Buf buffer = {0};
-        int h = editor->rows >= 12 ? editor->rows - 5 : editor->rows - 2, w = editor->cols < 55 ? editor->cols - 2 : 53;
-        size_t top = sel >= (size_t) h ? sel - h + 1 : 0;
-        editor->cfg.borders = (int) sel;
-        modal_title(editor, &buffer, "Line drawing (live preview)");
-        for (y = 0; y < h && top + (size_t) y < BORDER_COUNT; y++) {
-            fmt(&buffer, "\033[%d;2H", y + 2);
-            color(editor, &buffer, top + (size_t) y == sel ? C_SELECT : C_NORMAL);
-            safe_text(editor, &buffer, border_names[top + y], editor->cols - 3);
-            color(editor, &buffer, C_NORMAL);
-        }
-        if (editor->rows >= 12) {
-            color(editor, &buffer, C_MENU);
-            box_rule(editor, &buffer, 2, editor->rows - 4, w, 'l', 'k', " Preview ");
-            fmt(&buffer, "\033[%d;2H", editor->rows - 3);
-            line_art(editor, &buffer, 'x', 1);
-            grid_text(editor, &buffer, " Menu and dialog borders", w - 2);
-            line_art(editor, &buffer, 'x', 1);
-            box_rule(editor, &buffer, 2, editor->rows - 2, w, 'm', 'j', NULL);
-            color(editor, &buffer, C_NORMAL);
-        }
-        fmt(&buffer, "\033[%d;2H", editor->rows);
-        safe_text(editor, &buffer, "Up/Down or click   Enter apply   Esc cancel", editor->cols - 3);
-        outall(buffer.s, buffer.n);
-        free(buffer.s);
-        k = list_mouse(key(), 2, h, top, BORDER_COUNT, &sel);
-        if (k == K_ESC || k == K_EOF) {
-            editor->cfg.borders = original;
-            break;
-        }
-        if (k == '\r') {
-            message(editor, "Line drawing: %s (set borders in preferences to persist)", border_names[sel]);
-            break;
-        }
-        if (k == K_UP && sel)
-            sel--;
-        if (k == K_DOWN && sel + 1 < BORDER_COUNT)
-            sel++;
-        if (k == K_RESIZE)
-            dimensions(editor);
     }
     screenfree(editor);
 }
@@ -8124,7 +8664,8 @@ static int chooser_scan(Chooser*c, const char *dir, const char *selected)
             }
         c->error[0] = 0;
         if (c->list.truncated)
-            snprintf(c->error, sizeof c->error, "Directory listing limited to %lu entries; type a path", (unsigned long) c->list.n);
+            snprintf(c->error, sizeof c->error, "Directory listing limited to %lu entries; type a path",
+                (unsigned long) c->list.n);
     }
     free(keep);
     return ok;
@@ -8165,8 +8706,7 @@ static char *chooser_accept(Editor *editor, Chooser*c)
             return NULL;
         }
         p = filelist_resolve(c->dir, c->name.s);
-    }
-    else {
+    } else {
         if (c->sel >= c->list.n)
             return NULL;
         p = filelist_join(c->dir, c->list.v[c->sel].name);
@@ -8190,8 +8730,9 @@ static char *chooser_accept(Editor *editor, Chooser*c)
         return p;
     }
     if (exists) {
-        if (!S_ISREG(st.st_mode) || (!editor->d->existing && !editor->d->text_existing) || !editor->d->file || strcmp(p,
-                    editor->d->file) || lstat(p, &linkst) < 0 || S_ISLNK(linkst.st_mode)) {
+        if (!S_ISREG(st.st_mode) || (!editor->d->existing && !editor->d->text_existing) || !editor->d->file ||
+            strcmp(p,
+                editor->d->file) || lstat(p, &linkst) < 0 || S_ISLNK(linkst.st_mode)) {
             snprintf(c->error, sizeof c->error, "Destination exists; choose another filename");
             free(p);
             return NULL;
@@ -8246,8 +8787,7 @@ static Dialog chooser_geometry(Editor *editor)
         g.field = g.y + g.h - 3;
         g.buttons = g.field + 1;
         g.help = 0;
-    }
-    else {
+    } else {
         g.first = g.y + 3;
         g.nh = g.h - 8;
         g.field = g.y + g.h - 4;
@@ -8300,7 +8840,8 @@ static void chooser_draw(Editor *editor, Chooser*c, Dialog g)
         c->top = c->list.n - g.nh;
     str(&buffer, "\033[?25l");
     color(editor, &buffer, C_MENU);
-    box_rule(editor, &buffer, g.x, g.y, g.w, 'l', 'k', c->saving ? " Save as: " : c->image == 2 ? " Replace with PNG/JPEG file: " : c->image ? " Insert PNG/JPEG file: " : " Open ODT / text: ");
+    box_rule(editor, &buffer, g.x, g.y, g.w, 'l', 'k',
+        c->saving ? " Save as: " : c->image == 2 ? " Replace with PNG/JPEG file: " : c->image ? " Insert PNG/JPEG file: " : " Open ODT / text: ");
     dialog_row_begin(editor, &buffer, g, g.y + 1);
     str(&buffer, " ");
     if (!g.help && *c->error)
@@ -8312,8 +8853,9 @@ static void chooser_draw(Editor *editor, Chooser*c, Dialog g)
     str(&buffer, " ");
     dialog_row_end(editor, &buffer);
     if (g.help) {
-        fmt(&detail, " %s%s  %lu entries%s ", c->all ? "All files" : c->image ? "PNG / JPEG files" : "ODT / TXT files", c->hidden ? " + hidden" : "",
-                (unsigned long) c->list.n, c->list.truncated ? " (limited)" : "");
+        fmt(&detail, " %s%s  %lu entries%s ", c->all ? "All files" : c->image ? "PNG / JPEG files" : "ODT / TXT files",
+            c->hidden ? " + hidden" : "",
+            (unsigned long) c->list.n, c->list.truncated ? " (limited)" : "");
         color(editor, &buffer, C_MENU);
         box_rule(editor, &buffer, g.x, g.y + 2, g.w, 't', 'u', detail.s);
         free(detail.s);
@@ -8347,8 +8889,9 @@ static void chooser_draw(Editor *editor, Chooser*c, Dialog g)
     }
     if (g.help) {
         char scroll[64];
-        snprintf(scroll, sizeof scroll, " %lu-%lu of %lu ", (unsigned long)(c->top + 1), (unsigned long)((c->top + (size_t) g.nh < c->list.n) ? c->top + g.nh : c->list.n),
-                (unsigned long) c->list.n);
+        snprintf(scroll, sizeof scroll, " %lu-%lu of %lu ", (unsigned long)(c->top + 1),
+            (unsigned long)((c->top + (size_t) g.nh < c->list.n) ? c->top + g.nh : c->list.n),
+            (unsigned long) c->list.n);
         color(editor, &buffer, C_MENU);
         box_rule(editor, &buffer, g.x, g.field - 1, g.w, 't', 'u', scroll);
     }
@@ -8375,7 +8918,7 @@ static void chooser_draw(Editor *editor, Chooser*c, Dialog g)
         dialog_row_begin(editor, &buffer, g, g.help);
         str(&buffer, " ");
         file_text(editor, &buffer, *c->error ? c->error : "Tab: field/list  Enter: choose  Alt-A: all  Alt-H: hidden  Esc",
-                inside - 2, 1);
+            inside - 2, 1);
         str(&buffer, " ");
         dialog_row_end(editor, &buffer);
     }
@@ -8424,7 +8967,7 @@ static char *file_chooser(Editor *editor, int saving)
         }
     }
     render(editor);
-    for (;;) {
+    for (; ;) {
         int accept = 0;
         g = chooser_geometry(editor);
         chooser_draw(editor, &c, g);
@@ -8442,10 +8985,10 @@ static char *file_chooser(Editor *editor, int saving)
                 c.field = 0;
                 k = mouse.wheel < 0 ? K_UP : K_DOWN;
                 last_click = (size_t) - 1;
-            }
-            else if (mouse.release || mouse.motion || mouse.button != 0)
+            } else if (mouse.release || mouse.motion || mouse.button != 0)
                 continue;
-            else if (mouse.x > g.x && mouse.x < g.x + g.w - 1 && mouse.y >= g.first && mouse.y < g.first + g.nh) {
+            else if (mouse.x > g.x && mouse.x < g.x + g.w - 1 && mouse.y >= g.first &&
+                mouse.y < g.first + g.nh) {
                 size_t i = c.top + (size_t)(mouse.y - g.first);
                 struct timeval now;
                 if (i >= c.list.n)
@@ -8476,8 +9019,7 @@ static char *file_chooser(Editor *editor, int saving)
                 c.cursor = i;
                 last_click = (size_t) - 1;
                 continue;
-            }
-            else if (mouse.y == g.buttons && mouse.x >= g.x + 2 && mouse.x <= g.x + 9)
+            } else if (mouse.y == g.buttons && mouse.x >= g.x + 2 && mouse.x <= g.x + 9)
                 accept = 1;
             else if (mouse.y == g.buttons && mouse.x >= g.x + 11 && mouse.x <= g.x + 20)
                 break;
@@ -8560,15 +9102,15 @@ static char *file_chooser(Editor *editor, int saving)
         else if (k == CTRL('U'))
             name_set(&c, "");
         else if (k == 127 || k == CTRL('H') || k == K_DEL) {
-            size_t a = k == K_DEL ? c.cursor : prev_char(c.name.s, c.cursor), z = k == K_DEL ? next_char(c.name.s, c.name.n,
-                    c.cursor) : c.cursor;
+            size_t a = k == K_DEL ? c.cursor : prev_char(c.name.s, c.cursor), z = k == K_DEL ? next_char(c.name.s,
+                c.name.n,
+                c.cursor) : c.cursor;
             if (a < z) {
                 memmove(c.name.s + a, c.name.s + z, c.name.n - z + 1);
                 c.name.n -= z - a;
                 c.cursor = a;
             }
-        }
-        else if (k >= 32 && k <= 0x10ffff && k != 127 && c.name.n < PATH_MAX - 4) {
+        } else if (k >= 32 && k <= 0x10ffff && k != 127 && c.name.n < PATH_MAX - 4) {
             Buf glyph = {0};
             size_t old = c.name.n;
             utfput(&glyph, (uint32_t) k);
@@ -8577,8 +9119,7 @@ static char *file_chooser(Editor *editor, int saving)
             memcpy(c.name.s + c.cursor, glyph.s, glyph.n);
             c.cursor += glyph.n;
             free(glyph.s);
-        }
-        else
+        } else
             continue;
         c.error[0] = 0;
     }
@@ -8598,58 +9139,76 @@ static int confirm_changes(Editor *editor)
     int selected = 2, result = 2;
     if (editor->rev == editor->saved)
         return 1;
-    for (;;) {
+    for (; ;) {
         Buf out = {0};
         int w, x, y, i, k, bx;
         dimensions(editor);
         w = editor->cols - 2;
-        if (w > 52) w = 52;
-        x = (editor->cols - w)/2 + 1;
-        y = (editor->rows - 6)/2 + 1;
+        if (w > 52)
+            w = 52;
+        x = (editor->cols - w) / 2 + 1;
+        y = (editor->rows - 6) / 2 + 1;
         str(&out, "\033[?25l");
         color(editor, &out, C_MENU);
         box_rule(editor, &out, x, y, w, 'l', 'k', " Save changes? ");
         for (i = 1; i < 5; i++) {
-            fmt(&out, "\033[%d;%dH", y+i, x);
+            fmt(&out, "\033[%d;%dH", y + i, x);
             line_art(editor, &out, 'x', 1);
-            pad(&out, w-2);
+            pad(&out, w - 2);
             line_art(editor, &out, 'x', 1);
         }
-        fmt(&out, "\033[%d;%dH", y+1, x+2);
-        safe_text(editor, &out, "Unsaved changes.", w-4);
-        fmt(&out, "\033[%d;%dH", y+2, x+2);
-        safe_text(editor, &out, "OK discards; Save saves.", w-4);
+        fmt(&out, "\033[%d;%dH", y + 1, x + 2);
+        safe_text(editor, &out, "Unsaved changes.", w - 4);
+        fmt(&out, "\033[%d;%dH", y + 2, x + 2);
+        safe_text(editor, &out, "OK discards; Save saves.", w - 4);
         /* Compact buttons also fit the minimum supported terminal width. */
-        bx = x+1;
+        bx = x + 1;
         for (i = 0; i < 3; i++) {
-            const char *label = w < 30 ? (i==0?"[OK]":i==1?"[Save]":"[Cancel]") : labels[i];
-            fmt(&out, "\033[%d;%dH", y+3, bx);
+            const char *label = w < 30 ? (i == 0 ? "[OK]" : i == 1 ? "[Save]" : "[Cancel]") : labels[i];
+            fmt(&out, "\033[%d;%dH", y + 3, bx);
             color(editor, &out, i == selected ? C_MENU_SEL : C_MENU);
             str(&out, label);
-            bx += strlen(label)+1;
+            bx += strlen(label) + 1;
         }
         color(editor, &out, C_MENU);
-        fmt(&out, "\033[%d;%dH", y+4, x+2);
-        safe_text(editor, &out, "Tab / Enter / Esc", w-4);
-        box_rule(editor, &out, x, y+5, w, 'm', 'j', NULL);
+        fmt(&out, "\033[%d;%dH", y + 4, x + 2);
+        safe_text(editor, &out, "Tab / Enter / Esc", w - 4);
+        box_rule(editor, &out, x, y + 5, w, 'm', 'j', NULL);
         outall(out.s, out.n);
         free(out.s);
         k = key();
-        if (k == K_ESC || k == K_EOF || k == CTRL('G') || k == 'c' || k == 'C') break;
-        if (k == K_RESIZE) { outall("\033[2J",4); continue; }
-        if (k == '\t' || k == K_RIGHT || k == K_DOWN) selected = (selected+1)%3;
-        else if (k == K_BTAB || k == K_LEFT || k == K_UP) selected = (selected+2)%3;
-        else if (k == 'o' || k == 'O' || k == 'n' || k == 'N') { result = 0; break; }
-        else if (k == 's' || k == 'S' || k == 'y' || k == 'Y') { result = 1; break; }
-        else if (k == '\r' || k == '\n' || k == ' ') { result = selected; break; }
-        else if (k == K_MOUSE && !mouse.release && !mouse.motion && !mouse.wheel && mouse.button == 0 && mouse.y == y+3) {
-            bx = x+1;
-            for (i=0; i<3; i++) {
-                int len = w < 30 ? (i==0?4:i==1?6:8) : (int)strlen(labels[i]);
-                if (mouse.x >= bx && mouse.x < bx+len) { result=i; break; }
-                bx += len+1;
+        if (k == K_ESC || k == K_EOF || k == CTRL('G') || k == 'c' || k == 'C')
+            break;
+        if (k == K_RESIZE) {
+            outall("\033[2J", 4);
+            continue;
+        }
+        if (k == '\t' || k == K_RIGHT || k == K_DOWN)
+            selected = (selected + 1) % 3;
+        else if (k == K_BTAB || k == K_LEFT || k == K_UP)
+            selected = (selected + 2) % 3;
+        else if (k == 'o' || k == 'O' || k == 'n' || k == 'N') {
+            result = 0;
+            break;
+        } else if (k == 's' || k == 'S' || k == 'y' || k == 'Y') {
+            result = 1;
+            break;
+        } else if (k == '\r' || k == '\n' || k == ' ') {
+            result = selected;
+            break;
+        } else if (k == K_MOUSE && !mouse.release && !mouse.motion && !mouse.wheel && mouse.button == 0 &&
+            mouse.y == y + 3) {
+            bx = x + 1;
+            for (i = 0; i < 3; i++) {
+                int len = w < 30 ? (i == 0 ? 4 : i == 1 ? 6 : 8) : (int) strlen(labels[i]);
+                if (mouse.x >= bx && mouse.x < bx + len) {
+                    result = i;
+                    break;
+                }
+                bx += len + 1;
             }
-            if (i<3) break;
+            if (i < 3)
+                break;
         }
     }
     screenfree(editor);
@@ -8767,8 +9326,24 @@ static int folded_command_safe(int a)
 /* Dispatch an editor command from menus or keyboard input. */
 static int execute(Editor *editor, int a)
 {
-    static const int move_keys[] = {K_LEFT, K_RIGHT, K_UP, K_DOWN, K_HOME, K_END, K_PGUP, K_PGDN, K_DOC_HOME, K_DOC_END,
-        K_WORDL, K_WORDR, K_SL, K_SR, K_SU, K_SD};
+    static const int move_keys[] = {
+        K_LEFT,
+        K_RIGHT,
+        K_UP,
+        K_DOWN,
+        K_HOME,
+        K_END,
+        K_PGUP,
+        K_PGDN,
+        K_DOC_HOME,
+        K_DOC_END,
+        K_WORDL,
+        K_WORDR,
+        K_SL,
+        K_SR,
+        K_SU,
+        K_SD
+    };
     if (a >= A_LEFT && a <= A_SD) {
         movement(editor, move_keys[a - A_LEFT]);
         return 0;
@@ -8970,9 +9545,15 @@ static int execute(Editor *editor, int a)
     case A_STRIKE:
         format(editor, STRIKE);
         break;
-    case A_SUPER: format(editor,SUPER); break;
-    case A_SUB: format(editor,SUB); break;
-    case A_SPECIAL: special_character(editor); break;
+    case A_SUPER:
+        format(editor, SUPER);
+        break;
+    case A_SUB:
+        format(editor, SUB);
+        break;
+    case A_SPECIAL:
+        special_character(editor);
+        break;
     case A_FONT:
         direct_font(editor, P_FONT);
         break;
@@ -9012,8 +9593,12 @@ static int execute(Editor *editor, int a)
     case A_SECTION:
         section_insert(editor);
         break;
-    case A_LIST_NUMBERING: list_numbering(editor); break;
-    case A_CAPTION: caption_command(editor); break;
+    case A_LIST_NUMBERING:
+        list_numbering(editor);
+        break;
+    case A_CAPTION:
+        caption_command(editor);
+        break;
     case A_PICTURE:
         picture_command(editor);
         break;
@@ -9046,10 +9631,10 @@ static int execute(Editor *editor, int a)
         outall("\033[2J", 4);
         break;
     case A_THEME:
-        theme_picker(editor);
+        appearance_picker(editor, 0);
         break;
     case A_BORDERS:
-        border_picker(editor);
+        appearance_picker(editor, 1);
         break;
     case A_MOUSE:
         mouse_mode(!mouse_on);
@@ -9057,6 +9642,8 @@ static int execute(Editor *editor, int a)
         break;
     case A_RELOAD:
         ui_load(&editor->cfg);
+        editor->recovery_interval = editor->cfg.autosave;
+        editor->recovery_due = 0;
         configure_mouse(editor);
         screenfree(editor);
         message(editor, "%s", *editor->cfg.warning ? editor->cfg.warning : "Preferences reloaded");
@@ -9069,9 +9656,16 @@ static int execute(Editor *editor, int a)
         break;
     case A_ABOUT:
         {
-            const char *s[] = {"Oddtext 0.9.9pl6", "Won't be big and professional like GNU", "Structure-first OpenDocument word processing", "Portable C / POSIX / ANSI terminals",
-                "No linked dependencies other than libc.", "Local documents, no network services",
-                "ODT packaging uses zip/unzip; print, preview and PDF tools are optional."};
+            const char *s[] = {
+                "Oddtext 0.9.9pl7",
+                "Won't be big and professional like GNU",
+                "Bobbi + GPT6.2",
+                "Structure-first OpenDocument word processing",
+                "Portable C / POSIX / ANSI terminals",
+                "No linked dependencies other than libc.",
+                "Local documents, no network services",
+                "ODT packaging uses zip/unzip; print, preview and PDF tools are optional."
+            };
             text_view(editor, "About Oddtext", s, sizeof s / sizeof *s);
             break;
         }
@@ -9092,9 +9686,6 @@ int editor(Doc *doc)
 {
     Editor e;
     int k, a, done = 0;
-    const char *interval;
-    char *end;
-    long seconds;
     memset(&e, 0, sizeof e);
     e.d = doc;
     e.menu = -1;
@@ -9108,13 +9699,7 @@ int editor(Doc *doc)
         return 0;
     }
     configure_mouse(&e);
-    e.recovery_interval = 60;
-    interval = getenv("ODDTEXT_AUTOSAVE_SECONDS");
-    if (interval && *interval) {
-        seconds = strtol(interval, &end, 10);
-        if (!*end && seconds >= 0 && seconds <= 86400)
-            e.recovery_interval = (int) seconds;
-    }
+    e.recovery_interval = e.cfg.autosave;
     recovery_editor = &e;
     message(&e, "%s", *e.cfg.warning ? e.cfg.warning : doc->tracked ? "Opened ODT. Tracked changes: document read-only." : doc->plain ? (doc->text_existing ? "Opened text document" : "New text document") : doc->existing ? "Opened ODT. ! denotes read-only content." : "New ODT document");
     while (!done && !stop_flag) {
@@ -9135,8 +9720,7 @@ int editor(Doc *doc)
                     a = menu_loop(&e, m);
             } else
                 mouse_document(&e);
-        }
-        else if (a >= A_MENU_FILE && a <= A_MENU_HELP)
+        } else if (a >= A_MENU_FILE && a <= A_MENU_HELP)
             a = menu_loop(&e, a - A_MENU_FILE);
         else if (a == A_MENU)
             a = menu_loop(&e, M_FILE);
@@ -9148,8 +9732,7 @@ int editor(Doc *doc)
             if (e.fold_count) {
                 unfold_all(&e);
                 message(&e, "Sections expanded; repeat key to edit");
-            }
-            else
+            } else
                 insert_char(&e, (uint32_t) k);
         }
     }

@@ -5,7 +5,8 @@
 #define TAB_KEY NS_STY "|tab-stops"
 typedef struct {
     double position;
-    int kind, decimal, leader; /* L/R/C/D; decimal separator; '.', '-', '_' */
+    int kind, decimal, leader;
+    /* L/R/C/D; decimal separator; '.', '-', '_' */
 } TabStop;
 typedef struct {
     TabStop stop[TAB_MAX];

@@ -55,7 +55,7 @@ typedef struct {
 } PsNote;
 
 typedef struct {
-    size_t first,end;
+    size_t first, end;
     int depth;
     int *page_numbers;
 } PsToc;
@@ -80,7 +80,7 @@ typedef struct {
 } PsPage;
 
 static void furniture_read(Doc *doc, XmlTree *tree, size_t node,
-        PsFurniture *furniture, PsPage *page);
+    PsFurniture *furniture, PsPage *page);
 static void furniture_draw(PsPage *page, PsFurniture *furniture, int footer);
 static void draw_footnotes(PsPage *page);
 static void prepare_line(PsPage *page, PsChar *chars, size_t a, size_t z, double height);
@@ -163,8 +163,14 @@ static size_t setup_node(XmlTree *tree)
     return properties;
 }
 
-static const char *setup_keys[] = {PS_FO("page-width"), PS_FO("page-height"),
-    PS_FO("margin-left"), PS_FO("margin-right"), PS_FO("margin-top"), PS_FO("margin-bottom")};
+static const char *setup_keys[] = {
+    PS_FO("page-width"),
+    PS_FO("page-height"),
+    PS_FO("margin-left"),
+    PS_FO("margin-right"),
+    PS_FO("margin-top"),
+    PS_FO("margin-bottom")
+};
 
 /* Return the six editable physical measurements, using the shorthand
  * margin where a side has no explicit value. */
@@ -174,7 +180,7 @@ int page_setup_values(Doc *doc, Buf *out)
     size_t len, node, i;
     const char *xml = style_xml(doc, &len), *value, *all;
     if (!xml || !tree_parse(&tree, 1, "styles.xml", xml, len) || tree.limited ||
-            (node = setup_node(&tree)) == NO_NODE) {
+        (node = setup_node(&tree)) == NO_NODE) {
         tree_free(&tree);
         err("Page setup requires one master page and explicit page layout");
         return 0;
@@ -204,7 +210,7 @@ int page_setup_patch(Doc *doc, const char *spec, Buf *out)
     Buf current = {0}, next = {0};
     XmlTree tree = {0};
     if (sscanf(spec, "%31s %31s %31s %31s %31s %31s %c", values[0], values[1],
-                values[2], values[3], values[4], values[5], &extra) != 6)
+            values[2], values[3], values[4], values[5], &extra) != 6)
         goto invalid;
     for (i = 0; i < 6; i++) {
         points[i] = length(values[i], 0, &valid);
@@ -212,7 +218,7 @@ int page_setup_patch(Doc *doc, const char *spec, Buf *out)
             goto invalid;
     }
     if (points[0] < 72 || points[1] < 72 || points[0] - points[2] - points[3] < 36 ||
-            points[1] - points[4] - points[5] < 36) {
+        points[1] - points[4] - points[5] < 36) {
         err("Page must be at least 72pt; margins must leave 36pt of usable area");
         return 0;
     }
@@ -223,7 +229,7 @@ int page_setup_patch(Doc *doc, const char *spec, Buf *out)
         const char *key = i < 6 ? setup_keys[i] : PS_STY("print-orientation");
         const char *value = i < 6 ? values[i] : points[0] > points[1] ? "landscape" : "portrait";
         if (!tree_parse(&tree, 1, "styles.xml", current.s, current.n) || tree.limited ||
-                (node = setup_node(&tree)) == NO_NODE || !tree_patch_attribute(&tree, node, key, value, &next))
+            (node = setup_node(&tree)) == NO_NODE || !tree_patch_attribute(&tree, node, key, value, &next))
             goto unsupported;
         tree_free(&tree);
         free(current.s);
@@ -280,9 +286,9 @@ static void geometry(Doc *doc, PsPage *p)
                 master = i;
         }
         if (tree_is(&tree, i, PS_STY("header-left")) ||
-                tree_is(&tree, i, PS_STY("footer-left")) ||
-                tree_is(&tree, i, PS_STY("header-first")) ||
-                tree_is(&tree, i, PS_STY("footer-first")))
+            tree_is(&tree, i, PS_STY("footer-left")) ||
+            tree_is(&tree, i, PS_STY("header-first")) ||
+            tree_is(&tree, i, PS_STY("footer-first")))
             p->warnings |= PS_WARN_FURNITURE;
     }
     if (masters > 1)
@@ -310,8 +316,8 @@ static void geometry(Doc *doc, PsPage *p)
             break;
         }
     if (p->width < 72 || p->height < 72 || p->left < 0 || p->right < 0 ||
-            p->top < 0 || p->bottom < 0 || p->width - p->left - p->right < 36 ||
-            p->height - p->top - p->bottom < 36) {
+        p->top < 0 || p->bottom < 0 || p->width - p->left - p->right < 36 ||
+        p->height - p->top - p->bottom < 36) {
         p->warnings |= PS_WARN_LAYOUT;
         p->width = 612;
         p->height = 792;
@@ -341,7 +347,7 @@ static int contains(const char *s, const char *needle)
     size_t i, n = strlen(needle);
     if (!s)
         return 0;
-    for (;*s; s++) {
+    for (; *s; s++) {
         for (i = 0; i < n && s[i] && tolower((unsigned char) s[i]) == needle[i]; i++);
         if (i == n)
             return 1;
@@ -358,7 +364,7 @@ static PsStyle char_style(Doc *doc, Block *block, unsigned path, PsPage *page)
     Resolved size = style_resolve(doc, block, path, P_SIZE);
     Resolved color = style_resolve(doc, block, path, P_COLOUR);
     Resolved position = style_resolve(doc, block, path, P_POSITION);
-    double rise,scale;
+    double rise, scale;
     unsigned bits = glyph_bits(doc, block, path);
     const char *f = font.display[0] ? font.display : font.value;
     unsigned rgb;
@@ -375,15 +381,21 @@ static PsStyle char_style(Doc *doc, Block *block, unsigned path, PsPage *page)
         if (mapped >= 0)
             base = mapped;
         else {
-            if (contains(f, "palatino") || contains(f, "p052")) base = 12;
-            else if (contains(f, "bookman")) base = 16;
-            else if (contains(f, "avantgarde") || contains(f, "avant garde") || contains(f, "urw gothic")) base = 20;
-            else if (contains(f, "schoolbook") || contains(f, "newcenturyschlbk")) base = 24;
-            else if (contains(f, "helvetica narrow") || contains(f, "nimbus sans narrow")) base = 28;
-            else if (contains(f, "mono") || contains(f, "courier") || contains(f, "consolas") || contains(f, "typewriter"))
+            if (contains(f, "palatino") || contains(f, "p052"))
+                base = 12;
+            else if (contains(f, "bookman"))
+                base = 16;
+            else if (contains(f, "avantgarde") || contains(f, "avant garde") || contains(f, "urw gothic"))
+                base = 20;
+            else if (contains(f, "schoolbook") || contains(f, "newcenturyschlbk"))
+                base = 24;
+            else if (contains(f, "helvetica narrow") || contains(f, "nimbus sans narrow"))
+                base = 28;
+            else if (contains(f, "mono") || contains(f, "courier") || contains(f, "consolas") || contains(f,
+                    "typewriter"))
                 base = 0;
             else if (contains(f, "sans") || contains(f, "arial") || contains(f, "helvetica") ||
-                    contains(f, "calibri") || contains(f, "verdana") || contains(f, "aptos"))
+                contains(f, "calibri") || contains(f, "verdana") || contains(f, "aptos"))
                 base = 4;
             page->warnings |= PS_WARN_FONT;
         }
@@ -391,18 +403,21 @@ static PsStyle char_style(Doc *doc, Block *block, unsigned path, PsPage *page)
     style.font = base + ((bits & BOLD) ? 1 : 0) + ((bits & ITALIC) ? 2 : 0);
     style.underline = !!(bits & UNDER);
     style.strike = !!(bits & STRIKE);
-    style.size = size.absolute && isfinite(size.points) && size.points >= 1 && size.points <= 200 ? size.points : 12;
+    style.size = size.absolute && isfinite(size.points) && size.points >= 1 &&
+        size.points <= 200 ? size.points : 12;
     if (size.value && (!size.absolute || size.points < 1 || size.points > 200))
         page->warnings |= PS_WARN_STYLE;
     if (position.value) {
-        if (style_position(position.value,&rise,&scale)) {
-            style.rise=style.size*rise;
-            style.size*=scale;
-        } else page->warnings |= PS_WARN_STYLE;
+        if (style_position(position.value, &rise, &scale)) {
+            style.rise = style.size*rise;
+            style.size *= scale;
+        } else
+            page->warnings |= PS_WARN_STYLE;
     }
     if (font.unresolved || size.unresolved || color.unresolved || position.unresolved)
         page->warnings |= PS_WARN_STYLE;
-    if (color.value && color.value[0] == '#' && strlen(color.value) == 7 && sscanf(color.value + 1, "%6x", &rgb) == 1) {
+    if (color.value && color.value[0] == '#' && strlen(color.value) == 7 && sscanf(color.value + 1, "%6x",
+            &rgb) == 1) {
         style.r = ((rgb >> 16) & 255) / 255.0;
         style.g = ((rgb >> 8) & 255) / 255.0;
         style.b = (rgb & 255) / 255.0;
@@ -415,10 +430,38 @@ static PsStyle char_style(Doc *doc, Block *block, unsigned path, PsPage *page)
 static unsigned char encode(uint32_t ch, PsPage *page)
 {
     static const uint32_t extra[32] = {
-        0x20ac, 0, 0x201a, 0x0192, 0x201e, 0x2026, 0x2020, 0x2021,
-        0x02c6, 0x2030, 0x0160, 0x2039, 0x0152, 0, 0x017d, 0,
-        0, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014,
-        0x02dc, 0x2122, 0x0161, 0x203a, 0x0153, 0, 0x017e, 0x0178
+        0x20ac,
+        0,
+        0x201a,
+        0x0192,
+        0x201e,
+        0x2026,
+        0x2020,
+        0x2021,
+        0x02c6,
+        0x2030,
+        0x0160,
+        0x2039,
+        0x0152,
+        0,
+        0x017d,
+        0,
+        0,
+        0x2018,
+        0x2019,
+        0x201c,
+        0x201d,
+        0x2022,
+        0x2013,
+        0x2014,
+        0x02dc,
+        0x2122,
+        0x0161,
+        0x203a,
+        0x0153,
+        0,
+        0x017e,
+        0x0178
     };
     int i;
     if ((ch >= 32 && ch <= 126) || (ch >= 160 && ch <= 255))
@@ -432,70 +475,137 @@ static unsigned char encode(uint32_t ch, PsPage *page)
 
 /* Standard PostScript Symbol fallback, using its native encoding and
  * AFM advance widths (no installed font or library needed by Oddtext). */
-static const struct { uint32_t ch; unsigned char code; int width; } symbols[]={
-    {0x0391, 65, 722}, /* Alpha */
-    {0x0392, 66, 667}, /* Beta */
-    {0x0393, 71, 603}, /* Gamma */
-    {0x0394, 68, 612}, /* Delta */
-    {0x0395, 69, 611}, /* Epsilon */
-    {0x0396, 90, 611}, /* Zeta */
-    {0x0397, 72, 722}, /* Eta */
-    {0x0398, 81, 741}, /* Theta */
-    {0x0399, 73, 333}, /* Iota */
-    {0x039a, 75, 722}, /* Kappa */
-    {0x039b, 76, 686}, /* Lambda */
-    {0x039c, 77, 889}, /* Mu */
-    {0x039d, 78, 722}, /* Nu */
-    {0x039e, 88, 645}, /* Xi */
-    {0x039f, 79, 722}, /* Omicron */
-    {0x03a0, 80, 768}, /* Pi */
-    {0x03a1, 82, 556}, /* Rho */
-    {0x03a3, 83, 592}, /* Sigma */
-    {0x03a4, 84, 611}, /* Tau */
-    {0x03a5, 85, 690}, /* Upsilon */
-    {0x03a6, 70, 763}, /* Phi */
-    {0x03a7, 67, 722}, /* Chi */
-    {0x03a8, 89, 795}, /* Psi */
-    {0x03a9, 87, 768}, /* Omega */
-    {0x03b1, 97, 631}, /* alpha */
-    {0x03b2, 98, 549}, /* beta */
-    {0x03b3, 103, 411}, /* gamma */
-    {0x03b4, 100, 494}, /* delta */
-    {0x03b5, 101, 439}, /* epsilon */
-    {0x03b6, 122, 494}, /* zeta */
-    {0x03b7, 104, 603}, /* eta */
-    {0x03b8, 113, 521}, /* theta */
-    {0x03b9, 105, 329}, /* iota */
-    {0x03ba, 107, 549}, /* kappa */
-    {0x03bb, 108, 549}, /* lambda */
-    {0x03bc, 109, 576}, /* mu */
-    {0x03bd, 110, 521}, /* nu */
-    {0x03be, 120, 493}, /* xi */
-    {0x03bf, 111, 549}, /* omicron */
-    {0x03c0, 112, 549}, /* pi */
-    {0x03c1, 114, 549}, /* rho */
-    {0x03c2, 86, 439}, /* sigma1 */
-    {0x03c3, 115, 603}, /* sigma */
-    {0x03c4, 116, 439}, /* tau */
-    {0x03c5, 117, 576}, /* upsilon */
-    {0x03c6, 102, 521}, /* phi */
-    {0x03c7, 99, 549}, /* chi */
-    {0x03c8, 121, 686}, /* psi */
-    {0x03c9, 119, 686}, /* omega */
-    {0x2190, 172, 987}, /* arrowleft */
-    {0x2191, 173, 603}, /* arrowup */
-    {0x2192, 174, 987}, /* arrowright */
-    {0x2193, 175, 603}, /* arrowdown */
-    {0x2202, 182, 494}, /* partialdiff */
-    {0x2207, 209, 713}, /* gradient */
-    {0x2212, 45, 549}, /* minus */
-    {0x221a, 214, 549}, /* radical */
-    {0x221e, 165, 713}, /* infinity */
-    {0x222b, 242, 274}, /* integral */
-    {0x2248, 187, 549}, /* approxequal */
-    {0x2260, 185, 549}, /* notequal */
-    {0x2264, 163, 549}, /* lessequal */
-    {0x2265, 179, 549}, /* greaterequal */
+static const struct {
+    uint32_t ch;
+    unsigned char code;
+    int width;
+} symbols[] = {
+    {0x0391, 65, 722},
+    /* Alpha */
+    {0x0392, 66, 667},
+    /* Beta */
+    {0x0393, 71, 603},
+    /* Gamma */
+    {0x0394, 68, 612},
+    /* Delta */
+    {0x0395, 69, 611},
+    /* Epsilon */
+    {0x0396, 90, 611},
+    /* Zeta */
+    {0x0397, 72, 722},
+    /* Eta */
+    {0x0398, 81, 741},
+    /* Theta */
+    {0x0399, 73, 333},
+    /* Iota */
+    {0x039a, 75, 722},
+    /* Kappa */
+    {0x039b, 76, 686},
+    /* Lambda */
+    {0x039c, 77, 889},
+    /* Mu */
+    {0x039d, 78, 722},
+    /* Nu */
+    {0x039e, 88, 645},
+    /* Xi */
+    {0x039f, 79, 722},
+    /* Omicron */
+    {0x03a0, 80, 768},
+    /* Pi */
+    {0x03a1, 82, 556},
+    /* Rho */
+    {0x03a3, 83, 592},
+    /* Sigma */
+    {0x03a4, 84, 611},
+    /* Tau */
+    {0x03a5, 85, 690},
+    /* Upsilon */
+    {0x03a6, 70, 763},
+    /* Phi */
+    {0x03a7, 67, 722},
+    /* Chi */
+    {0x03a8, 89, 795},
+    /* Psi */
+    {0x03a9, 87, 768},
+    /* Omega */
+    {0x03b1, 97, 631},
+    /* alpha */
+    {0x03b2, 98, 549},
+    /* beta */
+    {0x03b3, 103, 411},
+    /* gamma */
+    {0x03b4, 100, 494},
+    /* delta */
+    {0x03b5, 101, 439},
+    /* epsilon */
+    {0x03b6, 122, 494},
+    /* zeta */
+    {0x03b7, 104, 603},
+    /* eta */
+    {0x03b8, 113, 521},
+    /* theta */
+    {0x03b9, 105, 329},
+    /* iota */
+    {0x03ba, 107, 549},
+    /* kappa */
+    {0x03bb, 108, 549},
+    /* lambda */
+    {0x03bc, 109, 576},
+    /* mu */
+    {0x03bd, 110, 521},
+    /* nu */
+    {0x03be, 120, 493},
+    /* xi */
+    {0x03bf, 111, 549},
+    /* omicron */
+    {0x03c0, 112, 549},
+    /* pi */
+    {0x03c1, 114, 549},
+    /* rho */
+    {0x03c2, 86, 439},
+    /* sigma1 */
+    {0x03c3, 115, 603},
+    /* sigma */
+    {0x03c4, 116, 439},
+    /* tau */
+    {0x03c5, 117, 576},
+    /* upsilon */
+    {0x03c6, 102, 521},
+    /* phi */
+    {0x03c7, 99, 549},
+    /* chi */
+    {0x03c8, 121, 686},
+    /* psi */
+    {0x03c9, 119, 686},
+    /* omega */
+    {0x2190, 172, 987},
+    /* arrowleft */
+    {0x2191, 173, 603},
+    /* arrowup */
+    {0x2192, 174, 987},
+    /* arrowright */
+    {0x2193, 175, 603},
+    /* arrowdown */
+    {0x2202, 182, 494},
+    /* partialdiff */
+    {0x2207, 209, 713},
+    /* gradient */
+    {0x2212, 45, 549},
+    /* minus */
+    {0x221a, 214, 549},
+    /* radical */
+    {0x221e, 165, 713},
+    /* infinity */
+    {0x222b, 242, 274},
+    /* integral */
+    {0x2248, 187, 549},
+    /* approxequal */
+    {0x2260, 185, 549},
+    /* notequal */
+    {0x2264, 163, 549},
+    /* lessequal */
+    {0x2265, 179, 549},
+    /* greaterequal */
 };
 
 /* Construct a printable character record and calculate its width. */
@@ -509,11 +619,11 @@ static PsChar character(uint32_t ch, PsStyle s, PsPage *page)
     c.tab = ch == '\t';
     c.space = ch == ' ';
     if (!c.hard && !c.tab) {
-        for(i=0;i<sizeof symbols/sizeof *symbols;i++)
-            if(symbols[i].ch==ch) {
-                c.style.font=32;
-                c.code=symbols[i].code;
-                c.width=symbols[i].width*s.size/1000;
+        for (i = 0; i < sizeof symbols / sizeof *symbols; i++)
+            if (symbols[i].ch == ch) {
+                c.style.font = 32;
+                c.code = symbols[i].code;
+                c.width = symbols[i].width*s.size / 1000;
                 return c;
             }
         c.code = encode(ch, page);
@@ -535,7 +645,7 @@ static void begin_page(PsPage *page)
     page->font = -1;
     page->y = page->height - page->top;
     fprintf(page->out, "%%%%Page: %d %d\n%%%%BeginPageSetup\n<< /PageSize [%.3f %.3f] >> setpagedevice\n%%%%EndPageSetup\n",
-            page->pages, page->pages, page->width, page->height);
+        page->pages, page->pages, page->width, page->height);
     furniture_draw(page, &page->header, 0);
     furniture_draw(page, &page->footer, 1);
 }
@@ -576,7 +686,8 @@ static void ps_byte(FILE *out, unsigned char c)
 /* Compare two printable character styles. */
 static int same_style(PsStyle style, PsStyle b)
 {
-    return style.font == b.font && style.size == b.size && style.rise == b.rise && style.underline == b.underline && style.strike == b.strike && style.r == b.r && style.g == b.g
+    return style.font == b.font && style.size == b.size && style.rise == b.rise && style.underline == b.underline &&
+        style.strike == b.strike && style.r == b.r && style.g == b.g
         && style.b == b.b;
 }
 
@@ -588,22 +699,25 @@ static double advance(PsChar character, double x)
 
 /* Share baseline and height calculations between measurement and drawing.
  * Raised or lowered runs may extend beyond the normal line box. */
-static void line_extents(PsChar *chars,size_t a,size_t z,double base,double *asc,double *desc)
+static void line_extents(PsChar *chars, size_t a, size_t z, double base, double *asc, double *desc)
 {
     size_t i;
-    *asc=base*.82;*desc=base*.18;
-    for(i=a;i<z;i++) {
-        PsStyle s=chars[i].style;
-        double up=s.size*.82+s.rise, down=s.size*.18-s.rise;
-        if(up>*asc) *asc=up;
-        if(down>*desc) *desc=down;
+    *asc = base*.82;
+    *desc = base*.18;
+    for (i = a; i < z; i++) {
+        PsStyle s = chars[i].style;
+        double up = s.size*.82 + s.rise, down = s.size*.18 - s.rise;
+        if (up > *asc)
+            *asc = up;
+        if (down > *desc)
+            *desc = down;
     }
 }
 
 /* Position and emit a line of proportional text. */
 static void draw_line(PsPage *page, PsChar *character, size_t a, size_t z,
-        double left, double right, int align, int justify,
-        double base_size, double line_spacing, int percent)
+    double left, double right, int align, int justify,
+    double base_size, double line_spacing, int percent)
 {
     size_t i, j;
     double w = 0, max, asc, desc, h, x, origin, y, extra = 0, run;
@@ -616,8 +730,8 @@ static void draw_line(PsPage *page, PsChar *character, size_t a, size_t z,
         if (character[i].tab)
             tabs++;
     }
-    line_extents(character,a,z,base_size,&asc,&desc);
-    max=asc+desc;
+    line_extents(character, a, z, base_size, &asc, &desc);
+    max = asc + desc;
     h = percent ? max * line_spacing / 100 : line_spacing;
     if (h < max)
         h = max;
@@ -651,13 +765,14 @@ static void draw_line(PsPage *page, PsChar *character, size_t a, size_t z,
                 fprintf(page->out, "%.3f %.3f %.3f setrgbcolor\n", s.r, s.g, s.b);
                 if (leader == '_')
                     fprintf(page->out, "newpath %.3f %.3f moveto %.3f 0 rlineto .5 setlinewidth stroke\n",
-                            x+1, y-s.size*.12, gap-2);
+                        x + 1, y - s.size*.12, gap - 2);
                 else {
                     double step = ps_width[s.font][leader - 32] * s.size / 1000;
-                    int n = step > 0 ? (int)((gap-2)/step) : 0;
+                    int n = step > 0 ? (int)((gap - 2) / step) : 0;
                     if (n > 0 && n < 10000) {
-                        fprintf(page->out, "%.3f %.3f moveto (", x+1, y);
-                        while (n--) ps_byte(page->out, (unsigned char)leader);
+                        fprintf(page->out, "%.3f %.3f moveto (", x + 1, y);
+                        while (n--)
+                            ps_byte(page->out, (unsigned char) leader);
                         fputs(") show\n", page->out);
                     }
                 }
@@ -677,7 +792,7 @@ static void draw_line(PsPage *page, PsChar *character, size_t a, size_t z,
                 break;
         }
         font_select(page, s);
-        fprintf(page->out, "%.3f %.3f %.3f setrgbcolor\n%.3f %.3f moveto (", s.r, s.g, s.b, x, y+s.rise);
+        fprintf(page->out, "%.3f %.3f %.3f setrgbcolor\n%.3f %.3f moveto (", s.r, s.g, s.b, x, y + s.rise);
         {
             size_t k;
             for (k = i; k < j; k++)
@@ -685,11 +800,13 @@ static void draw_line(PsPage *page, PsChar *character, size_t a, size_t z,
         }
         fputs(") show\n", page->out);
         if (s.underline)
-            fprintf(page->out, "newpath %.3f %.3f moveto %.3f 0 rlineto %.3f setlinewidth stroke\n", x, y+s.rise - s.size * .12,
-                    run, s.size * .05);
+            fprintf(page->out, "newpath %.3f %.3f moveto %.3f 0 rlineto %.3f setlinewidth stroke\n", x,
+                y + s.rise - s.size * .12,
+                run, s.size * .05);
         if (s.strike)
-            fprintf(page->out, "newpath %.3f %.3f moveto %.3f 0 rlineto %.3f setlinewidth stroke\n", x, y+s.rise + s.size * .27,
-                    run, s.size * .05);
+            fprintf(page->out, "newpath %.3f %.3f moveto %.3f 0 rlineto %.3f setlinewidth stroke\n", x,
+                y + s.rise + s.size * .27,
+                run, s.size * .05);
         x += run + (extra && character[j - 1].space ? extra : 0);
         i = j;
     }
@@ -760,7 +877,7 @@ static void para_char(PsParagraph *para, PsChar c)
 }
 
 static void para_line(PsParagraph *para, PsPage *page,
-        size_t a, size_t z, double left, int justify)
+    size_t a, size_t z, double left, int justify)
 {
     PsLine *line;
     size_t i;
@@ -773,13 +890,13 @@ static void para_line(PsParagraph *para, PsPage *page,
     line->z = z;
     line->left = left;
     line->justify = justify;
-    line_extents(para->c,a,z,para->base.size,&line->ascent,&line->max);
-    line->max+=line->ascent;
+    line_extents(para->c, a, z, para->base.size, &line->ascent, &line->max);
+    line->max += line->ascent;
     line->notes = 0;
     for (i = a; i < z; i++) {
         PsChar *c = &para->c[i];
         if (c->note) {
-            PsNote *note = &page->notes[c->note-1];
+            PsNote *note = &page->notes[c->note - 1];
             if (!note->placed && !note->endnote)
                 line->notes += note->height;
         }
@@ -804,23 +921,30 @@ static double tab_gap(PsParagraph *para, size_t at, double x, double avail, PsPa
     double field = 0, before_dot = -1, before_comma = -1, align, target, gap;
     size_t i;
     c->leader = 0;
-    for (i = at+1; i < para->n && !para->c[i].hard && !para->c[i].tab; i++) {
-        if (para->c[i].code == '.' && before_dot < 0) before_dot = field;
-        if (para->c[i].code == ',' && before_comma < 0) before_comma = field;
+    for (i = at + 1; i < para->n && !para->c[i].hard && !para->c[i].tab; i++) {
+        if (para->c[i].code == '.' && before_dot < 0)
+            before_dot = field;
+        if (para->c[i].code == ',' && before_comma < 0)
+            before_comma = field;
         field += para->c[i].width;
     }
     for (i = 0; i < para->tabs.count; i++) {
         TabStop *t = &para->tabs.stop[i];
-        if (t->position <= x + .00001) continue;
+        if (t->position <= x + .00001)
+            continue;
         align = 0;
-        if (t->kind == 'R') align = field;
-        else if (t->kind == 'C') align = field / 2;
+        if (t->kind == 'R')
+            align = field;
+        else if (t->kind == 'C')
+            align = field / 2;
         else if (t->kind == 'D') {
             align = t->decimal == ',' ? before_comma : before_dot;
-            if (align < 0) align = field;
+            if (align < 0)
+                align = field;
         }
         target = t->position - align;
-        if (target <= x + .00001) continue;
+        if (target <= x + .00001)
+            continue;
         gap = target - x;
         /* A right/centre/decimal field too wide to fit can still wrap.
          * Use the stop as an ordinary left tab in that case. */
@@ -831,9 +955,10 @@ static double tab_gap(PsParagraph *para, size_t at, double x, double avail, PsPa
         c->leader = t->leader;
         return gap;
     }
-    target = para->tabs.count ? para->tabs.stop[para->tabs.count-1].position : 0;
-    if (target > x) target = x;
-    return target + para->tabs.interval * (1+(long)((x-target)/para->tabs.interval)) - x;
+    target = para->tabs.count ? para->tabs.stop[para->tabs.count - 1].position : 0;
+    if (target > x)
+        target = x;
+    return target + para->tabs.interval *(1 + (long)((x - target) / para->tabs.interval)) - x;
 }
 
 /* Word wrap on spaces, falling back to character boundaries. The same
@@ -842,7 +967,7 @@ static void para_plan(Doc *doc, Block *block, PsPage *p, PsParagraph *para)
 {
     PsStyle s;
     size_t i, a, z, break_at;
-    unsigned path = (unsigned)-1;
+    unsigned path = (unsigned) - 1;
     double w, avail, dx;
     int valid, first_line = 1;
     Resolved resolved;
@@ -859,7 +984,7 @@ static void para_plan(Doc *doc, Block *block, PsPage *p, PsParagraph *para)
     if (para->bottom < 0)
         para->bottom = 0;
     if (block->list != NO_NODE) {
-        para->left += LIST_STEP_PT * (block->list_level > 0 ? block->list_level : 1);
+        para->left += LIST_STEP_PT *(block->list_level > 0 ? block->list_level : 1);
         para->first = 0;
         if (para->align != 0) {
             para->align = 0;
@@ -876,7 +1001,7 @@ static void para_plan(Doc *doc, Block *block, PsPage *p, PsParagraph *para)
         p->warnings |= PS_WARN_LAYOUT;
     }
     if (para->first < (p->region ? p->left - para->left : -36) ||
-            para->right - para->left - para->first < 12) {
+        para->right - para->left - para->first < 12) {
         para->first = 0;
         p->warnings |= PS_WARN_LAYOUT;
     }
@@ -934,12 +1059,12 @@ static void para_plan(Doc *doc, Block *block, PsPage *p, PsParagraph *para)
             small.size *= .8;
             snprintf(number, sizeof number, "[%d]", note);
             for (j = 0; number[j]; j++) {
-                PsChar ch = character((unsigned char)number[j], small, p);
+                PsChar ch = character((unsigned char) number[j], small, p);
                 if (!j)
                     ch.note = note;
                 para_char(para, ch);
             }
-            while (i + 1 < block->n && path_atom(doc, block->g[i+1].path) == atom)
+            while (i + 1 < block->n && path_atom(doc, block->g[i + 1].path) == atom)
                 i++;
             continue;
         }
@@ -960,14 +1085,15 @@ static void para_plan(Doc *doc, Block *block, PsPage *p, PsParagraph *para)
         z = a;
         while (z < para->n && !para->c[z].hard) {
             if (para->c[z].tab) {
-                dx = tab_gap(para, z, left-para->left+w, avail-w, p);
+                dx = tab_gap(para, z, left - para->left + w, avail - w, p);
                 if (z == a && dx >= avail) {
                     dx = avail > 12 ? 12 : avail / 2;
                     para->c[z].leader = 0;
                     p->warnings |= PS_WARN_STYLE;
                 }
                 para->c[z].width = dx;
-            } else dx = para->c[z].width;
+            } else
+                dx = para->c[z].width;
             if (w + dx > avail && z > a) {
                 if (break_at != NO_NODE && break_at > a)
                     z = break_at;
@@ -979,7 +1105,7 @@ static void para_plan(Doc *doc, Block *block, PsPage *p, PsParagraph *para)
             z++;
         }
         i = z;
-        while (i > a && para->c[i-1].space && z < para->n && !para->c[z].hard)
+        while (i > a && para->c[i - 1].space && z < para->n && !para->c[z].hard)
             i--;
         para_line(para, p, a, i, left, z < para->n && !para->c[z].hard);
         first_line = 0;
@@ -1014,7 +1140,7 @@ static double note_space(double notes, int has_notes)
  * Keep chains include the first row group of a following table or an
  * entire standalone picture. Explicit page breaks take precedence. */
 static int following_need(Doc *doc, Block *block, PsPage *page,
-        double *height, double *notes)
+    double *height, double *notes)
 {
     size_t pos = block - doc->b + 1, frame, count;
     int depth, found = 0;
@@ -1030,8 +1156,9 @@ static int following_need(Doc *doc, Block *block, PsPage *page,
             PsPage probe = *page;
             size_t z = pos;
             double h = 0;
-            while (z < doc->n && doc->b[z].table == b->table) z++;
-            if (print_table(doc, &probe, pos-1, z, &h)) {
+            while (z < doc->n && doc->b[z].table == b->table)
+                z++;
+            if (print_table(doc, &probe, pos - 1, z, &h)) {
                 *height += h;
                 return 1;
             }
@@ -1040,7 +1167,7 @@ static int following_need(Doc *doc, Block *block, PsPage *page,
         if (psimage_candidate(doc, b, &frame) != NO_NODE) {
             PsPage probe = *page;
             double h = 0;
-            if (picture(doc,b,&probe,&h)) {
+            if (picture(doc, b, &probe, &h)) {
                 *height += h;
                 return 1;
             }
@@ -1053,8 +1180,8 @@ static int following_need(Doc *doc, Block *block, PsPage *page,
         }
         found = 1;
         *height += next.top;
-        count = next.keep || next.next ? next.lines : (size_t)next.orphans;
-        if (count > next.lines || next.lines - count < (size_t)next.widows)
+        count = next.keep || next.next ? next.lines : (size_t) next.orphans;
+        if (count > next.lines || next.lines - count < (size_t) next.widows)
             count = next.lines;
         para_need(&next, count, height, notes);
         if (!next.next || next.after) {
@@ -1086,9 +1213,9 @@ static size_t para_fit(const PsParagraph *para, size_t start, PsPage *page, doub
 static void para_paint_line(Block *block, PsPage *p, const PsParagraph *para, size_t i)
 {
     const PsLine *line = &para->line[i];
-    if(!i && block->heading && !p->region && p->counting && p->toc) {
-        prepare_line(p,para->c,line->a,line->z,line->height);
-        p->toc->page_numbers[block-p->doc->b]=p->pages;
+    if (!i && block->heading && !p->region && p->counting && p->toc) {
+        prepare_line(p, para->c, line->a, line->z, line->height);
+        p->toc->page_numbers[block - p->doc->b] = p->pages;
     }
     if (!i && block->list != NO_NODE && block->list_first) {
         PsChar mark[32];
@@ -1100,7 +1227,7 @@ static void para_paint_line(Block *block, PsPage *p, const PsParagraph *para, si
         if (block->list_ordered) {
             snprintf(label, sizeof label, "%d.", block->list_number);
             for (k = 0; label[k]; k++)
-                mark[m++] = character((unsigned char)label[k], para->base, p);
+                mark[m++] = character((unsigned char) label[k], para->base, p);
         } else
             mark[m++] = character(0x2022, para->base, p);
         for (k = 0; k < m; k++)
@@ -1108,15 +1235,15 @@ static void para_paint_line(Block *block, PsPage *p, const PsParagraph *para, si
         if (!p->measure) {
             font_select(p, para->base);
             fprintf(p->out, "%.3f %.3f %.3f setrgbcolor\n%.3f %.3f moveto (",
-                    para->base.r, para->base.g, para->base.b,
-                    para->left - mw - LIST_GAP_PT, p->y - line->ascent);
+                para->base.r, para->base.g, para->base.b,
+                para->left - mw - LIST_GAP_PT, p->y - line->ascent);
             for (k = 0; k < m; k++)
                 ps_byte(p->out, mark[k].code);
             fputs(") show\n", p->out);
         }
     }
     draw_line(p, para->c, line->a, line->z, line->left, para->right,
-            para->align, line->justify, para->base.size, para->spacing, para->percent);
+        para->align, line->justify, para->base.size, para->spacing, para->percent);
 }
 
 /* Choose page-sized fragments before painting. A constraint that cannot
@@ -1162,7 +1289,7 @@ static void paragraph(Doc *doc, Block *block, PsPage *p)
         needed = height + note_space(notes, 0);
         if (needed <= full && (para.keep || following)) {
             if (p->used && p->y - body_bottom(p) < para.top + height +
-                    note_space(notes, p->page_note_count != 0)) {
+                note_space(notes, p->page_note_count != 0)) {
                 end_page(p);
                 begin_page(p);
             }
@@ -1173,15 +1300,15 @@ static void paragraph(Doc *doc, Block *block, PsPage *p)
         top = !start && p->used ? para.top : 0;
         remaining = para.lines - start;
         fit = para_fit(&para, start, p, p->y - body_bottom(p) - top);
-        minimum = (size_t)para.orphans;
-        if (start && (size_t)para.widows > minimum)
-            minimum = (size_t)para.widows;
+        minimum = (size_t) para.orphans;
+        if (start && (size_t) para.widows > minimum)
+            minimum = (size_t) para.widows;
         if (fit < remaining) {
-            size_t allowed = remaining > (size_t)para.widows ?
-                    remaining - para.widows : 0;
+            size_t allowed = remaining > (size_t) para.widows ?
+                remaining - para.widows : 0;
             if (fit > allowed && allowed >= minimum)
                 fit = allowed;
-            if (fit < minimum || remaining - fit < (size_t)para.widows) {
+            if (fit < minimum || remaining - fit < (size_t) para.widows) {
                 if (p->used) {
                     end_page(p);
                     begin_page(p);
@@ -1190,7 +1317,8 @@ static void paragraph(Doc *doc, Block *block, PsPage *p)
                 p->warnings |= PS_WARN_PAGINATION;
             }
             if (!fit)
-                fit = 1; /* huge line/note: prepare_line issues the warning */
+                fit = 1;
+            /* huge line/note: prepare_line issues the warning */
         }
         p->y -= top;
         for (i = start; i < start + fit; i++)
@@ -1231,10 +1359,10 @@ static void note_flow(PsPage *page, const PsNote *note)
             z++;
         }
         i = z;
-        while (i > a && note->chars[i-1].space)
+        while (i > a && note->chars[i - 1].space)
             i--;
         draw_line(page, note->chars, a, i, page->left,
-                page->width - page->right, 0, 0, 9, 120, 1);
+            page->width - page->right, 0, 0, 9, 120, 1);
         a = z < note->n && note->chars[z].hard ? z + 1 : z;
     }
     page->y -= 3;
@@ -1266,7 +1394,7 @@ static int note_text(XmlTree *tree, size_t node, Buf *out)
             return 0;
         for (; *p; p++) {
             if (strchr(" \t\r\n", *p)) {
-                if (out->n && out->s[out->n-1] != ' ' && out->s[out->n-1] != '\n')
+                if (out->n && out->s[out->n - 1] != ' ' && out->s[out->n - 1] != '\n')
                     str(out, " ");
             } else
                 add(out, p, 1);
@@ -1319,7 +1447,7 @@ static void collect_notes(Doc *doc, PsPage *page)
             int valid = 1, paragraphs = 0, kind;
             atom = path_atom(doc, block->g[j].path);
             if (!atom || page->note_map[atom] ||
-                    (doc->paths[atom].atom != ATOM_FOOTNOTE && doc->paths[atom].atom != ATOM_ENDNOTE))
+                (doc->paths[atom].atom != ATOM_FOOTNOTE && doc->paths[atom].atom != ATOM_ENDNOTE))
                 continue;
             kind = doc->paths[atom].atom;
             node = doc_atom_node(doc, block, atom);
@@ -1334,7 +1462,7 @@ static void collect_notes(Doc *doc, PsPage *page)
                 }
             if (!valid || body == NO_NODE)
                 continue;
-            fmt(&text, "[%lu] ", (unsigned long)page->note_count + 1);
+            fmt(&text, "[%lu] ", (unsigned long) page->note_count + 1);
             for (p = tree->n[body].first; p != NO_NODE; p = tree->n[p].next) {
                 if (tree->n[p].kind != XN_ELEMENT)
                     continue;
@@ -1369,7 +1497,7 @@ static void collect_notes(Doc *doc, PsPage *page)
             note.endnote = kind == ATOM_ENDNOTE;
             note.height = note_region(page, &note, 0, 1);
             if (!note.endnote && (block->table != NO_NODE ||
-                        note.height + 8 > (page->height - page->top - page->bottom) / 2)) {
+                    note.height + 8 > (page->height - page->top - page->bottom) / 2)) {
                 note.endnote = 1;
                 page->warnings |= PS_WARN_NOTE_FALLBACK;
             }
@@ -1378,7 +1506,7 @@ static void collect_notes(Doc *doc, PsPage *page)
                 page->notes = xrealloc(page->notes, page->note_cap * sizeof *page->notes);
             }
             page->notes[page->note_count++] = note;
-            page->note_map[atom] = (int)page->note_count;
+            page->note_map[atom] = (int) page->note_count;
             page->warnings |= PS_WARN_NOTES;
         }
     }
@@ -1394,7 +1522,7 @@ static double pending_notes(PsPage *page, PsChar *chars, size_t a, size_t z)
     size_t i;
     for (i = a; i < z; i++)
         if (chars[i].note) {
-            PsNote *note = &page->notes[chars[i].note-1];
+            PsNote *note = &page->notes[chars[i].note - 1];
             if (!note->endnote && !note->placed)
                 extra += note->height;
         }
@@ -1420,7 +1548,7 @@ static void prepare_line(PsPage *page, PsChar *chars, size_t a, size_t z, double
     if (extra && page->y - height - extra < body_bottom(page)) {
         for (i = a; i < z; i++)
             if (chars[i].note) {
-                PsNote *note = &page->notes[chars[i].note-1];
+                PsNote *note = &page->notes[chars[i].note - 1];
                 if (!note->placed)
                     note->endnote = 1;
             }
@@ -1429,7 +1557,7 @@ static void prepare_line(PsPage *page, PsChar *chars, size_t a, size_t z, double
     }
     for (i = a; i < z; i++)
         if (chars[i].note) {
-            PsNote *note = &page->notes[chars[i].note-1];
+            PsNote *note = &page->notes[chars[i].note - 1];
             if (!note->endnote && !note->placed) {
                 note->placed = 1;
                 page->page_notes[page->page_note_count++] = chars[i].note;
@@ -1449,9 +1577,9 @@ static void draw_footnotes(PsPage *page)
         return;
     top = body_bottom(page) - 8;
     fprintf(page->out, "%%%%OddtextFootnotes: %lu\ngsave 0 setgray .5 setlinewidth newpath %.3f %.3f moveto 72 0 rlineto stroke grestore\n",
-            (unsigned long)page->page_note_count, page->left, top + 4);
+        (unsigned long) page->page_note_count, page->left, top + 4);
     for (i = 0; i < page->page_note_count; i++) {
-        PsNote *note = &page->notes[page->page_notes[i]-1];
+        PsNote *note = &page->notes[page->page_notes[i] - 1];
         top -= note_region(page, note, top, 0);
     }
     page->font = -1;
@@ -1480,8 +1608,8 @@ static void draw_endnotes(PsPage *page)
             style.font = 9;
             style.size = 12;
             for (j = 0; j < 5; j++)
-                chars[j] = character((unsigned char)title[j], style, page);
-            draw_line(page, chars, 0, 5, page->left, page->width-page->right, 0, 0, 12, 120, 1);
+                chars[j] = character((unsigned char) title[j], style, page);
+            draw_line(page, chars, 0, 5, page->left, page->width - page->right, 0, 0, 12, 120, 1);
             page->y -= 6;
             heading = 1;
         }
@@ -1492,7 +1620,7 @@ static void draw_endnotes(PsPage *page)
 /* Extract simple page furniture, retaining page-number fields as tokens.
  * Rich spans and unsupported fields are approximated, never edited. */
 static void furniture_text(XmlTree *tree, size_t node, PsFurniture *furniture,
-        PsPage *page)
+    PsPage *page)
 {
     XmlNode *n = &tree->n[node];
     Glyph glyph;
@@ -1511,9 +1639,9 @@ static void furniture_text(XmlTree *tree, size_t node, PsFurniture *furniture,
     } else if (tree_is(tree, node, PS_TXT("page-number"))) {
         glyph.ch = PS_PAGE_NUMBER;
         glyph_insert(&furniture->block, furniture->block.n, &glyph, 1);
-        if (((value=xml_attr(n, PS_TXT("page-adjust"))) && strcmp(value,"0")) ||
-            ((value=xml_attr(n, PS_TXT("select-page"))) && strcmp(value,"current")) ||
-            ((value=xml_attr(n, PS_STY("num-format"))) && strcmp(value,"1")))
+        if (((value = xml_attr(n, PS_TXT("page-adjust"))) && strcmp(value, "0")) ||
+            ((value = xml_attr(n, PS_TXT("select-page"))) && strcmp(value, "current")) ||
+            ((value = xml_attr(n, PS_STY("num-format"))) && strcmp(value, "1")))
             page->warnings |= PS_WARN_FURNITURE;
     } else if (tree_is(tree, node, PS_TXT("s"))) {
         value = xml_attr(n, PS_TXT("c"));
@@ -1539,7 +1667,7 @@ static void furniture_text(XmlTree *tree, size_t node, PsFurniture *furniture,
 
 /* Reserve space inside the physical margins for one paragraph of furniture. */
 static void furniture_read(Doc *doc, XmlTree *tree, size_t node,
-        PsFurniture *furniture, PsPage *page)
+    PsFurniture *furniture, PsPage *page)
 {
     size_t i, child, para = NO_NODE;
     const char *name;
@@ -1582,7 +1710,7 @@ static void furniture_draw(PsPage *page, PsFurniture *furniture, int footer)
     region.y = footer ? page->bottom - 8 : page->height - page->top + furniture->reserve;
     style = char_style(page->doc, &furniture->block, 0, &region);
     snprintf(number, sizeof number, "%d", page->pages);
-    chars = xmalloc((furniture->block.n * (strlen(number) + 1) + 1) * sizeof *chars);
+    chars = xmalloc((furniture->block.n *(strlen(number) + 1) + 1) * sizeof *chars);
     for (i = 0; i < furniture->block.n; i++) {
         uint32_t ch = furniture->block.g[i].ch;
         if (ch == PS_PAGE_NUMBER) {
@@ -1592,7 +1720,7 @@ static void furniture_draw(PsPage *page, PsFurniture *furniture, int footer)
             chars[j++] = character(ch, style, &region);
     }
     draw_line(&region, chars, 0, j, region.left, region.width - region.right,
-            block_align(page->doc, &furniture->block), 0, style.size, 120, 1);
+        block_align(page->doc, &furniture->block), 0, style.size, 120, 1);
     page->warnings |= region.warnings;
     page->font = -1;
     free(chars);
@@ -1602,16 +1730,18 @@ static void furniture_draw(PsPage *page, PsFurniture *furniture, int footer)
  * the printed rectangles are positioned by logical grid coordinates. */
 typedef struct {
     size_t first, last;
-    double required, pad[4]; /* left, right, top, bottom */
+    double required, pad[4];
+    /* left, right, top, bottom */
     const char *border[4], *background;
-    int valign; /* top=0, middle=1, bottom=2 */
+    int valign;
+    /* top=0, middle=1, bottom=2 */
 } PsCell;
 
 /* Read table-family properties with inherited side-specific overrides.
  * Bound traversal in case of cyclic styles. */
 static const char *table_property(Doc *doc, const XmlNode *node,
-        const char *family, const char *element,
-        const char *key, const char *shorthand)
+    const char *family, const char *element,
+    const char *key, const char *shorthand)
 {
     const char *name = xml_attr(node, PS_TABLE("style-name"));
     Style *s = name ? style_find(doc, name, family) : NULL;
@@ -1642,23 +1772,23 @@ static const char *table_property(Doc *doc, const XmlNode *node,
 }
 
 static const char *cell_property(Doc *doc, const XmlNode *node,
-        const char *key, const char *shorthand)
+    const char *key, const char *shorthand)
 {
     return table_property(doc, node, "table-cell",
-            PS_STY("table-cell-properties"), key, shorthand);
+        PS_STY("table-cell-properties"), key, shorthand);
 }
 
 static double column_width(Doc *doc, const XmlNode *node, int *relative)
 {
     const char *v = table_property(doc, node, "table-column",
-            PS_STY("table-column-properties"), PS_STY("column-width"), NULL);
+        PS_STY("table-column-properties"), PS_STY("column-width"), NULL);
     double w = length(v, 0, NULL);
     char *end;
     *relative = 0;
     if (w > 0)
         return w;
     v = table_property(doc, node, "table-column",
-            PS_STY("table-column-properties"), PS_STY("rel-column-width"), NULL);
+        PS_STY("table-column-properties"), PS_STY("rel-column-width"), NULL);
     if (v) {
         w = strtod(v, &end);
         if (end != v && !strcmp(end, "*") && w > 0 && w <= 100000000) {
@@ -1675,7 +1805,7 @@ static int cell_rgb(const char *value, unsigned *rgb)
     if (!value || strlen(value) != 7 || value[0] != '#')
         return 0;
     for (i = 1; i < 7; i++)
-        if (!isxdigit((unsigned char)value[i]))
+        if (!isxdigit((unsigned char) value[i]))
             return 0;
     return sscanf(value + 1, "%6x", rgb) == 1;
 }
@@ -1683,8 +1813,8 @@ static int cell_rgb(const char *value, unsigned *rgb)
 static void cell_color(FILE *out, unsigned rgb)
 {
     fprintf(out, "%.3f %.3f %.3f setrgbcolor ",
-            ((rgb >> 16) & 255) / 255.0, ((rgb >> 8) & 255) / 255.0,
-            (rgb & 255) / 255.0);
+        ((rgb >> 16) & 255) / 255.0, ((rgb >> 8) & 255) / 255.0,
+        (rgb & 255) / 255.0);
 }
 
 /* Uniform default borders for unstyled cells, or explicit solid ODF
@@ -1712,12 +1842,20 @@ static double cell_border(const char *value, unsigned *rgb, PsPage *page)
 }
 
 static void cell_style(Doc *doc, PsPage *page, const XmlNode *node,
-        PsCell *cell, double width)
+    PsCell *cell, double width)
 {
-    static const char *padding[] = {PS_FO("padding-left"), PS_FO("padding-right"),
-        PS_FO("padding-top"), PS_FO("padding-bottom")};
-    static const char *border[] = {PS_FO("border-left"), PS_FO("border-right"),
-        PS_FO("border-top"), PS_FO("border-bottom")};
+    static const char *padding[] = {
+        PS_FO("padding-left"),
+        PS_FO("padding-right"),
+        PS_FO("padding-top"),
+        PS_FO("padding-bottom")
+    };
+    static const char *border[] = {
+        PS_FO("border-left"),
+        PS_FO("border-right"),
+        PS_FO("border-top"),
+        PS_FO("border-bottom")
+    };
     int i, valid;
     for (i = 0; i < 4; i++) {
         const char *value = cell_property(doc, node, padding[i], PS_FO("padding"));
@@ -1736,8 +1874,10 @@ static void cell_style(Doc *doc, PsPage *page, const XmlNode *node,
     {
         const char *v = cell_property(doc, node, PS_STY("vertical-align"), NULL);
         cell->valign = 0;
-        if (v && !strcmp(v, "middle")) cell->valign = 1;
-        else if (v && !strcmp(v, "bottom")) cell->valign = 2;
+        if (v && !strcmp(v, "middle"))
+            cell->valign = 1;
+        else if (v && !strcmp(v, "bottom"))
+            cell->valign = 2;
         else if (v && strcmp(v, "top") && strcmp(v, "automatic"))
             page->warnings |= PS_WARN_STYLE;
     }
@@ -1746,7 +1886,7 @@ static void cell_style(Doc *doc, PsPage *page, const XmlNode *node,
 /* Use the existing paragraph engine in a bounded cell region. Measuring
  * and painting follow the same path, so their line heights agree. */
 static double cell_layout(Doc *doc, PsPage *page, const PsCell *cell,
-        double left, double right, double top, int measure)
+    double left, double right, double top, int measure)
 {
     PsPage region = *page;
     size_t i;
@@ -1784,17 +1924,17 @@ static int cell_grid_valid(const TableMap *map)
                 if (cell->rspan != 1 || cell->cspan != 1)
                     return 0;
                 for (k = start; k < start + cell->repeat; k++)
-                    if (occupied[k] <= (int)i)
+                    if (occupied[k] <= (int) i)
                         return 0;
             } else {
                 end = start + cell->cspan;
                 if (cell->repeat != 1 || end > map->cols ||
-                        i + cell->rspan > map->nr)
+                    i + cell->rspan > map->nr)
                     return 0;
                 for (k = start; k < end; k++) {
-                    if (occupied[k] > (int)i)
+                    if (occupied[k] > (int) i)
                         return 0;
-                    occupied[k] = (int)i + cell->rspan;
+                    occupied[k] = (int) i + cell->rspan;
                 }
             }
         }
@@ -1805,7 +1945,7 @@ static int cell_grid_valid(const TableMap *map)
 /* Draw a cell's borders after all backgrounds and text have been emitted.
  * Equal borders use a rectangle; unequal borders use individual strokes. */
 static void cell_edges(PsPage *page, const PsCell *cell,
-        double left, double right, double top, double bottom)
+    double left, double right, double top, double bottom)
 {
     double w[4];
     unsigned rgb[4];
@@ -1820,17 +1960,17 @@ static void cell_edges(PsPage *page, const PsCell *cell,
             fputs("gsave ", page->out);
             cell_color(page->out, rgb[0]);
             fprintf(page->out, "%.3f setlinewidth %.3f %.3f %.3f %.3f rectstroke grestore\n",
-                    w[0], left, bottom, right - left, top - bottom);
+                w[0], left, bottom, right - left, top - bottom);
         }
     } else {
         double x[] = {left, right, left, left}, y[] = {bottom, bottom, top, bottom};
-        double dx[] = {0, 0, right-left, right-left}, dy[] = {top-bottom, top-bottom, 0, 0};
+        double dx[] = {0, 0, right - left, right - left}, dy[] = {top - bottom, top - bottom, 0, 0};
         for (i = 0; i < 4; i++)
             if (w[i] > 0) {
                 fputs("gsave ", page->out);
                 cell_color(page->out, rgb[i]);
                 fprintf(page->out, "%.3f setlinewidth newpath %.3f %.3f moveto %.3f %.3f rlineto stroke grestore\n",
-                        w[i], x[i], y[i], dx[i], dy[i]);
+                    w[i], x[i], y[i], dx[i], dy[i]);
             }
     }
 }
@@ -1838,8 +1978,8 @@ static void cell_edges(PsPage *page, const PsCell *cell,
 /* Paint a contiguous group of rows. No span may cross a group boundary.
  * Paint all fills before any strokes, to avoid hiding adjacent borders. */
 static void table_paint(Doc *doc, PsPage *page, const TableMap *map,
-        const PsCell *cells, const double *edges, const double *offset,
-        size_t first, size_t last)
+    const PsCell *cells, const double *edges, const double *offset,
+    size_t first, size_t last)
 {
     size_t i, j;
     int pass;
@@ -1856,8 +1996,8 @@ static void table_paint(Doc *doc, PsPage *page, const TableMap *map,
                 unsigned rgb;
                 if (slot->covered)
                     continue;
-                left = edges[slot->col-1];
-                right = edges[slot->col-1 + slot->cspan];
+                left = edges[slot->col - 1];
+                right = edges[slot->col - 1 + slot->cspan];
                 top = origin - offset[i];
                 bottom = origin - offset[i + slot->rspan];
                 if (pass == 0) {
@@ -1865,11 +2005,11 @@ static void table_paint(Doc *doc, PsPage *page, const TableMap *map,
                         fputs("gsave ", page->out);
                         cell_color(page->out, rgb);
                         fprintf(page->out, "%.3f %.3f %.3f %.3f rectfill grestore\n",
-                                left, bottom, right-left, top-bottom);
+                            left, bottom, right - left, top - bottom);
                     } else if (cell->background && strcmp(cell->background, "transparent"))
                         page->warnings |= PS_WARN_STYLE;
                 } else if (pass == 1) {
-                    double slack = top-bottom-cell->required;
+                    double slack = top - bottom - cell->required;
                     if (slack > 0)
                         top -= slack * cell->valign / 2;
                     cell_layout(doc, page, cell, left, right, top, 0);
@@ -1895,16 +2035,16 @@ static int print_table(Doc *doc, PsPage *page, size_t a, size_t z, double *first
     double ml = 0, mr = 0;
     const char *align, *v;
     int ok = 0, rel, valid, flexible[64];
-    double fixed=0,weights=0,weight_sum=0;
-    int weighted=0,automatic[64];
+    double fixed = 0, weights = 0, weight_sum = 0;
+    int weighted = 0, automatic[64];
     XmlTree *tree = doc->tree;
     size_t table = doc->b[a].table;
     if (!tree || table >= tree->count ||
-            tree_ancestor(tree, tree->n[table].parent, PS_TABLE("table")) != NO_NODE ||
-            !table_map_build(tree, table, &map))
+        tree_ancestor(tree, tree->n[table].parent, PS_TABLE("table")) != NO_NODE ||
+        !table_map_build(tree, table, &map))
         return 0;
     if (map.cols < 1 || map.cols > 64 || map.rows > 10000 ||
-            map.nc > 65536 || !cell_grid_valid(&map))
+        map.nc > 65536 || !cell_grid_valid(&map))
         goto done;
     for (i = table + 1; i < tree->count && tree->n[i].start < tree->n[table].end; i++)
         if (tree_is(tree, i, PS_TABLE("table")))
@@ -1914,103 +2054,123 @@ static int print_table(Doc *doc, PsPage *page, size_t a, size_t z, double *first
         goto done;
     /* Table width and horizontal alignment are bounded by page margins. */
     align = table_property(doc, &tree->n[table], "table",
-            PS_STY("table-properties"), PS_TABLE("align"), NULL);
+        PS_STY("table-properties"), PS_TABLE("align"), NULL);
     target = length(table_property(doc, &tree->n[table], "table",
             PS_STY("table-properties"), PS_STY("width"), NULL), 0, NULL);
     v = table_property(doc, &tree->n[table], "table",
-            PS_STY("table-properties"), PS_STY("rel-width"), NULL);
+        PS_STY("table-properties"), PS_STY("rel-width"), NULL);
     if (v) {
         char *end;
         double pct = strtod(v, &end);
         if (end != v && !strcmp(end, "%") && pct > 0 && pct <= 100)
             target = available * pct / 100;
-        else page->warnings |= PS_WARN_STYLE;
+        else
+            page->warnings |= PS_WARN_STYLE;
     }
     if (align && !strcmp(align, "margins")) {
         ml = length(table_property(doc, &tree->n[table], "table",
                 PS_STY("table-properties"), PS_FO("margin-left"), NULL), 0, NULL);
         mr = length(table_property(doc, &tree->n[table], "table",
                 PS_STY("table-properties"), PS_FO("margin-right"), NULL), 0, NULL);
-        if (ml < 0 || mr < 0 || ml+mr >= available) {
+        if (ml < 0 || mr < 0 || ml + mr >= available) {
             ml = mr = 0;
             page->warnings |= PS_WARN_STYLE;
         }
-        target = available-ml-mr;
+        target = available - ml - mr;
     }
-    if (align && !strcmp(align, "auto")) target = available;
+    if (align && !strcmp(align, "auto"))
+        target = available;
     if (target > available) {
         target = available;
         page->warnings |= PS_WARN_GRID;
     }
     /* Absolute columns retain their widths where possible. Relative and
      * unspecified columns distribute the remaining table width. */
-    for(i=0;i<(size_t)map.cols;i++) {
-        int before,repeat;
-        col_node=table_column_node(tree,table,(int)i+1,&before,&repeat);
-        rel=0;
-        widths[i]=col_node==NO_NODE?0:column_width(doc,&tree->n[col_node],&rel);
-        flexible[i]=rel||widths[i]<=0;
-        automatic[i]=widths[i]<=0;
-        if(flexible[i]) {
-            if(rel) {weight_sum+=widths[i];weighted++;}
+    for (i = 0; i < (size_t) map.cols; i++) {
+        int before, repeat;
+        col_node = table_column_node(tree, table, (int) i + 1, &before, &repeat);
+        rel = 0;
+        widths[i] = col_node == NO_NODE ? 0 : column_width(doc, &tree->n[col_node], &rel);
+        flexible[i] = rel || widths[i] <= 0;
+        automatic[i] = widths[i] <= 0;
+        if (flexible[i]) {
+            if (rel) {
+                weight_sum += widths[i];
+                weighted++;
+            }
             ncols++;
-        } else fixed+=widths[i];
+        } else
+            fixed += widths[i];
     }
-    for(i=0;i<(size_t)map.cols;i++)if(flexible[i]) {
-        if(automatic[i])widths[i]=weighted?weight_sum/weighted:1;
-        weights+=widths[i];
-    }
-    actual=target>0?target:(ncols?available:fixed);
-    if(actual>available) {actual=available;page->warnings|=PS_WARN_GRID;}
-    if(!ncols) {
-        for(i=0;i<(size_t)map.cols;i++)widths[i]*=actual/fixed;
-    } else {
-        double share=actual-fixed;
-        if(share<20*ncols) {
-            double room=actual-20*ncols;
-            if(room<=0||fixed<=0)goto done;
-            for(i=0;i<(size_t)map.cols;i++)if(!flexible[i])widths[i]*=room/fixed;
-            share=20*ncols;
-            page->warnings|=PS_WARN_GRID;
+    for (i = 0; i < (size_t) map.cols; i++)
+        if (flexible[i]) {
+            if (automatic[i])
+                widths[i] = weighted ? weight_sum / weighted : 1;
+            weights += widths[i];
         }
-        for(i=0;i<(size_t)map.cols;i++)if(flexible[i])
-            widths[i]=share*widths[i]/weights;
+    actual = target > 0 ? target : (ncols ? available : fixed);
+    if (actual > available) {
+        actual = available;
+        page->warnings |= PS_WARN_GRID;
     }
-    for (i = 0; i < (size_t)map.cols; i++)
+    if (!ncols) {
+        for (i = 0; i < (size_t) map.cols; i++)
+            widths[i] *= actual / fixed;
+    } else {
+        double share = actual - fixed;
+        if (share < 20*ncols) {
+            double room = actual - 20*ncols;
+            if (room <= 0 || fixed <= 0)
+                goto done;
+            for (i = 0; i < (size_t) map.cols; i++)
+                if (!flexible[i])
+                    widths[i] *= room / fixed;
+            share = 20*ncols;
+            page->warnings |= PS_WARN_GRID;
+        }
+        for (i = 0; i < (size_t) map.cols; i++)
+            if (flexible[i])
+                widths[i] = share*widths[i] / weights;
+    }
+    for (i = 0; i < (size_t) map.cols; i++)
         if (widths[i] < 20)
             goto done;
     edges[0] = page->left + ml;
     if (align && !strcmp(align, "center"))
-        edges[0] = page->left + (available-actual)/2;
+        edges[0] = page->left + (available - actual) / 2;
     else if (align && !strcmp(align, "right"))
-        edges[0] = page->left + available-actual;
+        edges[0] = page->left + available - actual;
     else if (align && strcmp(align, "left") && strcmp(align, "margins") &&
-            strcmp(align, "auto"))
+        strcmp(align, "auto"))
         page->warnings |= PS_WARN_STYLE;
-    for (i = 0; i < (size_t)map.cols; i++)
-        edges[i+1] = edges[i] + widths[i];
+    for (i = 0; i < (size_t) map.cols; i++)
+        edges[i + 1] = edges[i] + widths[i];
     cells = xmalloc(map.nc * sizeof *cells);
     offset = xmalloc((map.nr + 1) * sizeof *offset);
     group = xmalloc(map.nr * sizeof *group);
     for (i = 0; i < map.nr; i++) {
         const XmlNode *row = &tree->n[map.row[i].node];
         const char *rh = table_property(doc, row, "table-row",
-                PS_STY("table-row-properties"), PS_STY("row-height"), NULL);
+            PS_STY("table-row-properties"), PS_STY("row-height"), NULL);
         const char *mh = table_property(doc, row, "table-row",
-                PS_STY("table-row-properties"), PS_STY("min-row-height"), NULL);
+            PS_STY("table-row-properties"), PS_STY("min-row-height"), NULL);
         offset[i] = 18;
         h = length(rh, 0, &valid);
-        if (rh && (!valid || h < 0)) page->warnings |= PS_WARN_STYLE;
-        if (h > offset[i]) offset[i] = h;
+        if (rh && (!valid || h < 0))
+            page->warnings |= PS_WARN_STYLE;
+        if (h > offset[i])
+            offset[i] = h;
         h = length(mh, 0, &valid);
-        if (mh && (!valid || h < 0)) page->warnings |= PS_WARN_STYLE;
-        if (h > offset[i]) offset[i] = h;
+        if (mh && (!valid || h < 0))
+            page->warnings |= PS_WARN_STYLE;
+        if (h > offset[i])
+            offset[i] = h;
     }
     cursor = a;
     for (i = 0; i < map.nc; i++) {
         TableCell *slot = &map.cell[i];
         PsCell *cell = &cells[i];
-        double left = edges[slot->col-1], right = edges[slot->col-1 + slot->cspan];
+        double left = edges[slot->col - 1], right = edges[slot->col - 1 + slot->cspan];
         cell->first = cursor;
         while (cursor < z && doc->b[cursor].cell == slot->node)
             cursor++;
@@ -2020,7 +2180,7 @@ static int print_table(Doc *doc, PsPage *page, size_t a, size_t z, double *first
                 goto done;
             continue;
         }
-        cell_style(doc, page, &tree->n[slot->node], cell, right-left);
+        cell_style(doc, page, &tree->n[slot->node], cell, right - left);
         cell->required = cell_layout(doc, page, cell, left, right, 0, 1);
         if (slot->rspan == 1 && cell->required > offset[slot->row_index])
             offset[slot->row_index] = cell->required;
@@ -2038,7 +2198,7 @@ static int print_table(Doc *doc, PsPage *page, size_t a, size_t z, double *first
         for (j = slot->row_index; j < end; j++)
             h += offset[j];
         if (h < cells[i].required) {
-            double extra = (cells[i].required-h) / slot->rspan;
+            double extra = (cells[i].required - h) / slot->rspan;
             for (j = slot->row_index; j < end; j++)
                 offset[j] += extra;
         }
@@ -2067,7 +2227,8 @@ static int print_table(Doc *doc, PsPage *page, size_t a, size_t z, double *first
         if (offset[end] - offset[i] > maximum)
             goto done;
         if (i < headers && end > headers)
-            headers = 0; /* a span crosses the header/body boundary */
+            headers = 0;
+        /* a span crosses the header/body boundary */
     }
     if (headers == map.nr || (headers && offset[headers] >= maximum))
         headers = 0;
@@ -2083,7 +2244,7 @@ static int print_table(Doc *doc, PsPage *page, size_t a, size_t z, double *first
     begin_page(page);
     /* Keep the initial header with the first body group when they fit. */
     if (headers && offset[group[headers]] <= maximum && page->used &&
-            page->y - offset[group[headers]] < body_bottom(page)) {
+        page->y - offset[group[headers]] < body_bottom(page)) {
         end_page(page);
         begin_page(page);
     }
@@ -2118,7 +2279,7 @@ static int picture(Doc *doc, Block *block, PsPage *page, double *first_need)
     size_t image_node = psimage_candidate(doc, block, &frame);
     XmlNode *node;
     PsImage image;
-    double width, height, left, right, top, bottom, maximum, scale = 1, x, caption=0;
+    double width, height, left, right, top, bottom, maximum, scale = 1, x, caption = 0;
     int valid_width, valid_height, align;
     if (image_node == NO_NODE || !psimage_load_node(doc, image_node, &image))
         return 0;
@@ -2156,22 +2317,22 @@ static int picture(Doc *doc, Block *block, PsPage *page, double *first_need)
     }
     top = margin(doc, block, P_TOP, 0, page);
     bottom = margin(doc, block, P_BOTTOM, 6, page);
-    if(block+1<doc->b+doc->n && !page_break(doc,block,P_BREAK_AFTER,page)) {
-        Block *next=block+1;
-        if(!next->hidden&&!next->invisible&&next->parent==block->parent&&
-                picture_caption_style(doc,next->style)) {
+    if (block + 1 < doc->b + doc->n && !page_break(doc, block, P_BREAK_AFTER, page)) {
+        Block *next = block + 1;
+        if (!next->hidden && !next->invisible && next->parent == block->parent &&
+            picture_caption_style(doc, next->style)) {
             PsParagraph para;
-            double h=0,notes=0;
-            para_plan(doc,next,page,&para);
-            para_need(&para,para.lines,&h,&notes);
-            if(!para.before&&!notes&&height+top+bottom+h+para.top+para.bottom<=maximum)
-                caption=(bottom>0?bottom:0)+(para.top>0?para.top:0)+h;
+            double h = 0, notes = 0;
+            para_plan(doc, next, page, &para);
+            para_need(&para, para.lines, &h, &notes);
+            if (!para.before && !notes && height + top + bottom + h + para.top + para.bottom <= maximum)
+                caption = (bottom > 0 ? bottom : 0) + (para.top > 0 ? para.top : 0) + h;
             para_free(&para);
         }
     }
     if (first_need) {
-        int before = page_break(doc,block,P_BREAK,page);
-        *first_need = height + (top > 0 ? top : 0)+caption;
+        int before = page_break(doc, block, P_BREAK, page);
+        *first_need = height + (top > 0 ? top : 0) + caption;
         free(image.data.s);
         return !before;
     }
@@ -2187,7 +2348,8 @@ static int picture(Doc *doc, Block *block, PsPage *page, double *first_need)
     align = block_align(doc, block);
     x = align == 1 ? left + (right - left - width) / 2 :
         align == 2 ? right - width : left;
-    if(!page->counting)psimage_emit(page->out, &image, x, page->y - height, width, height);
+    if (!page->counting)
+        psimage_emit(page->out, &image, x, page->y - height, width, height);
     page->y -= height + (bottom > 0 ? bottom : 0);
     page->used = 1;
     free(image.data.s);
@@ -2198,116 +2360,155 @@ static int picture(Doc *doc, Block *block, PsPage *page, double *first_need)
 
 /* Only Oddtext's native, deliberately unpaginated index cache is
  * replaced at print time. Foreign indexes are preserved as imported. */
-static int toc_find(Doc *doc,PsToc *toc)
+static int toc_find(Doc *doc, PsToc *toc)
 {
-    XmlTree *tree=doc->tree;
-    size_t i,j,u,idx=NO_NODE;
-    if(!tree)return 0;
-    toc->depth=10;toc->first=NO_NODE;
-    for(i=0;i<tree->count;i++)if(tree_is(tree,i,PS_TXT("table-of-content"))) {
-        const char *name=xml_attr(&tree->n[i],PS_TXT("name"));
-        int depth=10;
-        if(!name||strcmp(name,"Oddtext Contents"))continue;
-        for(j=tree->n[i].first;j!=NO_NODE;j=tree->n[j].next) {
-            if(tree_is(tree,j,PS_TXT("table-of-content-source"))) {
-                const char *v=xml_attr(&tree->n[j],PS_TXT("outline-level"));
-                if(v&&atoi(v)>=1&&atoi(v)<=10)depth=atoi(v);
+    XmlTree *tree = doc->tree;
+    size_t i, j, u, idx = NO_NODE;
+    if (!tree)
+        return 0;
+    toc->depth = 10;
+    toc->first = NO_NODE;
+    for (i = 0; i < tree->count; i++)
+        if (tree_is(tree, i, PS_TXT("table-of-content"))) {
+            const char *name = xml_attr(&tree->n[i], PS_TXT("name"));
+            int depth = 10;
+            if (!name || strcmp(name, "Oddtext Contents"))
+                continue;
+            for (j = tree->n[i].first; j != NO_NODE; j = tree->n[j].next) {
+                if (tree_is(tree, j, PS_TXT("table-of-content-source"))) {
+                    const char *v = xml_attr(&tree->n[j], PS_TXT("outline-level"));
+                    if (v && atoi(v) >= 1 && atoi(v) <= 10)
+                        depth = atoi(v);
+                }
+                if (tree_is(tree, j, PS_TXT("index-body"))) {
+                    u = tree->n[j].first;
+                    if (u != NO_NODE && tree->n[u].kind == XN_COMMENT &&
+                        !strcmp(tree->n[u].value, "Oddtext unpaginated cache"))
+                        idx = i;
+                }
             }
-            if(tree_is(tree,j,PS_TXT("index-body"))) {
-                u=tree->n[j].first;
-                if(u!=NO_NODE&&tree->n[u].kind==XN_COMMENT&&
-                        !strcmp(tree->n[u].value,"Oddtext unpaginated cache"))idx=i;
+            if (idx == i) {
+                toc->depth = depth;
+                break;
             }
         }
-        if(idx==i) {toc->depth=depth;break;}
+    if (idx == NO_NODE)
+        return 0;
+    for (i = 0; i < doc->n; i++) {
+        if (tree_ancestor(tree, doc->b[i].node, PS_TXT("table-of-content")) == idx) {
+            if (toc->first == NO_NODE)
+                toc->first = i;
+            toc->end = i + 1;
+        } else if (toc->first != NO_NODE)
+            break;
     }
-    if(idx==NO_NODE)return 0;
-    for(i=0;i<doc->n;i++) {
-        if(tree_ancestor(tree,doc->b[i].node,PS_TXT("table-of-content"))==idx) {
-            if(toc->first==NO_NODE)toc->first=i;
-            toc->end=i+1;
-        } else if(toc->first!=NO_NODE)break;
-    }
-    if(toc->first==NO_NODE)return 0;
-    toc->page_numbers=calloc(doc->n,sizeof *toc->page_numbers);
-    return toc->page_numbers!=NULL;
+    if (toc->first == NO_NODE)
+        return 0;
+    toc->page_numbers = calloc(doc->n, sizeof *toc->page_numbers);
+    return toc->page_numbers != NULL;
 }
 
-static int toc_heading(Block *b,int depth)
+static int toc_heading(Block *b, int depth)
 {
-    return b->heading>0&&b->heading<=depth&&!b->hidden&&!b->invisible&&
-        b->table==NO_NODE&&!b->ro&&b->n;
+    return b->heading > 0 && b->heading <= depth && !b->hidden && !b->invisible &&
+        b->table == NO_NODE && !b->ro && b->n;
 }
 
 /* Use a constant-width page-number reserve on BOTH passes: the output
  * cannot repaginate when a one-digit number becomes a two-digit number. */
-static void toc_draw(Doc *doc,PsPage *page)
+static void toc_draw(Doc *doc, PsPage *page)
 {
-    PsToc *toc=page->toc;
-    PsStyle base=char_style(doc,&doc->b[toc->first],0,page),title;
-    PsChar head[8],*c;
-    const char *label="Contents";
-    size_t i,j,a,z,n,k,last;
-    double left,right=page->width-page->right,w,reserve,nw,limit;
+    PsToc *toc = page->toc;
+    PsStyle base = char_style(doc, &doc->b[toc->first], 0, page), title;
+    PsChar head[8], *c;
+    const char *label = "Contents";
+    size_t i, j, a, z, n, k, last;
+    double left, right = page->width - page->right, w, reserve, nw, limit;
     char number[24];
-    if(base.size<6||base.size>24)base.size=12;
-    base.rise=0;base.strike=base.underline=0;
-    if(base.font>=32)base.font=0;
-    title=base;title.size=base.size+2;title.font=1;
-    for(i=0;label[i];i++)head[i]=character((unsigned char)label[i],title,page);
-    draw_line(page,head,0,i,page->left,right,0,0,title.size,130,1);
-    reserve=character('0',base,page).width*10+8;
-    for(i=0;i<doc->n;i++) {
-        Block *b=&doc->b[i];
-        if(!toc_heading(b,toc->depth))continue;
-        left=page->left+(b->heading-1)*12;
-        if(right-left<reserve+36)left=page->left;
-        limit=right-left-reserve;
-        if(limit<1)limit=1;
-        c=xmalloc((b->n+25)*sizeof *c);
-        for(n=0;n<b->n;n++) {
-            uint32_t ch=b->g[n].ch;
-            c[n]=character(ch<32?' ':ch,base,page);
+    if (base.size < 6 || base.size > 24)
+        base.size = 12;
+    base.rise = 0;
+    base.strike = base.underline = 0;
+    if (base.font >= 32)
+        base.font = 0;
+    title = base;
+    title.size = base.size + 2;
+    title.font = 1;
+    for (i = 0; label[i]; i++)
+        head[i] = character((unsigned char) label[i], title, page);
+    draw_line(page, head, 0, i, page->left, right, 0, 0, title.size, 130, 1);
+    reserve = character('0', base, page).width*10 + 8;
+    for (i = 0; i < doc->n; i++) {
+        Block *b = &doc->b[i];
+        if (!toc_heading(b, toc->depth))
+            continue;
+        left = page->left + (b->heading - 1)*12;
+        if (right - left < reserve + 36)
+            left = page->left;
+        limit = right - left - reserve;
+        if (limit < 1)
+            limit = 1;
+        c = xmalloc((b->n + 25)*sizeof *c);
+        for (n = 0; n < b->n; n++) {
+            uint32_t ch = b->g[n].ch;
+            c[n] = character(ch < 32 ? ' ' : ch, base, page);
         }
-        while(n>1&&c[n-1].code==' ')n--;
-        a=0;
-        while(a<n) {
-            z=a;w=0;last=a;
-            while(z<n&&(z==a||w+c[z].width<=limit)) {
-                w+=c[z].width;
-                if(c[z].space||c[z].code==' ')last=z+1;
+        while (n > 1 && c[n - 1].code == ' ')
+            n--;
+        a = 0;
+        while (a < n) {
+            z = a;
+            w = 0;
+            last = a;
+            while (z < n && (z == a || w + c[z].width <= limit)) {
+                w += c[z].width;
+                if (c[z].space || c[z].code == ' ')
+                    last = z + 1;
                 z++;
             }
-            if(z<n&&last>a)z=last;
-            if(z<n) {
-                draw_line(page,c,a,z,left,right,0,0,base.size,120,1);
-                a=z;while(a<n&&c[a].code==' ')a++;
+            if (z < n && last > a)
+                z = last;
+            if (z < n) {
+                draw_line(page, c, a, z, left, right, 0, 0, base.size, 120, 1);
+                a = z;
+                while (a < n && c[a].code == ' ')
+                    a++;
                 continue;
             }
-            w=0;for(j=a;j<z;j++)w+=c[j].width;
-            if(toc->page_numbers[i])snprintf(number,sizeof number,"%d",toc->page_numbers[i]);
-            else strcpy(number,"?");
-            nw=0;for(k=0;number[k];k++)nw+=character((unsigned char)number[k],base,page).width;
-            c[z]=character(' ',base,page);c[z].tab=1;c[z].leader='.';
-            c[z].width=right-left-w-nw;
-            if(c[z].width<1)c[z].width=1;
-            for(k=0;number[k];k++)c[z+1+k]=character((unsigned char)number[k],base,page);
-            draw_line(page,c,a,z+1+k,left,right,0,0,base.size,120,1);
+            w = 0;
+            for (j = a; j < z; j++)
+                w += c[j].width;
+            if (toc->page_numbers[i])
+                snprintf(number, sizeof number, "%d", toc->page_numbers[i]);
+            else
+                strcpy(number, "?");
+            nw = 0;
+            for (k = 0; number[k]; k++)
+                nw += character((unsigned char) number[k], base, page).width;
+            c[z] = character(' ', base, page);
+            c[z].tab = 1;
+            c[z].leader = '.';
+            c[z].width = right - left - w - nw;
+            if (c[z].width < 1)
+                c[z].width = 1;
+            for (k = 0; number[k]; k++)
+                c[z + 1 + k] = character((unsigned char) number[k], base, page);
+            draw_line(page, c, a, z + 1 + k, left, right, 0, 0, base.size, 120, 1);
             break;
         }
         free(c);
     }
-    page->y-=base.size*.5;
+    page->y -= base.size*.5;
 }
 
-static void print_body(Doc *doc,PsPage *page)
+static void print_body(Doc *doc, PsPage *page)
 {
     size_t i;
     for (i = 0; i < doc->n; i++) {
         Block *block = &doc->b[i];
-        if(page->toc&&i==page->toc->first) {
-            toc_draw(doc,page);
-            i=page->toc->end-1;
+        if (page->toc && i == page->toc->first) {
+            toc_draw(doc, page);
+            i = page->toc->end - 1;
             continue;
         }
         if (block->table == NO_NODE && (block->hidden || block->invisible))
@@ -2354,7 +2555,7 @@ static void free_page(PsPage *page)
 int doc_postscript(Doc *doc, FILE *out, unsigned *warnings)
 {
     PsPage page;
-    PsToc toc={0};
+    PsToc toc = {0};
     UiConfig config;
     size_t i;
     int j;
@@ -2369,21 +2570,32 @@ int doc_postscript(Doc *doc, FILE *out, unsigned *warnings)
     for (i = 0; i < doc->n; i++) {
         size_t frame;
         size_t image_node = psimage_candidate(doc, &doc->b[i], &frame);
-        if (image_node != NO_NODE && psimage_level(doc,image_node)==3) {
+        if (image_node != NO_NODE && psimage_level(doc, image_node) == 3) {
             page.language_level = 3;
             break;
         }
     }
-    if(toc_find(doc,&toc)) {
-        PsPage counting={0};
-        FILE *sink=fopen("/dev/null","w");
-        if(!sink) {free_page(&page);free(toc.page_numbers);err("Cannot open pagination sink");return 0;}
-        counting.out=sink;counting.doc=doc;counting.config=&config;
-        counting.language_level=page.language_level;counting.counting=1;counting.toc=&toc;
-        geometry(doc,&counting);collect_notes(doc,&counting);
-        print_body(doc,&counting);
-        free_page(&counting);fclose(sink);
-        page.toc=&toc;
+    if (toc_find(doc, &toc)) {
+        PsPage counting = {0};
+        FILE *sink = fopen("/dev/null", "w");
+        if (!sink) {
+            free_page(&page);
+            free(toc.page_numbers);
+            err("Cannot open pagination sink");
+            return 0;
+        }
+        counting.out = sink;
+        counting.doc = doc;
+        counting.config = &config;
+        counting.language_level = page.language_level;
+        counting.counting = 1;
+        counting.toc = &toc;
+        geometry(doc, &counting);
+        collect_notes(doc, &counting);
+        print_body(doc, &counting);
+        free_page(&counting);
+        fclose(sink);
+        page.toc = &toc;
     }
     fputs("%!PS-Adobe-3.0\n%%Creator: Oddtext\n%%Pages: (atend)\n", out);
     fprintf(out, "%%%%LanguageLevel: %d\n", page.language_level);
@@ -2392,16 +2604,16 @@ int doc_postscript(Doc *doc, FILE *out, unsigned *warnings)
     for (j = 32; j < 256; j++)
         fprintf(out, "RWEnc %d /%s put\n", j, ps_encoding[j - 32]);
     fputs("/RWReencode { findfont dup length dict begin {1 index /FID ne {def} {pop pop} ifelse} forall /Encoding RWEnc def currentdict end definefont } bind def\n",
-            out);
+        out);
     for (j = 0; j < 12; j++)
         fprintf(out, "/RW%d /RWFont%d /%s RWReencode def\n", j, j, ps_font_names[j]);
     /* Extended faces are looked up only if used, to avoid needless
      * substitutions or errors on printers with the core font set. */
     for (j = 12; j < 32; j++)
         fprintf(out, "/RW%d { /RWFont%d /%s RWReencode dup /RW%d exch def } bind def\n",
-                j, j, ps_font_names[j], j);
+            j, j, ps_font_names[j], j);
     fputs("/RW32 {/Symbol findfont dup /RW32 exch def} bind def\n%%EndProlog\n", out);
-    print_body(doc,&page);
+    print_body(doc, &page);
     fprintf(out, "%%%%Trailer\n%%%%Pages: %d\n%%%%EOF\n", page.pages);
     free_page(&page);
     free(toc.page_numbers);

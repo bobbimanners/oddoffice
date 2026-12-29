@@ -45,12 +45,13 @@ static int cell_readonly(XmlNode *node)
     for (i = 0; i < node->na; i++) {
         const char *k = node->a[i].name;
         if (one(k, A("style-name")) || one(k, A("number-columns-repeated")) ||
-                one(k, A("number-columns-spanned")) || one(k, A("number-rows-spanned")) ||
-                one(k, A("protected")) || one(k, O("value-type")))
+            one(k, A("number-columns-spanned")) || one(k, A("number-rows-spanned")) ||
+            one(k, A("protected")) || one(k, O("value-type")))
             continue;
         /* Writer/Calc extensions may record the actual cached value type. */
-        if (one(k, "urn:org:documentfoundation:names:experimental:calc:xmlns:calcext:1.0|value-type") && one(node->a[i].value,
-                    "string"))
+        if (one(k, "urn:org:documentfoundation:names:experimental:calc:xmlns:calcext:1.0|value-type") &&
+            one(node->a[i].value,
+                "string"))
             continue;
         /* Formula, numeric/string cached values, validations, unknown
          * semantics: preserve that cell without disabling its neighbours. */
@@ -78,7 +79,8 @@ static int columns(XmlTree *tree, size_t i, int *total)
         *total += k;
         return 1;
     }
-    if (tree_is(tree, i, A("table-column-group")) || tree_is(tree, i, A("table-columns")) || tree_is(tree, i, A("table-header-columns"))) {
+    if (tree_is(tree, i, A("table-column-group")) || tree_is(tree, i, A("table-columns")) || tree_is(tree, i,
+            A("table-header-columns"))) {
         for (j = tree->n[i].first; j != NO_NODE; j = tree->n[j].next)
             if (!ignore(tree, j) && !columns(tree, j, total))
                 return 0;
@@ -158,7 +160,8 @@ static int rows(XmlTree *tree, size_t i, TableMap *table_map, int header, int ro
         return 1;
     if (tree_is(tree, i, A("table-row")))
         return addrow(tree, i, table_map, header, ro);
-    if (tree_is(tree, i, A("table-header-rows")) || tree_is(tree, i, A("table-rows")) || tree_is(tree, i, A("table-row-group"))) {
+    if (tree_is(tree, i, A("table-header-rows")) || tree_is(tree, i, A("table-rows")) || tree_is(tree, i,
+            A("table-row-group"))) {
         header = header || tree_is(tree, i, A("table-header-rows"));
         ro = ro || protected_node(&tree->n[i]);
         for (j = tree->n[i].first; j != NO_NODE; j = tree->n[j].next)
@@ -166,8 +169,9 @@ static int rows(XmlTree *tree, size_t i, TableMap *table_map, int header, int ro
                 return 0;
         return 1;
     }
-    if (tree_is(tree, i, A("table-column")) || tree_is(tree, i, A("table-column-group")) || tree_is(tree, i, A("table-columns"))
-            || tree_is(tree, i, A("table-header-columns")))
+    if (tree_is(tree, i, A("table-column")) || tree_is(tree, i, A("table-column-group")) || tree_is(tree, i,
+            A("table-columns"))
+        || tree_is(tree, i, A("table-header-columns")))
         return columns(tree, i, decl);
     return 0;
 }
@@ -270,8 +274,9 @@ const TableCell *table_map_anchor(const TableMap *table_map, int row, int col, c
             continue;
         for (j = q->first; j < q->first + q->count; j++) {
             const TableCell *a = &table_map->cell[j];
-            if (!a->covered && a->repeat == 1 && q->repeat == 1 && col >= a->col && col < a->col + a->cspan && row >= q->row
-                    && row < q->row + a->rspan) {
+            if (!a->covered && a->repeat == 1 && q->repeat == 1 && col >= a->col && col < a->col + a->cspan &&
+                row >= q->row
+                && row < q->row + a->rspan) {
                 if (out)
                     *out = q;
                 return a;
@@ -282,74 +287,97 @@ const TableCell *table_map_anchor(const TableMap *table_map, int row, int col, c
 }
 
 /* Locate one logical column, also in ODF grouped/repeated declarations. */
-size_t table_column_node(XmlTree *tree,size_t table,int col,int *before,int *repeat)
+size_t table_column_node(XmlTree *tree, size_t table, int col, int *before, int *repeat)
 {
     size_t i;
-    int n=0,k;
-    for(i=table+1;i<tree->count&&tree->n[i].start<tree->n[table].end;i++) {
-        if(!tree_is(tree,i,A("table-column"))||
-                tree_ancestor(tree,tree->n[i].parent,A("table"))!=table)continue;
-        k=number(&tree->n[i],A("number-columns-repeated"));
-        if(!k)break;
-        if(col>n&&col<=n+k) {
-            *before=col-n-1;*repeat=k;return i;
+    int n = 0, k;
+    for (i = table + 1; i < tree->count && tree->n[i].start < tree->n[table].end; i++) {
+        if (!tree_is(tree, i, A("table-column")) ||
+            tree_ancestor(tree, tree->n[i].parent, A("table")) != table)
+            continue;
+        k = number(&tree->n[i], A("number-columns-repeated"));
+        if (!k)
+            break;
+        if (col > n && col <= n + k) {
+            *before = col - n - 1;
+            *repeat = k;
+            return i;
         }
-        n+=k;
+        n += k;
     }
-    *before=n;*repeat=0;
+    *before = n;
+    *repeat = 0;
     return NO_NODE;
 }
 
 /* Isolate a repeated declaration without changing its neighbours' styles.
  * Unrecognised attributes (IDs, extensions) are never duplicated. */
-int table_column_width(Doc *doc,XmlTree *tree,size_t table,int col,int cols,const char *value,Buf *out)
+int table_column_width(Doc *doc, XmlTree *tree, size_t table, int col, int cols, const char *value, Buf *out)
 {
-    int before,repeat,i,n;
-    size_t node=table_column_node(tree,table,col,&before,&repeat),a,z,j;
-    XmlTree next={0};
-    Buf replacement={0},staged={0},patch={0};
+    int before, repeat, i, n;
+    size_t node = table_column_node(tree, table, col, &before, &repeat), a, z, j;
+    XmlTree next = {0};
+    Buf replacement = {0}, staged = {0}, patch = {0};
     char num[32];
-    int ok=0;
-    if(col<1||col>cols||cols>10000||protected_node(&tree->n[table]))goto done;
-    if(node!=NO_NODE&&repeat==1)
-        return tree_set_table_style(doc,tree,node,"table-column",NS_STY "|table-column-properties",NS_STY "|column-width",value,out);
-    if(node!=NO_NODE) {
-        XmlNode *p=&tree->n[node];
-        if(p->first!=NO_NODE)goto done;
-        for(j=0;j<p->na;j++)
-            if(strcmp(p->a[j].name,A("style-name"))&&strcmp(p->a[j].name,A("default-cell-style-name"))&&
-               strcmp(p->a[j].name,A("number-columns-repeated"))&&strcmp(p->a[j].name,A("visibility")))goto done;
-        a=p->start;z=p->end;
-        for(i=0;i<3;i++) {
-            n=i==0?before:i==1?1:repeat-before-1;
-            if(!n)continue;
-            snprintf(num,sizeof num,"%d",n);
-            if(!tree_patch_attribute(tree,node,A("number-columns-repeated"),n==1?NULL:num,&patch))goto done;
-            add(&replacement,patch.s+a,patch.n-tree->len[0]+z-a);
-            free(patch.s);memset(&patch,0,sizeof patch);
+    int ok = 0;
+    if (col < 1 || col > cols || cols > 10000 || protected_node(&tree->n[table]))
+        goto done;
+    if (node != NO_NODE && repeat == 1)
+        return tree_set_table_style(doc, tree, node, "table-column", NS_STY "|table-column-properties",
+            NS_STY "|column-width", value, out);
+    if (node != NO_NODE) {
+        XmlNode *p = &tree->n[node];
+        if (p->first != NO_NODE)
+            goto done;
+        for (j = 0; j < p->na; j++)
+            if (strcmp(p->a[j].name, A("style-name")) && strcmp(p->a[j].name, A("default-cell-style-name")) &&
+                strcmp(p->a[j].name, A("number-columns-repeated")) && strcmp(p->a[j].name, A("visibility")))
+                goto done;
+        a = p->start;
+        z = p->end;
+        for (i = 0; i < 3; i++) {
+            n = i == 0 ? before : i == 1 ? 1 : repeat - before - 1;
+            if (!n)
+                continue;
+            snprintf(num, sizeof num, "%d", n);
+            if (!tree_patch_attribute(tree, node, A("number-columns-repeated"), n == 1 ? NULL : num, &patch))
+                goto done;
+            add(&replacement, patch.s + a, patch.n - tree->len[0] + z - a);
+            free(patch.s);
+            memset(&patch, 0, sizeof patch);
         }
     } else {
         /* No declaration for this column: add the missing declarations
          * before the first row/group, after any existing columns. */
-        a=tree->n[table].close_start;
-        for(j=tree->n[table].first;j!=NO_NODE;j=tree->n[j].next)
-            if(tree_is(tree,j,A("table-row"))||tree_is(tree,j,A("table-header-rows"))||
-                    tree_is(tree,j,A("table-rows"))||tree_is(tree,j,A("table-row-group"))) {
-                a=tree->n[j].start;break;
+        a = tree->n[table].close_start;
+        for (j = tree->n[table].first; j != NO_NODE; j = tree->n[j].next)
+            if (tree_is(tree, j, A("table-row")) || tree_is(tree, j, A("table-header-rows")) ||
+                tree_is(tree, j, A("table-rows")) || tree_is(tree, j, A("table-row-group"))) {
+                a = tree->n[j].start;
+                break;
             }
-        z=a;
-        for(i=before+1;i<=cols;i++)str(&replacement,"<table:table-column xmlns:table=\"" NS_TABLE "\"/>");
+        z = a;
+        for (i = before + 1; i <= cols; i++)
+            str(&replacement, "<table:table-column xmlns:table=\"" NS_TABLE "\"/>");
     }
-    if(!tree_replace(tree,0,a,z,replacement.s,replacement.n,&staged)||
-            !tree_parse(&next,0,"column width",staged.s,staged.n)||next.limited)goto done;
-    for(j=0;j<next.count;j++)
-        if(tree_is(&next,j,A("table"))&&next.n[j].start==tree->n[table].start)break;
-    if(j==next.count)goto done;
-    node=table_column_node(&next,j,col,&before,&repeat);
-    if(node!=NO_NODE&&repeat==1)
-        ok=tree_set_table_style(doc,&next,node,"table-column",NS_STY "|table-column-properties",NS_STY "|column-width",value,out);
+    if (!tree_replace(tree, 0, a, z, replacement.s, replacement.n, &staged) ||
+        !tree_parse(&next, 0, "column width", staged.s, staged.n) || next.limited)
+        goto done;
+    for (j = 0; j < next.count; j++)
+        if (tree_is(&next, j, A("table")) && next.n[j].start == tree->n[table].start)
+            break;
+    if (j == next.count)
+        goto done;
+    node = table_column_node(&next, j, col, &before, &repeat);
+    if (node != NO_NODE && repeat == 1)
+        ok = tree_set_table_style(doc, &next, node, "table-column", NS_STY "|table-column-properties",
+            NS_STY "|column-width", value, out);
 done:
-    tree_free(&next);free(replacement.s);free(staged.s);free(patch.s);
-    if(!ok)err("Cannot safely set this column width (protected or complex declaration)");
+    tree_free(&next);
+    free(replacement.s);
+    free(staged.s);
+    free(patch.s);
+    if (!ok)
+        err("Cannot safely set this column width (protected or complex declaration)");
     return ok;
 }

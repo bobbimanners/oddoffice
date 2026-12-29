@@ -1,5 +1,6 @@
 /* ODT ZIP packaging, file I/O, text conversion and atomic saves. */
 #include "oddtext.h"
+#include "odfzip.h"
 #include <unistd.h>
 #include <fcntl.h>
 #include <errno.h>
@@ -21,111 +22,6 @@ static const char meta_template[] = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><
 static const char settings_template[] = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><office:document-settings xmlns:office=\"" NS_OFF "\" office:version=\"1.2\"><office:settings/></office:document-settings>";
 static const char manifest_template[] = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><manifest:manifest xmlns:manifest=\"" NS_MAN "\" manifest:version=\"1.2\"><manifest:file-entry manifest:full-path=\"/\" manifest:version=\"1.2\" manifest:media-type=\"" MIME "\"/><manifest:file-entry manifest:full-path=\"content.xml\" manifest:media-type=\"text/xml\"/><manifest:file-entry manifest:full-path=\"styles.xml\" manifest:media-type=\"text/xml\"/><manifest:file-entry manifest:full-path=\"meta.xml\" manifest:media-type=\"text/xml\"/><manifest:file-entry manifest:full-path=\"settings.xml\" manifest:media-type=\"text/xml\"/></manifest:manifest>";
 
-/* Wait for a child process and check its exit status. */
-static int status(pid_t pid)
-{
-    int s;
-    pid_t result;
-    do {
-        result = waitpid(pid, &s, 0);
-    } while (result < 0 && errno == EINTR);
-    return result == pid && WIFEXITED(s) && WEXITSTATUS(s) == 0;
-}
-
-/* Run an external ZIP utility, optionally collecting bounded stdout. */
-static int child(const char *dir, char *const argv[], Buf *output)
-{
-    int pipefd[2], read_ok = 1;
-    pid_t pid;
-    if (output && pipe(pipefd) < 0) {
-        err("pipe: %s", strerror(errno));
-        return 0;
-    }
-    pid = fork();
-    if (pid < 0) {
-        if (output) {
-            close(pipefd[0]);
-            close(pipefd[1]);
-        }
-        err("fork: %s", strerror(errno));
-        return 0;
-    }
-    if (!pid) {
-        int dev = open("/dev/null", O_RDWR);
-        if (dev >= 0) {
-            dup2(dev, 0);
-            dup2(dev, 2);
-            if (!output)
-                dup2(dev, 1);
-            if (dev > 2)
-                close(dev);
-        }
-        if (output) {
-            close(pipefd[0]);
-            dup2(pipefd[1], 1);
-            close(pipefd[1]);
-        }
-        if (dir && chdir(dir) < 0)
-            _exit(126);
-        unsetenv("ZIPOPT");
-        unsetenv("UNZIPOPT");
-        unsetenv("UNZIP");
-        unsetenv("ZIP");
-        execvp(argv[0], argv);
-        _exit(127);
-    }
-    if (output) {
-        char tmp[8192];
-        ssize_t bytes_read;
-        close(pipefd[1]);
-        for (;;) {
-            bytes_read = read(pipefd[0], tmp, sizeof tmp);
-            if (bytes_read < 0 && errno == EINTR)
-                continue;
-            if (bytes_read <= 0) {
-                if (bytes_read < 0)
-                    read_ok = 0;
-                break;
-            }
-            if (output->n + (size_t) bytes_read > MAX_XML) {
-                read_ok = 0;
-                break;
-            }
-            add(output, tmp, (size_t) bytes_read);
-        }
-        close(pipefd[0]);
-    }
-    if (!status(pid) || !read_ok) {
-        err("%s failed (missing tool, invalid ZIP, encryption or size limit)", argv[0]);
-        return 0;
-    }
-    return 1;
-}
-
-/* Return an allocated absolute pathname. */
-static char *absolute(const char *file)
-{
-    Buf buffer = {0};
-    char cwd[PATH_MAX];
-    if (file[0] == '/')
-        return xs(file);
-    if (!getcwd(cwd, sizeof cwd)) {
-        err("Cannot determine current directory");
-        return NULL;
-    }
-    str(&buffer, cwd);
-    str(&buffer, "/");
-    str(&buffer, file);
-    return buffer.s;
-}
-
-/* Extract a named ZIP member into a growable buffer. */
-static int extract(const char *file, const char *entry, Buf *buffer)
-{
-    char *args[] = {"unzip", "-p", "-P", "", (char *) file, (char *) entry, NULL};
-    return child(NULL, args, buffer);
-}
-
 /* Read the active value of an ODF package member. */
 int package_member(Doc *doc, const char *name, Buf *out)
 {
@@ -145,7 +41,7 @@ int package_member(Doc *doc, const char *name, Buf *out)
         return 1;
     }
     if (doc->existing)
-        return extract(doc->file, name, out);
+        return odf_extract(doc->file, name, out);
     if (!strcmp(name, "meta.xml"))
         str(out, meta_template);
     else if (!strcmp(name, "settings.xml"))
@@ -196,52 +92,14 @@ int package_list(Doc *doc, Buf *out)
 {
     char *args[] = {"unzip", "-Z1", doc->file, NULL};
     if (doc->existing)
-        return child(NULL, args, out);
+        return odf_child(NULL, args, out);
     str(out, "mimetype\ncontent.xml\nstyles.xml\nmeta.xml\nsettings.xml\nMETA-INF/manifest.xml\n");
     return 1;
 }
 
-/* Check the required ODT entries and reject unsupported signed packages. */
 static int package_ok(const char *file)
 {
-    Buf list = {0}, mime = {0};
-    char *args[] = {"unzip", "-Z1", (char *) file, NULL};
-    int ok = 0, contents = 0, styles = 0, manifest = 0, mimes = 0;
-    char *s, *e;
-    if (!child(NULL, args, &list))
-        goto done;
-    for (s = list.s; s && *s; s = e ? e + 1 : NULL) {
-        e = strchr(s, '\n');
-        if (e)
-            *e = 0;
-        if (!strcmp(s, "content.xml"))
-            contents++;
-        if (!strcmp(s, "styles.xml"))
-            styles++;
-        if (!strcmp(s, "META-INF/manifest.xml"))
-            manifest++;
-        if (!strcmp(s, "mimetype"))
-            mimes++;
-        if (!strncmp(s, "META-INF/", 9) && strstr(s, "signatures")) {
-            err("Signed ODT: editing would invalidate the signature");
-            goto done;
-        }
-    }
-    if (contents != 1 || styles != 1 || manifest != 1 || mimes != 1) {
-        err("Not a supported ODT package (missing or duplicate required entries)");
-        goto done;
-    }
-    if (!extract(file, "mimetype", &mime))
-        goto done;
-    if (mime.n != strlen(MIME) || memcmp(mime.s, MIME, mime.n)) {
-        err("Not an ODT text document");
-        goto done;
-    }
-    ok = 1;
-done:
-    free(list.s);
-    free(mime.s);
-    return ok;
+    return odf_package_ok(file, MIME, "ODT");
 }
 
 /* ODFPY applications sometimes insert plain multiline strings directly into
@@ -256,7 +114,7 @@ static int odfpy_generator(const char *file)
     char saved_error[sizeof error_msg];
     memcpy(saved_error, error_msg, sizeof saved_error);
     memset(&tree, 0, sizeof tree);
-    if (extract(file, "meta.xml", &meta) && tree_parse(&tree, 3, "meta.xml", meta.s, meta.n)) {
+    if (odf_extract(file, "meta.xml", &meta) && tree_parse(&tree, 3, "meta.xml", meta.s, meta.n)) {
         for (i = 0; i < tree.count && !found; i++) {
             if (!tree_is(&tree, i, "urn:oasis:names:tc:opendocument:xmlns:meta:1.0|generator"))
                 continue;
@@ -331,7 +189,8 @@ static int text_import(Doc *doc, const char *file, Buf *xml)
         at = i;
         c = utfget(raw.s, raw.n, &i);
         if ((c == 0xfffd && (i - at != 3 || memcmp(raw.s + at, "\xef\xbf\xbd", 3))) ||
-                (c < 32 && c != '\t' && c != '\r' && c != '\n') || (c >= 127 && c <= 159) || c == 0xfffe || c == 0xffff) {
+            (c < 32 && c != '\t' && c != '\r' && c != '\n') || (c >= 127 && c <= 159) || c == 0xfffe ||
+            c == 0xffff) {
             err("Not supported UTF-8 text (binary, invalid encoding or control character)");
             goto done;
         }
@@ -388,7 +247,7 @@ int doc_load(Doc *doc, const char *file)
     memset(doc, 0, sizeof *doc);
     doc->text_eol = 1;
     if (file && *file) {
-        doc->file = absolute(file);
+        doc->file = odf_absolute(file);
         if (!doc->file)
             return 0;
         if (stat(doc->file, &st) == 0) {
@@ -412,9 +271,11 @@ int doc_load(Doc *doc, const char *file)
             }
             fclose(stream);
             if (suffix(file, ".odt") || (n == 4 && magic[0] == 'P' && magic[1] == 'K' &&
-                        ((magic[2] == 3 && magic[3] == 4) || (magic[2] == 5 && magic[3] == 6) || (magic[2] == 7 && magic[3] == 8)))) {
-                if (!package_ok(doc->file) || !extract(doc->file, "content.xml", &xml) || !extract(doc->file, "styles.xml",
-                            &styles)) {
+                    ((magic[2] == 3 && magic[3] == 4) || (magic[2] == 5 && magic[3] == 6) || (magic[2] == 7 &&
+                        magic[3] == 8)))) {
+                if (!package_ok(doc->file) || !odf_extract(doc->file, "content.xml", &xml) || !odf_extract(doc->file,
+                        "styles.xml",
+                        &styles)) {
                     free(xml.s);
                     free(styles.s);
                     return 0;
@@ -432,8 +293,7 @@ int doc_load(Doc *doc, const char *file)
         } else if (errno != ENOENT) {
             err("Cannot open %s: %s", file, strerror(errno));
             return 0;
-        }
-        else {
+        } else {
             struct stat l;
             if (lstat(doc->file, &l) == 0) {
                 err("Refusing dangling symlink");
@@ -459,90 +319,15 @@ int doc_load(Doc *doc, const char *file)
 }
 
 /* Write a complete byte buffer to a file descriptor. */
-static int writeall(int f, const char *s, size_t n)
-{
-    while (n) {
-        ssize_t w = write(f, s, n);
-        if (w < 0 && errno == EINTR)
-            continue;
-        if (w <= 0)
-            return 0;
-        s += w;
-        n -= (size_t) w;
-    }
-    return 1;
-}
-
-/* Write a byte range to a filesystem path. */
-static int putfile(const char *dir, const char *name, const char *data, size_t len)
-{
-    Buf buffer = {0};
-    int fd, ok = 0;
-    fmt(&buffer, "%s/%s", dir, name);
-    fd = open(buffer.s, O_CREAT | O_EXCL | O_WRONLY, 0600);
-    if (fd >= 0) {
-        ok = writeall(fd, data, len);
-        if (close(fd) < 0)
-            ok = 0;
-    }
-    if (!ok)
-        err("Cannot write staging file: %s", strerror(errno));
-    free(buffer.s);
-    return ok;
-}
-
-/* Copy the contents of a file to an open file descriptor. */
-static int copyto(const char *src, int dst)
-{
-    int fd = open(src, O_RDONLY), ok = 1;
-    char buf[32768];
-    ssize_t n;
-    if (fd < 0)
-        return 0;
-    for (;;) {
-        n = read(fd, buf, sizeof buf);
-        if (n < 0 && errno == EINTR)
-            continue;
-        if (n <= 0) {
-            if (n < 0)
-                ok = 0;
-            break;
-        }
-        if (!writeall(dst, buf, (size_t) n)) {
-            ok = 0;
-            break;
-        }
-    }
-    close(fd);
-    return ok;
-}
-
-/* Remove temporary files used during package assembly. */
-static void cleanup(const char *dir)
-{
-    const char *files[] = {"content.xml", "styles.xml", "meta.xml", "settings.xml", "mimetype", "META-INF/manifest.xml",
-        "archive.odt", "META-INF", NULL};
-    size_t i;
-    for (i = 0; files[i]; i++) {
-        Buf buffer = {0};
-        fmt(&buffer, "%s/%s", dir, files[i]);
-        if (i == 7)
-            rmdir(buffer.s);
-        else
-            unlink(buffer.s);
-        free(buffer.s);
-    }
-    rmdir(dir);
-}
-
 /* Check whether the original file has been modified externally. */
 static int unchanged(Doc *doc)
 {
     struct stat st;
-    if (stat(doc->file, &st) < 0 || st.st_dev != doc->st.st_dev || st.st_ino != doc->st.st_ino || st.st_size != doc->st.st_size
-            || st.st_mtime != doc->st.st_mtime || st.st_ctime != doc->st.st_ctime
+    if (stat(doc->file, &st) < 0 || st.st_dev != doc->st.st_dev || st.st_ino != doc->st.st_ino ||
+        st.st_size != doc->st.st_size
+        || st.st_mtime != doc->st.st_mtime || st.st_ctime != doc->st.st_ctime
 #if defined(__linux__) && defined(__GLIBC__) && (__GLIBC__>2 || (__GLIBC__==2 && __GLIBC_MINOR__>=12))
-            || st.st_mtim.tv_nsec != doc->st.st_mtim.tv_nsec || st.st_ctim.tv_nsec != doc->st.st_ctim.tv_nsec
+        || st.st_mtim.tv_nsec != doc->st.st_mtim.tv_nsec || st.st_ctim.tv_nsec != doc->st.st_ctim.tv_nsec
 #endif
        ) {
         err("Original changed on disk; reopen before editing further");
@@ -556,7 +341,7 @@ static int unchanged(Doc *doc)
  * An externally replaced document must not supply unrelated image data. */
 int package_picture(Doc *doc, const char *name, Buf *out)
 {
-    const unsigned char *p = (const unsigned char *)name;
+    const unsigned char *p = (const unsigned char *) name;
     const char *component;
     size_t n;
     if (!doc->existing || strncmp(name, "Pictures/", 9) || strlen(name) > 1024)
@@ -567,24 +352,24 @@ int package_picture(Doc *doc, const char *name, Buf *out)
                 *p == '-' || *p == '/'))
             return 0;
     component = name + 9;
-    for (;;) {
+    for (; ;) {
         const char *slash = strchr(component, '/');
         n = slash ? (size_t)(slash - component) : strlen(component);
         if (!n || (n == 1 && *component == '.') ||
-                (n == 2 && !memcmp(component, "..", 2)))
+            (n == 2 && !memcmp(component, "..", 2)))
             return 0;
         if (!slash)
             break;
         component = slash + 1;
     }
-    return unchanged(doc) && extract(doc->file, name, out);
+    return unchanged(doc) && odf_extract(doc->file, name, out);
 }
 
 /* Assemble an ODT package and atomically replace the destination. */
 static int doc_write(Doc *doc, const char *file, int recovery)
 {
     char dir[] = "/tmp/oddtext-XXXXXX";
-    char *target = absolute(file);
+    char *target = odf_absolute(file);
     Buf xml = {0}, archive = {0}, tmp = {0}, buffer = {0};
     struct stat st, l;
     int same = 0, fd = -1, ok = 0, stage = 0, write_styles = 0, write_meta = 0;
@@ -596,8 +381,18 @@ static int doc_write(Doc *doc, const char *file, int recovery)
     char *add_both[] = {"zip", "-q", "-X", "archive.odt", "content.xml", "styles.xml", NULL};
     char *add_meta[] = {"zip", "-q", "-X", "archive.odt", "meta.xml", NULL};
     char *add_mime[] = {"zip", "-q", "-X", "-0", "archive.odt", "mimetype", NULL};
-    char *add_rest[] = {"zip", "-q", "-X", "archive.odt", "content.xml", "styles.xml", "meta.xml", "settings.xml",
-        "META-INF/manifest.xml", NULL};
+    char *add_rest[] = {
+        "zip",
+        "-q",
+        "-X",
+        "archive.odt",
+        "content.xml",
+        "styles.xml",
+        "meta.xml",
+        "settings.xml",
+        "META-INF/manifest.xml",
+        NULL
+    };
     if (!target)
         return 0;
     meta_len = strlen(meta_template);
@@ -612,15 +407,15 @@ static int doc_write(Doc *doc, const char *file, int recovery)
         }
         if (recovery && S_ISREG(l.st_mode) && l.st_uid == getuid() && l.st_nlink == 1)
             same = 1;
-        else if (doc->existing && stat(target, &st) == 0 && st.st_dev == doc->st.st_dev && st.st_ino == doc->st.st_ino && doc->file
-                && !strcmp(target, doc->file))
+        else if (doc->existing && stat(target, &st) == 0 && st.st_dev == doc->st.st_dev && st.st_ino == doc->st.st_ino &&
+            doc->file
+            && !strcmp(target, doc->file))
             same = 1;
         else {
             err("Destination already exists; choose another filename");
             goto done;
         }
-    }
-    else if (errno != ENOENT) {
+    } else if (errno != ENOENT) {
         err("Cannot access destination: %s", strerror(errno));
         goto done;
     }
@@ -640,11 +435,11 @@ static int doc_write(Doc *doc, const char *file, int recovery)
     }
     stage = 1;
     fmt(&archive, "%s/archive.odt", dir);
-    if (!putfile(dir, "content.xml", xml.s, xml.n))
+    if (!odf_putfile(dir, "content.xml", xml.s, xml.n))
         goto done;
     if (doc->existing) {
         fd = open(archive.s, O_CREAT | O_EXCL | O_WRONLY, 0600);
-        if (fd < 0 || !copyto(doc->file, fd)) {
+        if (fd < 0 || !odf_copyto(doc->file, fd)) {
             err("Cannot copy original archive");
             goto done;
         }
@@ -657,7 +452,7 @@ static int doc_write(Doc *doc, const char *file, int recovery)
         /* zip -FS is deliberately not used: every other package member must survive. */
         {
             Buf prior = {0};
-            int readok = extract(doc->file, "styles.xml", &prior);
+            int readok = odf_extract(doc->file, "styles.xml", &prior);
             if (!readok) {
                 free(prior.s);
                 goto done;
@@ -665,35 +460,41 @@ static int doc_write(Doc *doc, const char *file, int recovery)
             write_styles = prior.n != styles_len || memcmp(prior.s, styles, styles_len);
             free(prior.s);
         }
-        if (write_styles && (!doc_validate_xml(styles, styles_len) || !putfile(dir, "styles.xml", styles, styles_len)))
+        if (write_styles && (!doc_validate_xml(styles, styles_len) || !odf_putfile(dir, "styles.xml", styles,
+                    styles_len)))
             goto done;
-        if (!child(dir, write_styles ? add_both : add_content, NULL))
+        if (!odf_child(dir, write_styles ? add_both : add_content, NULL))
             goto done;
         if (doc->nm) {
             Buf prior = {0};
-            int readok = extract(doc->file, "meta.xml", &prior);
+            int readok = odf_extract(doc->file, "meta.xml", &prior);
             if (!readok) {
                 free(prior.s);
                 goto done;
             }
             write_meta = prior.n != meta_len || memcmp(prior.s, meta, meta_len);
             free(prior.s);
-            if (write_meta && (!doc_validate_xml(meta, meta_len) || !putfile(dir, "meta.xml", meta, meta_len) || !child(dir,
-                            add_meta, NULL)))
+            if (write_meta && (!doc_validate_xml(meta, meta_len) || !odf_putfile(dir, "meta.xml", meta, meta_len) ||
+                    !odf_child(dir,
+                        add_meta, NULL)))
                 goto done;
         }
     } else {
         fmt(&buffer, "%s/META-INF", dir);
-        if (mkdir(buffer.s, 0700) < 0 || !putfile(dir, "mimetype", MIME, strlen(MIME)) || !putfile(dir, "styles.xml",
-                    styles, styles_len) || !putfile(dir, "meta.xml", meta, meta_len) || !putfile(dir, "settings.xml", settings_template,
-                        strlen(settings_template)) || !putfile(dir, "META-INF/manifest.xml", manifest_template, strlen(manifest_template))
-                || !child(dir, add_mime, NULL) || !child(dir, add_rest, NULL))
+        if (mkdir(buffer.s, 0700) < 0 || !odf_putfile(dir, "mimetype", MIME, strlen(MIME)) || !odf_putfile(dir,
+                "styles.xml",
+                styles, styles_len) || !odf_putfile(dir, "meta.xml", meta, meta_len) || !odf_putfile(dir, "settings.xml",
+                settings_template,
+                strlen(settings_template)) || !odf_putfile(dir, "META-INF/manifest.xml", manifest_template,
+                strlen(manifest_template))
+            || !odf_child(dir, add_mime, NULL) || !odf_child(dir, add_rest, NULL))
             goto done;
     }
     /* Check actual output; zip may skip an update when archive timestamps are newer. */
     {
         Buf verify = {0};
-        int good = extract(archive.s, "content.xml", &verify) && verify.n == xml.n && !memcmp(verify.s, xml.s, xml.n);
+        int good = odf_extract(archive.s, "content.xml", &verify) && verify.n == xml.n && !memcmp(verify.s, xml.s,
+            xml.n);
         free(verify.s);
         if (!good) {
             err("ZIP update verification failed; original untouched");
@@ -702,7 +503,8 @@ static int doc_write(Doc *doc, const char *file, int recovery)
     }
     if (write_styles || !doc->existing) {
         Buf v = {0};
-        int good = extract(archive.s, "styles.xml", &v) && v.n == styles_len && !memcmp(v.s, styles, styles_len);
+        int good = odf_extract(archive.s, "styles.xml", &v) && v.n == styles_len && !memcmp(v.s, styles,
+            styles_len);
         free(v.s);
         if (!good) {
             err("Styles ZIP verification failed; original untouched");
@@ -711,7 +513,7 @@ static int doc_write(Doc *doc, const char *file, int recovery)
     }
     if (write_meta || !doc->existing) {
         Buf v = {0};
-        int good = extract(archive.s, "meta.xml", &v) && v.n == meta_len && !memcmp(v.s, meta, meta_len);
+        int good = odf_extract(archive.s, "meta.xml", &v) && v.n == meta_len && !memcmp(v.s, meta, meta_len);
         free(v.s);
         if (!good) {
             err("Metadata ZIP verification failed; original untouched");
@@ -720,7 +522,7 @@ static int doc_write(Doc *doc, const char *file, int recovery)
     }
     fmt(&tmp, "%s.oddtext-XXXXXX", target);
     fd = mkstemp(tmp.s);
-    if (fd < 0 || !copyto(archive.s, fd)) {
+    if (fd < 0 || !odf_copyto(archive.s, fd)) {
         err("Cannot write destination: %s", strerror(errno));
         goto done;
     }
@@ -772,7 +574,7 @@ done:
     if (tmp.s)
         unlink(tmp.s);
     if (stage)
-        cleanup(dir);
+        odf_cleanup(dir);
     free(target);
     free(xml.s);
     free(archive.s);
@@ -801,7 +603,7 @@ int doc_text_loss(Doc *doc)
         if (block->hidden)
             continue;
         if (block->ro || block->invisible || block->heading || *block->style || block->empty_path ||
-                block->list != NO_NODE || block->table != NO_NODE || strcmp(block->label, "p"))
+            block->list != NO_NODE || block->table != NO_NODE || strcmp(block->label, "p"))
             return 1;
         if (doc->np > 1)
             for (j = 0; j < block->n; j++)
@@ -842,8 +644,7 @@ void doc_text(Doc *doc, Buf *out, int native_text)
                     fmt(out, "%d. ", block->list_number);
                 else
                     str(out, "\xe2\x80\xa2 ");
-            }
-            else
+            } else
                 str(out, "  ");
         }
         if (block->ro && !block->n && strcmp(block->label, "p") && strcmp(block->label, "h"))
@@ -864,7 +665,7 @@ void doc_text(Doc *doc, Buf *out, int native_text)
  * A lossy export is always a new file and cannot change active identity. */
 int doc_save_text(Doc *doc, const char *file, int export_copy)
 {
-    char *target = absolute(file);
+    char *target = odf_absolute(file);
     Buf out = {0}, tmp = {0};
     struct stat l;
     int same = 0, fd = -1, ok = 0;
@@ -876,7 +677,7 @@ int doc_save_text(Doc *doc, const char *file, int export_copy)
     }
     if (lstat(target, &l) == 0) {
         if (!export_copy && doc->text_existing && S_ISREG(l.st_mode) && doc->file &&
-                !strcmp(target, doc->file) && l.st_dev == doc->st.st_dev && l.st_ino == doc->st.st_ino)
+            !strcmp(target, doc->file) && l.st_dev == doc->st.st_dev && l.st_ino == doc->st.st_ino)
             same = 1;
         else {
             err("Destination already exists; choose another filename");
@@ -891,7 +692,7 @@ int doc_save_text(Doc *doc, const char *file, int export_copy)
     doc_text(doc, &out, doc->plain || !export_copy);
     fmt(&tmp, "%s.oddtext-XXXXXX", target);
     fd = mkstemp(tmp.s);
-    if (fd < 0 || !writeall(fd, out.s, out.n)) {
+    if (fd < 0 || !odf_writeall(fd, out.s, out.n)) {
         err("Cannot write text: %s", strerror(errno));
         goto done;
     }
@@ -916,8 +717,7 @@ int doc_save_text(Doc *doc, const char *file, int export_copy)
             err("Cannot replace destination: %s", strerror(errno));
             goto done;
         }
-    }
-    else {
+    } else {
         if (link(tmp.s, target) < 0) {
             err("Cannot install destination: %s", strerror(errno));
             goto done;
@@ -958,18 +758,18 @@ int doc_snapshot(Doc *doc, const char *file)
 static int diag_tree(const char *file, XmlTree *tree, Buf *list, int verbose)
 {
     const char *parts[] = {"content.xml", "styles.xml", "META-INF/manifest.xml", "meta.xml", "settings.xml"};
-    char *path = absolute(file);
+    char *path = odf_absolute(file);
     int i, problems = 0;
     char *args[] = {"unzip", "-Z1", path, NULL};
     memset(tree, 0, sizeof *tree);
-    if (!path || !child(NULL, args, list)) {
+    if (!path || !odf_child(NULL, args, list)) {
         fprintf(stderr, "Cannot read ZIP member list: %s\n", error_msg);
         free(path);
         return -1;
     }
     for (i = 0; i < 5; i++) {
         Buf buffer = {0};
-        if (extract(path, parts[i], &buffer)) {
+        if (odf_extract(path, parts[i], &buffer)) {
             int ok = tree_parse(tree, i, parts[i], buffer.s, buffer.n);
             if (verbose)
                 printf("%-25s %s\n", parts[i], ok ? "XML well-formed" : "XML ERROR");
@@ -993,8 +793,9 @@ static int check_first(const char *file)
     FILE *stream = fopen(file, "rb");
     int ok = 0;
     if (stream) {
-        if (fread(h, 1, 30, stream) == 30 && !memcmp(h, "PK\003\004", 4) && h[8] == 0 && h[9] == 0 && h[26] == 8 && h[27] == 0
-                && h[28] == 0 && h[29] == 0 && fread(name, 1, 8, stream) == 8 && !memcmp(name, "mimetype", 8))
+        if (fread(h, 1, 30, stream) == 30 && !memcmp(h, "PK\003\004", 4) && h[8] == 0 && h[9] == 0 && h[26] == 8 &&
+            h[27] == 0
+            && h[28] == 0 && h[29] == 0 && fread(name, 1, 8, stream) == 8 && !memcmp(name, "mimetype", 8))
             ok = 1;
         fclose(stream);
     }
@@ -1013,10 +814,10 @@ int package_check(const char *file)
         tree_free(&tree);
         return 1;
     }
-    path = absolute(file);
+    path = odf_absolute(file);
     {
         char *args[] = {"unzip", "-tqq", "-P", "", path, NULL};
-        if (child(NULL, args, NULL))
+        if (odf_child(NULL, args, NULL))
             puts("ZIP CRC test              OK");
         else {
             puts("ZIP CRC test              FAILED");
@@ -1029,7 +830,7 @@ int package_check(const char *file)
         puts("First stored mimetype     WARNING");
         n++;
     }
-    if (extract(path, "mimetype", &mime) && mime.n == strlen(MIME) && !memcmp(mime.s, MIME, mime.n))
+    if (odf_extract(path, "mimetype", &mime) && mime.n == strlen(MIME) && !memcmp(mime.s, MIME, mime.n))
         puts("ODT MIME type             OK");
     else {
         puts("ODT MIME type             ERROR");
@@ -1058,8 +859,9 @@ int package_check(const char *file)
     }
     problem = tree_diagnose(&tree, list.s, stdout);
     n += problem;
-    printf("\n%s (%d finding%s; not a full schema validation).\n", n ? "Review required" : "No problems detected",
-            n, n == 1 ? "" : "s");
+    printf("\n%s (%d finding%s; not a full schema validation).\n",
+        n ? "Review required" : "No problems detected",
+        n, n == 1 ? "" : "s");
     free(path);
     free(mime.s);
     free(list.s);
@@ -1088,16 +890,16 @@ int package_tree(const char *file)
 int package_raw(const char *file, const char *member)
 {
     Buf buffer = {0};
-    char *path = absolute(file);
+    char *path = odf_absolute(file);
     int ok = 0;
-    if (!member || (!strcmp(member, "content.xml") || !strcmp(member, "styles.xml") || !strcmp(member, "meta.xml") || !strcmp(member,
-                    "settings.xml") || !strcmp(member, "META-INF/manifest.xml"))) {
-        if (path && extract(path, member ? member : "content.xml", &buffer)) {
+    if (!member || (!strcmp(member, "content.xml") || !strcmp(member, "styles.xml") || !strcmp(member, "meta.xml") ||
+            !strcmp(member,
+                "settings.xml") || !strcmp(member, "META-INF/manifest.xml"))) {
+        if (path && odf_extract(path, member ? member : "content.xml", &buffer)) {
             fwrite(buffer.s, 1, buffer.n, stdout);
             ok = 1;
         }
-    }
-    else
+    } else
         err("Only standard XML member names are supported");
     if (!ok)
         fprintf(stderr, "Oddtext: %s\n", error_msg);
@@ -1111,7 +913,8 @@ static void recover_node(XmlTree *tree, size_t id, int intext)
 {
     XmlNode *node = &tree->n[id];
     size_t j;
-    int para = node->kind == XN_ELEMENT && (!strcmp(node->name, NS_TXT "|p") || !strcmp(node->name, NS_TXT "|h"));
+    int para = node->kind == XN_ELEMENT && (!strcmp(node->name, NS_TXT "|p") || !strcmp(node->name,
+            NS_TXT "|h"));
     if (para)
         intext = 1;
     if (intext) {
@@ -1141,11 +944,11 @@ int package_recover(const char *file)
 {
     XmlTree tree;
     Buf buffer = {0};
-    char *path = absolute(file);
+    char *path = odf_absolute(file);
     int ok;
     size_t i;
     memset(&tree, 0, sizeof tree);
-    if (!path || !extract(path, "content.xml", &buffer)) {
+    if (!path || !odf_extract(path, "content.xml", &buffer)) {
         fprintf(stderr, "Cannot extract content.xml: %s\n", error_msg);
         free(path);
         free(buffer.s);

@@ -8,7 +8,20 @@
 #define TP X(NS_STY,"text-properties")
 #define PP X(NS_STY,"paragraph-properties")
 enum {
-    V_FONT, V_SIZE, V_WEIGHT, V_ITALIC, V_UNDER, V_COLOUR, V_ALIGN, V_LENGTH, V_LINE, V_BREAK, V_KEEP, V_COUNT, V_TABS, V_POSITION
+    V_FONT,
+    V_SIZE,
+    V_WEIGHT,
+    V_ITALIC,
+    V_UNDER,
+    V_COLOUR,
+    V_ALIGN,
+    V_LENGTH,
+    V_LINE,
+    V_BREAK,
+    V_KEEP,
+    V_COUNT,
+    V_TABS,
+    V_POSITION
 };
 const PropDef propdefs[P_N] = {
     {"Font family", TP, X(NS_STY, "font-name"), V_FONT, 0},
@@ -46,13 +59,15 @@ static int eq(const char *a, const char *b)
 /* Check whether a style belongs to the active source revision. */
 int style_in_source(Doc *doc, const Style *style)
 {
-    return (style->part != 0 || style->generated || style->source == doc->source) && style_active(doc, style->version);
+    return (style->part != 0 || style->generated || style->source == doc->source) && style_active(doc,
+        style->version);
 }
 
 /* Check whether a font face belongs to the active source revision. */
 int face_in_source(Doc *doc, const Face *face)
 {
-    return (face->part != 0 || face->generated || face->source == doc->source) && style_active(doc, face->version);
+    return (face->part != 0 || face->generated || face->source == doc->source) && style_active(doc,
+        face->version);
 }
 
 /* Test whether a style is visible in the current revision. */
@@ -84,37 +99,43 @@ const char *style_xml(Doc *doc, size_t *len)
 /* Look up a style by name and family. */
 Style *style_find(Doc *doc, const char *name, const char *family)
 {
-    size_t i=doc->ns;
-    Style *fallback=NULL;
-    int shared_seen=0;
-    while(i--) {
-        Style *style=&doc->styles[i];
-        if(!style_in_source(doc,style)||!eq(style->name,name)||!eq(style->family,family)) continue;
-        if(style->part==0) return style->deleted?NULL:style;
-        if(!shared_seen) {
-            shared_seen=1;
-            if(!style->deleted) fallback=style;
+    size_t i = doc->ns;
+    Style *fallback = NULL;
+    int shared_seen = 0;
+    while (i--) {
+        Style *style = &doc->styles[i];
+        if (!style_in_source(doc, style) || !eq(style->name, name) || !eq(style->family, family))
+            continue;
+        if (style->part == 0)
+            return style->deleted ? NULL : style;
+        if (!shared_seen) {
+            shared_seen = 1;
+            if (!style->deleted)
+                fallback = style;
         }
     }
     return fallback;
 }
 
 /* Locate the most recent definition (or tombstone) in a specific part. */
-static Style *find_part(Doc *doc,const char *name,const char *family,int part)
+static Style *find_part(Doc *doc, const char *name, const char *family, int part)
 {
-    size_t i=doc->ns;
-    Style *fallback=NULL;
-    int shared_seen=0;
-    while(i--) {
-        Style *style=&doc->styles[i];
-        if(!style_in_source(doc,style)||!eq(style->name,name)||!eq(style->family,family)) continue;
-        if(style->part==part) return style->deleted?NULL:style;
-        if(!shared_seen) {
-            shared_seen=1;
-            if(!style->deleted) fallback=style;
+    size_t i = doc->ns;
+    Style *fallback = NULL;
+    int shared_seen = 0;
+    while (i--) {
+        Style *style = &doc->styles[i];
+        if (!style_in_source(doc, style) || !eq(style->name, name) || !eq(style->family, family))
+            continue;
+        if (style->part == part)
+            return style->deleted ? NULL : style;
+        if (!shared_seen) {
+            shared_seen = 1;
+            if (!style->deleted)
+                fallback = style;
         }
     }
-    return part==0?fallback:NULL;
+    return part == 0 ? fallback : NULL;
 }
 
 /* Create and initialise a style record in the document index. */
@@ -225,17 +246,20 @@ static Property *property(Style *style, const char *elem, const char *key)
 
 /* Reset the exact local property, including its alternate font-family
  * encoding, rather than replacing it with an application default. */
-static int property_matches(const Property *p,int id)
+static int property_matches(const Property *p, int id)
 {
-    return eq(p->element,propdefs[id].element) &&
-        (eq(p->key,propdefs[id].key)||(id==P_FONT&&eq(p->key,X(NS_FO,"font-family"))));
+    return eq(p->element, propdefs[id].element) &&
+        (eq(p->key, propdefs[id].key) || (id == P_FONT && eq(p->key, X(NS_FO, "font-family"))));
 }
 
-int style_has_local(const Style *style,int id)
+int style_has_local(const Style *style, int id)
 {
     size_t i;
-    if(!style||id<0||id>=P_N) return 0;
-    for(i=0;i<style->nprop;i++) if(property_matches(&style->prop[i],id)) return 1;
+    if (!style || id < 0 || id >= P_N)
+        return 0;
+    for (i = 0; i < style->nprop; i++)
+        if (property_matches(&style->prop[i], id))
+            return 1;
     return 0;
 }
 
@@ -296,8 +320,9 @@ static void apply(Doc *doc, Style *style, int id, Resolved *resolved, int depth)
     }
     if (id == P_FONT && resolved->value) {
         size_t n = strlen(resolved->value);
-        if (n >= 2 && ((resolved->value[0] == '\'' && resolved->value[n - 1] == '\'') || (resolved->value[0] == '"' && resolved->value[n - 1] == '"'))
-                && n - 2 < sizeof resolved->display) {
+        if (n >= 2 && ((resolved->value[0] == '\'' && resolved->value[n - 1] == '\'') || (resolved->value[0] == '"' &&
+                    resolved->value[n - 1] == '"'))
+            && n - 2 < sizeof resolved->display) {
             memcpy(resolved->display, resolved->value + 1, n - 2);
             resolved->display[n - 2] = 0;
         } else
@@ -425,17 +450,18 @@ static const char *rv(const Resolved *resolved)
 /* Build a human-readable summary of effective formatting. */
 void style_summary(Doc *doc, const Block *block, unsigned path, Buf *out, int detail)
 {
-    Resolved font = style_resolve(doc, block, path, P_FONT), size = style_resolve(doc, block, path, P_SIZE), weight = style_resolve(doc,
-            block, path, P_WEIGHT), ital = style_resolve(doc, block, path, P_ITALIC), under = style_resolve(doc, block,
-                path, P_UNDER), strike = style_resolve(doc, block, path, P_STRIKE), pos = style_resolve(doc, block, path, P_POSITION), align = style_resolve(doc, block, path, P_ALIGN);
+    Resolved font = style_resolve(doc, block, path, P_FONT), size = style_resolve(doc, block, path, P_SIZE),
+             weight = style_resolve(doc,
+                 block, path, P_WEIGHT), ital = style_resolve(doc, block, path, P_ITALIC), under = style_resolve(doc,
+                 block,
+                 path, P_UNDER), strike = style_resolve(doc, block, path, P_STRIKE), pos = style_resolve(doc, block, path,
+                 P_POSITION), align = style_resolve(doc, block, path, P_ALIGN);
     if (path_atom(doc, path)) {
         str(out, "Protected inline object");
-    }
-    else if (path) {
+    } else if (path) {
         str(out, "Span ");
         str(out, style_display(doc, doc->paths[path].name, "text"));
-    }
-    else {
+    } else {
         if (block->heading)
             fmt(out, "H%d ", block->heading);
         str(out, style_display(doc, block->style, "paragraph"));
@@ -454,7 +480,8 @@ void style_summary(Doc *doc, const Block *block, unsigned path, Buf *out, int de
         str(out, " | underline");
     if (strike.value && !eq(strike.value, "none"))
         str(out, " | strike");
-    if (pos.value && strcmp(pos.value,"0% 100%")) fmt(out," | position %s",pos.value);
+    if (pos.value && strcmp(pos.value, "0% 100%"))
+        fmt(out, " | position %s", pos.value);
     if (!path && align.value)
         fmt(out, " | %s", align.value);
     if (font.unresolved || size.unresolved)
@@ -481,26 +508,39 @@ static int oneof(const char *s, const char *list)
 /* ODF text-position has a baseline shift followed by an optional size
  * percentage. Keyword super/sub use traditional approximate shifts for
  * native rendering; the actual ODF keyword is retained for other editors. */
-int style_position(const char *value,double *rise,double *scale)
+int style_position(const char *value, double *rise, double *scale)
 {
-    const char *p=value;
+    const char *p = value;
     char *end;
-    double r=0,s=100;
-    if(!p) {*rise=0;*scale=1;return 1;}
-    if(!strncmp(p,"super",5)&&(p[5]==0||p[5]==' ')) {r=33;p+=5;}
-    else if(!strncmp(p,"sub",3)&&(p[3]==0||p[3]==' ')) {r=-25;p+=3;}
-    else {
-        r=strtod(p,&end);
-        if(end==p||*end!='%'||!isfinite(r)||r < -100||r > 100) return 0;
-        p=end+1;
+    double r = 0, s = 100;
+    if (!p) {
+        *rise = 0;
+        *scale = 1;
+        return 1;
     }
-    if(*p) {
-        if(*p!=' ') return 0;
-        while(*p==' ') p++;
-        s=strtod(p,&end);
-        if(end==p||strcmp(end,"%")||!isfinite(s)||s<10||s>200) return 0;
+    if (!strncmp(p, "super", 5) && (p[5] == 0 || p[5] == ' ')) {
+        r = 33;
+        p += 5;
+    } else if (!strncmp(p, "sub", 3) && (p[3] == 0 || p[3] == ' ')) {
+        r = -25;
+        p += 3;
+    } else {
+        r = strtod(p, &end);
+        if (end == p || *end != '%' || !isfinite(r) || r < -100 || r > 100)
+            return 0;
+        p = end + 1;
     }
-    *rise=r/100;*scale=s/100;
+    if (*p) {
+        if (*p != ' ')
+            return 0;
+        while (*p == ' ')
+            p++;
+        s = strtod(p, &end);
+        if (end == p || strcmp(end, "%") || !isfinite(s) || s < 10 || s > 200)
+            return 0;
+    }
+    *rise = r / 100;
+    *scale = s / 100;
     return 1;
 }
 
@@ -545,7 +585,8 @@ int style_value_valid(int id, const char *value)
         return oneof(value, "start|end|left|right|center|justify");
     case V_LENGTH:
         v = points(value, &ok);
-        return ok && v > -10000 && v < 10000 && (id == P_FIRST || id == P_LEFT || id == P_RIGHT || (id == P_TAB_DISTANCE ? v > 0 : v >= 0));
+        return ok && v > -10000 && v < 10000 && (id == P_FIRST || id == P_LEFT || id == P_RIGHT ||
+            (id == P_TAB_DISTANCE ? v > 0 : v >= 0));
     case V_LINE:
         if (eq(value, "normal"))
             return 1;
@@ -559,7 +600,10 @@ int style_value_valid(int id, const char *value)
     case V_KEEP:
         return oneof(value, "auto|always");
     case V_POSITION:
-        { double rise,scale; return style_position(value,&rise,&scale); }
+        {
+            double rise, scale;
+            return style_position(value, &rise, &scale);
+        }
     case V_TABS:
         {
             TabSet set;
@@ -567,7 +611,7 @@ int style_value_valid(int id, const char *value)
         }
     case V_COUNT:
         for (i = 0; value[i]; i++)
-            if (!isdigit((unsigned char)value[i]))
+            if (!isdigit((unsigned char) value[i]))
                 return 0;
         v = strtod(value, &e);
         return !*e && v >= 1 && v <= 100;
@@ -585,12 +629,13 @@ static char *fontref(Doc *doc, const char *font)
         size_t n = strlen(f);
         if (doc->faces[i].version || !face_in_source(doc, &doc->faces[i]))
             continue;
-        if (eq(f, font) || (n == strlen(font) + 2 && ((f[0] == '\'' && f[n - 1] == '\'') || (f[0] == '"' && f[n - 1] == '"'))
-                    && !strncmp(f + 1, font, n - 2)))
+        if (eq(f, font) || (n == strlen(font) + 2 && ((f[0] == '\'' && f[n - 1] == '\'') || (f[0] == '"' &&
+                        f[n - 1] == '"'))
+                && !strncmp(f + 1, font, n - 2)))
             return xs(doc->faces[i].name);
     }
     do {
-        snprintf(name, sizeof name, "Oddtext_Font_%u",++doc->serial);
+        snprintf(name, sizeof name, "Oddtext_Font_%u", ++doc->serial);
     } while (face_family(doc, name, 0));
     {
         Buf buffer = {0};
@@ -608,7 +653,7 @@ static void new_name(Doc *doc, char *name, size_t n, const char *family)
 {
     size_t i;
     do {
-        snprintf(name, n, "Oddtext_%s_%u", eq(family, "paragraph") ? "P" : "T",++doc->serial);
+        snprintf(name, n, "Oddtext_%s_%u", eq(family, "paragraph") ? "P" : "T", ++doc->serial);
         for (i = 0; i < doc->ns; i++)
             if (eq(doc->styles[i].name, name))
                 break;
@@ -616,12 +661,13 @@ static void new_name(Doc *doc, char *name, size_t n, const char *family)
 }
 
 /* Construct XML for a generated style definition. */
-static void make_raw(Buf *raw, const char *name, const char *parent, const char *family, int id, const char *value)
+static void make_raw(Buf *raw, const char *name, const char *parent, const char *family, int id,
+    const char *value)
 {
     Buf buffer = {0}, b = {0};
     const char *el = xml_short(propdefs[id].element, &buffer), *key = xml_short(propdefs[id].key, &b);
     fmt(raw, "<style:style xmlns:style=\"" NS_STY "\" xmlns:fo=\"" NS_FO "\" style:name=\"%s\" style:family=\"%s\"",
-            name, family);
+        name, family);
     if (*parent) {
         str(raw, " style:parent-style-name=\"");
         escxml(raw, parent);
@@ -655,11 +701,15 @@ static Style *gen_style(Doc *doc, const char *family, const char *base, int id, 
     size_t i, old_index = old ? (size_t)(old - doc->styles) : NO_NODE;
     char *parent = xs(clone && old ? old->parent : base);
     if (!clone) {
-        if(!v) {free(parent);return NULL;}
+        if (!v) {
+            free(parent);
+            return NULL;
+        }
         for (i = 0; i < doc->ns; i++) {
             Style *q = &doc->styles[i];
-            if (q->generated && style_find(doc, q->name, family) == q && eq(q->family, family) && eq(q->parent, parent) && q->nprop == 1
-                    && eq(q->prop[0].key, propdefs[id].key) && eq(q->prop[0].value, v)) {
+            if (q->generated && style_find(doc, q->name, family) == q && eq(q->family, family) && eq(q->parent, parent) &&
+                q->nprop == 1
+                && eq(q->prop[0].key, propdefs[id].key) && eq(q->prop[0].value, v)) {
                 free(v);
                 free(parent);
                 return q;
@@ -669,7 +719,8 @@ static Style *gen_style(Doc *doc, const char *family, const char *base, int id, 
     new_name(doc, name, sizeof name, family);
     if (clone) {
         char *reuse = NULL;
-        if (!tree_clone_style(doc, base, family, name, propdefs[id].element, propdefs[id].key, v, &raw, &reuse)) {
+        if (!tree_clone_style(doc, base, family, name, propdefs[id].element, propdefs[id].key, v, &raw,
+                &reuse)) {
             free(v);
             free(parent);
             return NULL;
@@ -677,10 +728,14 @@ static Style *gen_style(Doc *doc, const char *family, const char *base, int id, 
         if (reuse) {
             Style *existing = style_find(doc, reuse, family);
             free(reuse);
-            if (existing) { free(v); free(parent); free(raw.s); return existing; }
+            if (existing) {
+                free(v);
+                free(parent);
+                free(raw.s);
+                return existing;
+            }
         }
-    }
-    else
+    } else
         make_raw(&raw, name, parent, family, id, v);
     style = style_make(doc, name, parent, family);
     style->part = 0;
@@ -690,10 +745,11 @@ static Style *gen_style(Doc *doc, const char *family, const char *base, int id, 
     if (clone && old_index != NO_NODE) {
         old = &doc->styles[old_index];
         for (i = 0; i < old->nprop; i++)
-            if(v||!property_matches(&old->prop[i],id))
+            if (v || !property_matches(&old->prop[i], id))
                 style_property(style, old->prop[i].element, old->prop[i].key, old->prop[i].value);
     }
-    if(v) style_property(style, propdefs[id].element, propdefs[id].key, v);
+    if (v)
+        style_property(style, propdefs[id].element, propdefs[id].key, v);
     free(v);
     free(parent);
     return style;
@@ -709,7 +765,7 @@ int style_edit_para(Doc *doc, size_t idx, int id, const char *value)
         err("Protected paragraph");
         return 0;
     }
-    if (id<0||id>=P_N||(value&&!style_value_valid(id, value))) {
+    if (id < 0 || id >= P_N || (value && !style_value_valid(id, value))) {
         err("Invalid property value");
         return 0;
     }
@@ -718,11 +774,12 @@ int style_edit_para(Doc *doc, size_t idx, int id, const char *value)
         err("Unresolved paragraph style; choose a known style first");
         return 0;
     }
-    if(!value) {
+    if (!value) {
         /* A named style or inherited value is not a local override. */
-        if(!old||!old->automatic||!style_has_local(old,id)) return 1;
-        if (old->simple_overlay && old->nprop==1)
-            return doc_restyle(doc,idx,old->parent,block->heading);
+        if (!old || !old->automatic || !style_has_local(old, id))
+            return 1;
+        if (old->simple_overlay && old->nprop == 1)
+            return doc_restyle(doc, idx, old->parent, block->heading);
     }
     if (old && old->automatic) {
         if (old->part != 0) {
@@ -734,7 +791,8 @@ int style_edit_para(Doc *doc, size_t idx, int id, const char *value)
     s = gen_style(doc, "paragraph", block->style, id, value, clone);
     if (!s)
         return 0;
-    if(!strcmp(block->style,s->name)) return 1;
+    if (!strcmp(block->style, s->name))
+        return 1;
     return doc_restyle(doc, idx, s->name, block->heading);
 }
 
@@ -770,44 +828,61 @@ unsigned style_edit_char(Doc *doc, unsigned path, int id, const char *value)
  * keeping named styles and independent character formatting. Path markup
  * is canonical text:span; imported spans with extra attributes are locked
  * by the projection. */
-static int reset_char_path(Doc *doc,unsigned path,int id,unsigned *result,int depth)
+static int reset_char_path(Doc *doc, unsigned path, int id, unsigned *result, int depth)
 {
     unsigned parent;
     Style *style;
     const char *name;
-    Buf open={0};
-    if(!path) {*result=0;return 1;}
-    if(depth>256||path>=doc->np||doc->paths[path].atom) {
-        err("Protected inline structure");return 0;
+    Buf open = {0};
+    if (!path) {
+        *result = 0;
+        return 1;
     }
-    if(!reset_char_path(doc,doc->paths[path].parent,id,&parent,depth+1)) return 0;
-    name=doc->paths[path].name;
-    style=*name?style_find(doc,name,"text"):NULL;
-    if(*name&&!style) {err("Unresolved character style");return 0;}
-    if(style&&style->automatic&&style_has_local(style,id)) {
-        if(style->part!=0) {err("Automatic style is outside content.xml");return 0;}
-        if(style->simple_overlay&&style->nprop==1&&!*style->parent) {
-            *result=parent;return 1;
+    if (depth > 256 || path >= doc->np || doc->paths[path].atom) {
+        err("Protected inline structure");
+        return 0;
+    }
+    if (!reset_char_path(doc, doc->paths[path].parent, id, &parent, depth + 1))
+        return 0;
+    name = doc->paths[path].name;
+    style = *name ? style_find(doc, name, "text") : NULL;
+    if (*name && !style) {
+        err("Unresolved character style");
+        return 0;
+    }
+    if (style && style->automatic && style_has_local(style, id)) {
+        if (style->part != 0) {
+            err("Automatic style is outside content.xml");
+            return 0;
         }
-        style=gen_style(doc,"text",name,id,NULL,1);
-        if(!style) return 0;
-        name=style->name;
+        if (style->simple_overlay && style->nprop == 1 && !*style->parent) {
+            *result = parent;
+            return 1;
+        }
+        style = gen_style(doc, "text", name, id, NULL, 1);
+        if (!style)
+            return 0;
+        name = style->name;
     }
-    if(parent==doc->paths[path].parent&&!strcmp(name,doc->paths[path].name)) {
-        *result=path;return 1;
+    if (parent == doc->paths[path].parent && !strcmp(name, doc->paths[path].name)) {
+        *result = path;
+        return 1;
     }
-    str(&open,"<text:span xmlns:text=\"" NS_TXT "\" text:style-name=\"");
-    escxml(&open,name);
-    str(&open,"\">");
-    *result=pathadd(doc,parent,open.s,"</text:span>",name);
+    str(&open, "<text:span xmlns:text=\"" NS_TXT "\" text:style-name=\"");
+    escxml(&open, name);
+    str(&open, "\">");
+    *result = pathadd(doc, parent, open.s, "</text:span>", name);
     free(open.s);
     return 1;
 }
 
-int style_reset_char(Doc *doc,unsigned path,int id,unsigned *result)
+int style_reset_char(Doc *doc, unsigned path, int id, unsigned *result)
 {
-    if(id<0||id>=P_N||propdefs[id].para) {err("Not a character property");return 0;}
-    return reset_char_path(doc,path,id,result,0);
+    if (id < 0 || id >= P_N || propdefs[id].para) {
+        err("Not a character property");
+        return 0;
+    }
+    return reset_char_path(doc, path, id, result, 0);
 }
 
 /* Copy effective, supported formatting without importing source-specific
@@ -816,12 +891,35 @@ int style_reset_char(Doc *doc,unsigned path,int id,unsigned *result)
  * Explicit normal weight/style and no underline prevent destination defaults
  * from accidentally emphasis-formatting an unformatted source run. */
 char *style_transfer(Doc *dst, Doc *src, const Block *block, unsigned path,
-        int para, int *approx)
+    int para, int *approx)
 {
     const char *family = para ? "paragraph" : "text";
-    const char *defaults[P_N] = {NULL, NULL, "normal", "normal", "none",
-        "#000000", "transparent", "start", "0pt", "0pt", "0pt", "0pt",
-        "0pt", "normal", "auto", "auto", NULL, NULL, NULL, NULL, "36pt", "none", "none", "0% 100%"};
+    const char *defaults[P_N] = {
+        NULL,
+        NULL,
+        "normal",
+        "normal",
+        "none",
+        "#000000",
+        "transparent",
+        "start",
+        "0pt",
+        "0pt",
+        "0pt",
+        "0pt",
+        "0pt",
+        "normal",
+        "auto",
+        "auto",
+        NULL,
+        NULL,
+        NULL,
+        NULL,
+        "36pt",
+        "none",
+        "none",
+        "0% 100%"
+    };
     char *values[P_N] = {0};
     size_t i, j, count = 0;
     int pass, id;
@@ -835,17 +933,24 @@ char *style_transfer(Doc *dst, Doc *src, const Block *block, unsigned path,
             continue;
         r = style_resolve(src, block, path, id);
         v = r.value;
-        if (r.unresolved) *approx = 1;
-        if (id == P_FONT && *r.display) v = r.display;
+        if (r.unresolved)
+            *approx = 1;
+        if (id == P_FONT && *r.display)
+            v = r.display;
         if (id == P_SIZE && v) {
-            if (r.absolute) v = r.display;
-            else { v = NULL; *approx = 1; }
+            if (r.absolute)
+                v = r.display;
+            else {
+                v = NULL;
+                *approx = 1;
+            }
         }
         if (v && !style_value_valid(id, v)) {
             v = NULL;
             *approx = 1;
         }
-        if (!v) v = defaults[id];
+        if (!v)
+            v = defaults[id];
         if (v) {
             values[id] = xs(v);
             count++;
@@ -856,14 +961,16 @@ char *style_transfer(Doc *dst, Doc *src, const Block *block, unsigned path,
     for (i = 0; i < dst->ns; i++) {
         Style *q = &dst->styles[i];
         if (!q->transferred || *q->parent || !eq(q->family, family) ||
-                q->nprop != count || !style_in_source(dst, q))
+            q->nprop != count || !style_in_source(dst, q))
             continue;
         for (id = 0; id < P_N; id++) {
             Property *p;
-            if (!values[id]) continue;
+            if (!values[id])
+                continue;
             p = property(q, propdefs[id].element,
-                    id == P_FONT ? X(NS_FO, "font-family") : propdefs[id].key);
-            if (!p || !eq(p->value, values[id])) break;
+                id == P_FONT ? X(NS_FO, "font-family") : propdefs[id].key);
+            if (!p || !eq(p->value, values[id]))
+                break;
         }
         if (id == P_N) {
             result = xs(q->name);
@@ -871,14 +978,17 @@ char *style_transfer(Doc *dst, Doc *src, const Block *block, unsigned path,
         }
     }
     new_name(dst, name, sizeof name, family);
-    fmt(&raw, "<style:style xmlns:style=\"" NS_STY "\" xmlns:fo=\"" NS_FO "\" style:name=\"%s\" style:family=\"%s\">", name, family);
+    fmt(&raw, "<style:style xmlns:style=\"" NS_STY "\" xmlns:fo=\"" NS_FO "\" style:name=\"%s\" style:family=\"%s\">", name,
+        family);
     /* Paragraph properties precede text properties in ODF. */
     for (pass = 1; pass >= 0; pass--) {
         const char *element = pass ? "style:paragraph-properties" : "style:text-properties";
         int any = 0;
         for (id = 0; id < P_N; id++)
-            if (values[id] && propdefs[id].para == pass) any = 1;
-        if (!any) continue;
+            if (values[id] && propdefs[id].para == pass)
+                any = 1;
+        if (!any)
+            continue;
         fmt(&raw, "<%s", element);
         for (id = 0; id < P_N; id++) {
             Buf tmp = {0};
@@ -908,7 +1018,7 @@ char *style_transfer(Doc *dst, Doc *src, const Block *block, unsigned path,
     for (j = 0; j < P_N; j++)
         if (values[j])
             style_property(style, propdefs[j].element,
-                    j == P_FONT ? X(NS_FO, "font-family") : propdefs[j].key, values[j]);
+                j == P_FONT ? X(NS_FO, "font-family") : propdefs[j].key, values[j]);
     result = xs(name);
 done:
     for (id = 0; id < P_N; id++)
@@ -957,11 +1067,15 @@ int style_edit_named(Doc *doc, const char *name, const char *family, int id, con
         err("Choose a shared style in styles.xml");
         return 0;
     }
-    if (id<0||id>=P_N||(value&&!style_value_valid(id, value)) || (!eq(family, "paragraph") && propdefs[id].para)) {
+    if (id < 0 || id >= P_N || (value && !style_value_valid(id, value)) || (!eq(family, "paragraph") &&
+            propdefs[id].para)) {
         err("Invalid property for this style");
         return 0;
     }
-    if(!value&&!style_has_local(old,id)) {err("Property is already inherited");return 0;}
+    if (!value && !style_has_local(old, id)) {
+        err("Property is already inherited");
+        return 0;
+    }
     oldidx = old ? (size_t)(old - doc->styles) : NO_NODE;
     if (value && id == P_FONT) {
         char newface[80];
@@ -969,19 +1083,20 @@ int style_edit_named(Doc *doc, const char *name, const char *family, int id, con
         str(&quoted, value);
         str(&quoted, "'");
         for (i = 0; i < doc->nf; i++)
-            if (doc->faces[i].part == 1 && style_active(doc, doc->faces[i].version) && (eq(doc->faces[i].family, value) || eq(doc->faces[i].family,
-                            quoted.s))) {
+            if (doc->faces[i].part == 1 && style_active(doc, doc->faces[i].version) && (eq(doc->faces[i].family, value) ||
+                    eq(doc->faces[i].family,
+                        quoted.s))) {
                 v = xs(doc->faces[i].name);
                 break;
             }
         if (!v) {
             do {
-                snprintf(newface, sizeof newface, "Oddtext_Font_%u",++doc->serial);
+                snprintf(newface, sizeof newface, "Oddtext_Font_%u", ++doc->serial);
             } while (face_family(doc, newface, 0));
             v = xs(newface);
             addface = 1;
         }
-    } else if(value)
+    } else if (value)
         v = xs(value);
     if (!tree_edit_named(doc, name, family, propdefs[id].element, propdefs[id].key, v, &xml))
         goto fail;
@@ -1004,9 +1119,10 @@ int style_edit_named(Doc *doc, const char *name, const char *family, int id, con
     s->version = version;
     old = oldidx == NO_NODE ? NULL : &doc->styles[oldidx];
     for (i = 0; old && i < old->nprop; i++)
-        if(value||!property_matches(&old->prop[i],id))
+        if (value || !property_matches(&old->prop[i], id))
             style_property(s, old->prop[i].element, old->prop[i].key, old->prop[i].value);
-    if(v) style_property(s, propdefs[id].element, propdefs[id].key, v);
+    if (v)
+        style_property(s, propdefs[id].element, propdefs[id].key, v);
     if (addface) {
         face_add(doc, v, quoted.s, 1, 0);
         doc->faces[doc->nf - 1].version = version;
@@ -1024,41 +1140,49 @@ fail:
 /* Rename a common style's visible label, or remove an unused definition.
  * A tombstone shadows the deleted record only in this history branch,
  * allowing ordinary undo/redo without changing existing style identities. */
-int style_manage_named(Doc *doc,const char *name,const char *family,const char *label)
+int style_manage_named(Doc *doc, const char *name, const char *family, const char *label)
 {
-    Style *old=find_part(doc,name,family,1),*s;
-    size_t i,idx;
-    Buf xml={0};
-    if(doc->tracked||!*name||!old||old->automatic||style_find(doc,name,family)!=old) {
-        err("Choose an unambiguous common named style");return 0;
+    Style *old = find_part(doc, name, family, 1), *s;
+    size_t i, idx;
+    Buf xml = {0};
+    if (doc->tracked || !*name || !old || old->automatic || style_find(doc, name, family) != old) {
+        err("Choose an unambiguous common named style");
+        return 0;
     }
-    idx=old-doc->styles;
-    if(label) {
-        if(!*label||strlen(label)>80||strspn(label," ")==strlen(label)) {
-            err("Enter a style name of 1-80 bytes");return 0;
+    idx = old - doc->styles;
+    if (label) {
+        if (!*label || strlen(label) > 80 || strspn(label, " ") == strlen(label)) {
+            err("Enter a style name of 1-80 bytes");
+            return 0;
         }
-        for(i=0;label[i];i++) if((unsigned char)label[i]<32||label[i]==127) {
-            err("Invalid style name");return 0;
-        }
-        for(i=0;i<doc->ns;i++) {
-            s=&doc->styles[i];
-            if(s!=old&&eq(s->family,family)&&style_find(doc,s->name,family)==s&&
-                    (eq(s->name,label)||eq(s->display,label))) {
-                err("A style with that name already exists");return 0;
+        for (i = 0; label[i]; i++)
+            if ((unsigned char) label[i] < 32 || label[i] == 127) {
+                err("Invalid style name");
+                return 0;
+            }
+        for (i = 0; i < doc->ns; i++) {
+            s = &doc->styles[i];
+            if (s != old && eq(s->family, family) && style_find(doc, s->name, family) == s &&
+                (eq(s->name, label) || eq(s->display, label))) {
+                err("A style with that name already exists");
+                return 0;
             }
         }
     }
-    if(!tree_manage_named(doc,name,family,label,&xml)||!doc_style_revision(doc,&xml)) {
-        free(xml.s);return 0;
+    if (!tree_manage_named(doc, name, family, label, &xml) || !doc_style_revision(doc, &xml)) {
+        free(xml.s);
+        return 0;
     }
-    s=style_make(doc,name,old->parent,family);
-    old=&doc->styles[idx];
+    s = style_make(doc, name, old->parent, family);
+    old = &doc->styles[idx];
     free(s->display);
-    s->display=xs(label?label:old->display);
-    s->part=1;s->version=doc->version;s->deleted=label==NULL;
-    if(label)
-        for(i=0;i<old->nprop;i++)
-            style_property(s,old->prop[i].element,old->prop[i].key,old->prop[i].value);
+    s->display = xs(label ? label : old->display);
+    s->part = 1;
+    s->version = doc->version;
+    s->deleted = label == NULL;
+    if (label)
+        for (i = 0; i < old->nprop; i++)
+            style_property(s, old->prop[i].element, old->prop[i].key, old->prop[i].value);
     return 1;
 }
 
@@ -1090,14 +1214,16 @@ int style_create_named(Doc *doc, const char *label, const char *family, const ch
             err("Invalid style name");
             goto done;
         }
-        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.')
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-' ||
+            c == '.')
             add(&name, label + i, 1);
         else
             fmt(&name, "_%02x_", (unsigned) c);
     }
     for (i = 0; i < doc->ns; i++) {
         s = &doc->styles[i];
-        if (eq(s->family, family) && style_find(doc,s->name,family)==s && (eq(s->name, name.s) || eq(s->display, label))) {
+        if (eq(s->family, family) && style_find(doc, s->name, family) == s && (eq(s->name, name.s) || eq(s->display,
+                    label))) {
             err("A style with that name already exists");
             goto done;
         }
@@ -1128,7 +1254,8 @@ int style_create_named(Doc *doc, const char *label, const char *family, const ch
             group = i;
             break;
         }
-        if (at == NO_NODE && (tree_is(&tree, i, X(NS_OFF, "automatic-styles")) || tree_is(&tree, i, X(NS_OFF, "master-styles"))))
+        if (at == NO_NODE && (tree_is(&tree, i, X(NS_OFF, "automatic-styles")) || tree_is(&tree, i, X(NS_OFF,
+                        "master-styles"))))
             at = tree.n[i].start;
     }
     str(&decl, "<style:style xmlns:style=\"" NS_STY "\" style:name=\"");

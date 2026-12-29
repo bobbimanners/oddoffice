@@ -1,5 +1,5 @@
 /* Filesystem paths and directory enumeration for the file chooser. */
-#include "oddtext.h"
+#include "odf.h"
 #include "filelist.h"
 #include <dirent.h>
 #include <unistd.h>
@@ -105,7 +105,7 @@ int filelist_load(FileList *file_list, const char *dir, int all, int hidden, cha
         return 0;
     }
     entry(&tmp, "..", 1, 0);
-    for (;;) {
+    for (; ;) {
         struct stat st;
         char *p;
         size_t n;
@@ -130,10 +130,17 @@ int filelist_load(FileList *file_list, const char *dir, int all, int hidden, cha
         if (!isdir && !S_ISREG(st.st_mode))
             continue;
         n = strlen(de->d_name);
-        if (!isdir && all == 0 && (n < 4 || (strcasecmp(de->d_name + n - 4, ".odt") && strcasecmp(de->d_name + n - 4, ".txt"))))
+        if (!isdir && all == 0 && (n < 4 || (strcasecmp(de->d_name + n - 4, ".odt") && strcasecmp(de->d_name + n - 4,
+                        ".txt"))))
             continue;
-        if (!isdir && all == 2 && !((n >= 4 && (!strcasecmp(de->d_name+n-4, ".png") || !strcasecmp(de->d_name+n-4, ".jpg"))) ||
-                    (n >= 5 && !strcasecmp(de->d_name+n-5, ".jpeg"))))
+        if (!isdir && all == 2 && !((n >= 4 && (!strcasecmp(de->d_name + n - 4, ".png") || !strcasecmp(de->d_name + n - 4,
+                            ".jpg"))) ||
+                (n >= 5 && !strcasecmp(de->d_name + n - 5, ".jpeg"))))
+            continue;
+        if (!isdir && all == 3 && (n < 4 || strcasecmp(de->d_name + n - 4, ".ods")))
+            continue;
+        if (!isdir && all == 4 && (n < 4 || (strcasecmp(de->d_name + n - 4, ".csv") && strcasecmp(de->d_name + n - 4,
+                        ".tsv"))))
             continue;
         if (tmp.n >= FILELIST_LIMIT) {
             tmp.truncated = 1;

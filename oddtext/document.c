@@ -14,7 +14,8 @@ static int eq(const char *a, const char *b)
 unsigned glyph_bits(Doc *doc, const Block *block, unsigned path)
 {
     Resolved weight = style_resolve(doc, block, path, P_WEIGHT), i = style_resolve(doc, block, path, P_ITALIC),
-             underline = style_resolve(doc, block, path, P_UNDER), strike = style_resolve(doc, block, path, P_STRIKE),
+             underline = style_resolve(doc, block, path, P_UNDER), strike = style_resolve(doc, block, path,
+                 P_STRIKE),
              position = style_resolve(doc, block, path, P_POSITION);
     double rise, scale;
     unsigned bits = 0;
@@ -26,9 +27,11 @@ unsigned glyph_bits(Doc *doc, const Block *block, unsigned path)
         bits |= UNDER;
     if (strike.value && !eq(strike.value, "none"))
         bits |= STRIKE;
-    if(position.value && style_position(position.value,&rise,&scale)) {
-        if(rise>0) bits|=SUPER;
-        else if(rise<0) bits|=SUB;
+    if (position.value && style_position(position.value, &rise, &scale)) {
+        if (rise > 0)
+            bits |= SUPER;
+        else if (rise < 0)
+            bits |= SUB;
     }
     return bits;
 }
@@ -50,8 +53,9 @@ unsigned pathadd(Doc *doc, unsigned parent, const char *open, const char *close,
     Path *path;
     for (i = 1; i < doc->np; i++) {
         path = &doc->paths[i];
-        if (!path->atom && path->parent == parent && eq(path->open, open) && eq(path->close, close) && eq(path->name,
-                    name))
+        if (!path->atom && path->parent == parent && eq(path->open, open) && eq(path->close, close) &&
+            eq(path->name,
+                name))
             return (unsigned) i;
     }
     if (doc->np == doc->cp) {
@@ -159,15 +163,15 @@ size_t doc_atom_node(Doc *doc, const Block *block, unsigned atom)
     size_t i, len;
     const char *raw;
     if (!tree || block->node == NO_NODE || block->node >= tree->count ||
-            !atom || atom >= doc->np || !doc->paths[atom].atom)
+        !atom || atom >= doc->np || !doc->paths[atom].atom)
         return NO_NODE;
     raw = doc->paths[atom].open;
     len = strlen(raw);
     for (i = tree->n[block->node].first; i != NO_NODE; i = tree->n[i].next) {
         XmlNode *node = &tree->n[i];
         if (node->kind == XN_ELEMENT && node->end >= node->start &&
-                node->end - node->start == len &&
-                !memcmp(tree->raw[node->part] + node->start, raw, len))
+            node->end - node->start == len &&
+            !memcmp(tree->raw[node->part] + node->start, raw, len))
             return i;
     }
     return NO_NODE;
@@ -186,13 +190,16 @@ static void read_styles(Doc *doc, XmlTree *tree, int part)
             face_add(doc, get(node, X(NS_STY, "name")), get(node, X(NS_SVG, "font-family")), part, 0);
             continue;
         }
-        if (!eq(node->name, X(NS_STY, "style")) && !eq(node->name, X(NS_STY, "default-style")) && !eq(node->name, X(NS_TXT,
-                        "list-style")))
+        if (!eq(node->name, X(NS_STY, "style")) && !eq(node->name, X(NS_STY, "default-style")) && !eq(node->name,
+                X(NS_TXT,
+                    "list-style")))
             continue;
-        if (!tree_is(tree, node->parent, X(NS_OFF, "styles")) && !tree_is(tree, node->parent, X(NS_OFF, "automatic-styles")))
+        if (!tree_is(tree, node->parent, X(NS_OFF, "styles")) && !tree_is(tree, node->parent, X(NS_OFF,
+                    "automatic-styles")))
             continue;
-        s = style_make(doc, get(node, X(NS_STY, "name")), get(node, X(NS_STY, "parent-style-name")), eq(node->name,
-                    X(NS_TXT, "list-style")) ? "list" : get(node, X(NS_STY, "family")));
+        s = style_make(doc, get(node, X(NS_STY, "name")), get(node, X(NS_STY, "parent-style-name")),
+            eq(node->name,
+                X(NS_TXT, "list-style")) ? "list" : get(node, X(NS_STY, "family")));
         free(s->display);
         s->display = xs(get(node, X(NS_STY, "display-name")));
         s->part = part;
@@ -214,10 +221,10 @@ static void read_styles(Doc *doc, XmlTree *tree, int part)
                         found = 1;
                     }
             }
-            if (eq(s->family,"list")&&eq(c->name,X(NS_TXT,"list-level-style-number"))) {
-                const char *level=get(c,X(NS_TXT,"level"));
-                style_property(s,"list-level",level,"number");
-                style_property(s,"list-start",level,get(c,X(NS_TXT,"start-value")));
+            if (eq(s->family, "list") && eq(c->name, X(NS_TXT, "list-level-style-number"))) {
+                const char *level = get(c, X(NS_TXT, "level"));
+                style_property(s, "list-level", level, "number");
+                style_property(s, "list-start", level, get(c, X(NS_TXT, "start-value")));
             }
         }
     }
@@ -336,10 +343,11 @@ static void inline_text(Doc *doc, XmlTree *tree, size_t node_index, Block *block
      * ordinary text. Nested objects remain protected until namespace and
      * formatting scopes can be preserved safely. */
     if (tree_is(tree, node_index, X(NS_TXT, "a")) || tree_is(tree, node_index, X(NS_TXT, "note")) ||
-            tree_is(tree, node_index, X(NS_DRAW, "frame")) || tree_is(tree, node_index, X(NS_DRAW, "image"))) {
+        tree_is(tree, node_index, X(NS_DRAW, "frame")) || tree_is(tree, node_index, X(NS_DRAW, "image"))) {
         unsigned atom = path;
         size_t first = block->n;
-        int link = tree_is(tree, node_index, X(NS_TXT, "a")), note = tree_is(tree, node_index, X(NS_TXT, "note"));
+        int link = tree_is(tree, node_index, X(NS_TXT, "a")), note = tree_is(tree, node_index, X(NS_TXT,
+                "note"));
         int image = tree_is(tree, node_index, X(NS_DRAW, "image"));
         if (path || tree->limited || n->end <= n->start)
             block->ro = 1;
@@ -357,7 +365,8 @@ static void inline_text(Doc *doc, XmlTree *tree, size_t node_index, Block *block
             block->ro = oldro || block->n == first;
             block->inline_edit = oldinline;
         } else if (note)
-            inline_marker(block, eq(get(n, X(NS_TXT, "note-class")), "endnote") ? "[Endnote]" : "[Footnote]", atom, raw);
+            inline_marker(block, eq(get(n, X(NS_TXT, "note-class")), "endnote") ? "[Endnote]" : "[Footnote]", atom,
+                raw);
         else {
             for (child_index = n->first; child_index != NO_NODE; child_index = tree->n[child_index].next)
                 if (tree_is(tree, child_index, X(NS_DRAW, "image")))
@@ -367,10 +376,12 @@ static void inline_text(Doc *doc, XmlTree *tree, size_t node_index, Block *block
         *raw = 0;
         return;
     }
-    if (tree_is(tree, node_index, X(NS_TXT, "s")) || tree_is(tree, node_index, X(NS_TXT, "tab")) || tree_is(tree,
-                node_index, X(NS_TXT, "line-break"))) {
+    if (tree_is(tree, node_index, X(NS_TXT, "s")) || tree_is(tree, node_index, X(NS_TXT, "tab")) ||
+        tree_is(tree,
+            node_index, X(NS_TXT, "line-break"))) {
         unsigned long count = 1;
-        uint32_t c = tree_is(tree, node_index, X(NS_TXT, "tab")) ? '\t' : tree_is(tree, node_index, X(NS_TXT, "line-break")) ? '\n' : ' ';
+        uint32_t c = tree_is(tree, node_index, X(NS_TXT, "tab")) ? '\t' : tree_is(tree, node_index, X(NS_TXT,
+                "line-break")) ? '\n' : ' ';
         if (c == ' ' && (v = xml_attr(n, X(NS_TXT, "c")))) {
             char *e;
             count = strtoul(v, &e, 10);
@@ -407,59 +418,62 @@ static int ordered(Doc *doc, const char *name, int level)
 }
 
 /* ODF numbered list styles may start at a value other than 1. */
-static int list_value(const char *value,int fallback)
+static int list_value(const char *value, int fallback)
 {
     char *end;
     long n;
-    if(!value||!*value) return fallback;
-    n=strtol(value,&end,10);
-    return !*end&&n>0&&n<1000000?(int)n:fallback;
+    if (!value || !*value)
+        return fallback;
+    n = strtol(value, &end, 10);
+    return !*end && n > 0 && n < 1000000 ? (int) n : fallback;
 }
 
-static int list_start(Doc *doc,const char *name,int level)
+static int list_start(Doc *doc, const char *name, int level)
 {
-    Style *s=style_find(doc,name,"list");
+    Style *s = style_find(doc, name, "list");
     char key[16];
     size_t i;
-    snprintf(key,sizeof key,"%d",level);
-    if(s) for(i=0;i<s->nprop;i++)
-        if(eq(s->prop[i].element,"list-start")&&eq(s->prop[i].key,key))
-            return list_value(s->prop[i].value,1);
+    snprintf(key, sizeof key, "%d", level);
+    if (s)
+        for (i = 0; i < s->nprop; i++)
+            if (eq(s->prop[i].element, "list-start") && eq(s->prop[i].key, key))
+                return list_value(s->prop[i].value, 1);
     return 1;
 }
 
-static const char *list_style_name(XmlTree *tree,size_t i)
+static const char *list_style_name(XmlTree *tree, size_t i)
 {
-    const char *name=get(&tree->n[i],X(NS_TXT,"style-name"));
-    while(!*name&&(i=tree_ancestor(tree,tree->n[i].parent,X(NS_TXT,"list")))!=NO_NODE)
-        name=get(&tree->n[i],X(NS_TXT,"style-name"));
+    const char *name = get(&tree->n[i], X(NS_TXT, "style-name"));
+    while (!*name && (i = tree_ancestor(tree, tree->n[i].parent, X(NS_TXT, "list"))) != NO_NODE)
+        name = get(&tree->n[i], X(NS_TXT, "style-name"));
     return name;
 }
 
 /* Explicit continue-list points to the unique earlier list ID; implicit
  * continue-numbering finds an earlier completed list of the same style
  * and depth. A first-item start-value takes precedence over either. */
-static int list_continue(XmlTree *tree,size_t i,const char *style,int depth,int fallback)
+static int list_continue(XmlTree *tree, size_t i, const char *style, int depth, int fallback)
 {
-    const char *ref=xml_attr(&tree->n[i],X(NS_TXT,"continue-list"));
-    const char *cont=xml_attr(&tree->n[i],X(NS_TXT,"continue-numbering"));
-    size_t j,found=NO_NODE;
-    if(ref&&*ref) {
-        for(j=0;j<tree->count;j++) {
-            const char *id=xml_attr(&tree->n[j],X(NS_XML,"id"));
-            const char *legacy=xml_attr(&tree->n[j],X(NS_TXT,"id"));
-            if((id&&eq(id,ref))||(legacy&&eq(legacy,ref))) {
-                if(found!=NO_NODE) return fallback;
-                found=j;
+    const char *ref = xml_attr(&tree->n[i], X(NS_TXT, "continue-list"));
+    const char *cont = xml_attr(&tree->n[i], X(NS_TXT, "continue-numbering"));
+    size_t j, found = NO_NODE;
+    if (ref && *ref) {
+        for (j = 0; j < tree->count; j++) {
+            const char *id = xml_attr(&tree->n[j], X(NS_XML, "id"));
+            const char *legacy = xml_attr(&tree->n[j], X(NS_TXT, "id"));
+            if ((id && eq(id, ref)) || (legacy && eq(legacy, ref))) {
+                if (found != NO_NODE)
+                    return fallback;
+                found = j;
             }
         }
-        if(found<i&&tree->n[found].list_depth==depth)
+        if (found < i && tree->n[found].list_depth == depth)
             return tree->n[found].list_end;
         return fallback;
     }
-    if(cont&&(eq(cont,"true")||eq(cont,"1"))) {
-        for(j=i;j--;) {
-            if(tree->n[j].list_depth==depth&&eq(list_style_name(tree,j),style))
+    if (cont && (eq(cont, "true") || eq(cont, "1"))) {
+        for (j = i; j--;) {
+            if (tree->n[j].list_depth == depth && eq(list_style_name(tree, j), style))
                 return tree->n[j].list_end;
         }
     }
@@ -478,12 +492,13 @@ static void project(Doc *doc, XmlTree *tree, size_t i, Block context)
     if (tree_is(tree, i, X(NS_TXT, "list"))) {
         int number = 0, first = 1;
         size_t before = doc->n;
-        const char *style=list_style_name(tree,i);
+        const char *style = list_style_name(tree, i);
         context.list = i;
         context.list_level++;
         context.list_ordered = ordered(doc, style, context.list_level);
-        if(context.list_ordered)
-            number=list_continue(tree,i,style,context.list_level,list_start(doc,style,context.list_level)-1);
+        if (context.list_ordered)
+            number = list_continue(tree, i, style, context.list_level, list_start(doc, style,
+                    context.list_level) - 1);
         for (j = n->first; j != NO_NODE; j = tree->n[j].next) {
             size_t k;
             if (!tree_is(tree, j, X(NS_TXT, "list-item")) && !tree_is(tree, j, X(NS_TXT, "list-header"))) {
@@ -511,7 +526,10 @@ static void project(Doc *doc, XmlTree *tree, size_t i, Block context)
                     first = 0;
             }
         }
-        if(context.list_ordered) {n->list_depth=context.list_level;n->list_end=number;}
+        if (context.list_ordered) {
+            n->list_depth = context.list_level;
+            n->list_end = number;
+        }
         if (doc->n > before)
             return;
     }
@@ -553,8 +571,9 @@ static void project(Doc *doc, XmlTree *tree, size_t i, Block context)
                 return;
         }
     }
-    if (tree_is(tree, i, X(NS_TXT, "section")) && !eq(get(n, X(NS_TXT, "protected")), "true") && !xml_attr(n, X(NS_TXT,
-                    "protection-key"))) {
+    if (tree_is(tree, i, X(NS_TXT, "section")) && !eq(get(n, X(NS_TXT, "protected")), "true") && !xml_attr(n,
+            X(NS_TXT,
+                "protection-key"))) {
         size_t before = doc->n;
         for (j = n->first; j != NO_NODE; j = tree->n[j].next)
             if (tree_is(tree, j, X(NS_TXT, "section-source")))
@@ -574,7 +593,8 @@ static void project(Doc *doc, XmlTree *tree, size_t i, Block context)
                 size_t k = tree->n[j].first, before = doc->n;
                 Block sub = context;
                 sub.ro = 1;
-                if (k == NO_NODE || tree->n[k].kind != XN_COMMENT || !eq(tree->n[k].value, "Oddtext unpaginated cache"))
+                if (k == NO_NODE || tree->n[k].kind != XN_COMMENT || !eq(tree->n[k].value,
+                        "Oddtext unpaginated cache"))
                     break;
                 for (k = tree->n[k].next; k != NO_NODE; k = tree->n[k].next) {
                     if (tree_is(tree, k, X(NS_TXT, "p")))
@@ -615,9 +635,10 @@ static void project(Doc *doc, XmlTree *tree, size_t i, Block context)
             if (!b.heading || !eq(n->a[j].name, X(NS_TXT, "outline-level")))
                 b.style_safe = 0;
         }
-    if (tree_is(tree, i, X(NS_TXT, "sequence-decls")) || tree_is(tree, i, X(NS_TXT, "variable-decls")) || tree_is(tree,
-                i, X(NS_TXT, "user-field-decls")) || tree_is(tree, i, X(NS_TXT, "dde-connection-decls")) || tree_is(tree, i,
-                X(NS_OFF, "forms")))
+    if (tree_is(tree, i, X(NS_TXT, "sequence-decls")) || tree_is(tree, i, X(NS_TXT, "variable-decls")) ||
+        tree_is(tree,
+            i, X(NS_TXT, "user-field-decls")) || tree_is(tree, i, X(NS_TXT, "dde-connection-decls")) || tree_is(tree, i,
+            X(NS_OFF, "forms")))
         b.invisible = 1;
     if (tree_is(tree, i, X(NS_TXT, "tracked-changes"))) {
         b.invisible = 1;
@@ -1049,11 +1070,14 @@ int doc_restyle(Doc *doc, size_t idx, const char *style, int heading)
 /* Construct an inline style path for a formatting override. */
 unsigned style_overlay(Doc *doc, unsigned path, unsigned bit, int on)
 {
-    if(bit==SUPER||bit==SUB)
-        return style_edit_char(doc,path,P_POSITION,on?(bit==SUPER?"super 58%":"sub 58%"):"0% 100%");
+    if (bit == SUPER || bit == SUB)
+        return style_edit_char(doc, path, P_POSITION,
+            on ? (bit == SUPER ? "super 58%" : "sub 58%") : "0% 100%");
     {
-    int p = bit == BOLD ? P_WEIGHT : bit == ITALIC ? P_ITALIC : bit == STRIKE ? P_STRIKE : P_UNDER;
-    return style_edit_char(doc, path, p, on ? (bit == BOLD ? "bold" : bit == ITALIC ? "italic" : "solid") : ((bit == UNDER || bit == STRIKE) ? "none" : "normal"));
+        int p = bit == BOLD ? P_WEIGHT : bit == ITALIC ? P_ITALIC : bit == STRIKE ? P_STRIKE : P_UNDER;
+        return style_edit_char(doc, path, p,
+            on ? (bit == BOLD ? "bold" : bit == ITALIC ? "italic" : "solid") : ((bit == UNDER ||
+                    bit == STRIKE) ? "none" : "normal"));
     }
 }
 
@@ -1113,8 +1137,7 @@ void doc_emit_block(Doc *doc, Buf *out, Block *block)
                 k++;
             fmt(out, "<text:s xmlns:text=\"" NS_TXT "\" text:c=\"%lu\"/>", (unsigned long)(k - j));
             j = k - 1;
-        }
-        else if (glyph.ch == '\t')
+        } else if (glyph.ch == '\t')
             str(out, "<text:tab xmlns:text=\"" NS_TXT "\"/>");
         else if (glyph.ch == '\n')
             str(out, "<text:line-break xmlns:text=\"" NS_TXT "\"/>");
@@ -1171,8 +1194,9 @@ static void genstyles(Doc *doc, Buf *out, unsigned char *used)
 }
 
 /* Insert generated XML into the appropriate source section. */
-static void insert_section(Doc *doc, Buf *out, size_t *c, int present, size_t at, const char *tag, unsigned char *used,
-        int font)
+static void insert_section(Doc *doc, Buf *out, size_t *c, int present, size_t at, const char *tag,
+    unsigned char *used,
+    int font)
 {
     if (at < *c)
         return;
@@ -1190,8 +1214,7 @@ static void insert_section(Doc *doc, Buf *out, size_t *c, int present, size_t at
         free(op);
         free(cl);
         *c = e;
-    }
-    else {
+    } else {
         if (!present)
             fmt(out, "<office:%s xmlns:office=\"" NS_OFF "\">", tag);
         if (font)
@@ -1248,7 +1271,8 @@ void doc_xml(Doc *doc, Buf *out)
                         if (doc->faces[k].generated && eq(doc->faces[k].name, doc->styles[i].prop[j].value)) {
                             size_t q;
                             for (q = 0; q < doc->nf; q++)
-                                if (!doc->faces[q].generated && face_in_source(doc, &doc->faces[q]) && eq(doc->faces[q].name, doc->faces[k].name))
+                                if (!doc->faces[q].generated && face_in_source(doc, &doc->faces[q]) &&
+                                    eq(doc->faces[q].name, doc->faces[k].name))
                                     break;
                             if (q == doc->nf) {
                                 faces[k] = 1;

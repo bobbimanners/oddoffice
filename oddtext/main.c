@@ -12,27 +12,27 @@ int main(int argc, char **argv)
     int dump = 0, ok;
     setlocale(LC_CTYPE, "");
     if (argc == 2 && !strcmp(argv[1], "--version")) {
-        puts("Oddtext 0.9.9pl6");
+        puts("Oddtext 0.9.9pl7");
         return 0;
     }
     if (argc > 1 && (!strcmp(argv[1], "--help") || !strcmp(argv[1], "-h"))) {
-        puts("Oddtext 0.9.9pl6 - terminal ODT structure editor\n"
-             "Usage: oddtext [file.odt|file.txt]\n"
-             "       oddtext --dump file.odt\n"
-             "       oddtext --text file.odt|file.txt\n"
-             "       oddtext --postscript file.odt|file.txt\n"
-             "       oddtext --pdf file.odt|file.txt\n"
-             "       oddtext --html file.odt|file.txt\n"
-             "       oddtext --markdown file.odt|file.txt\n"
-             "       oddtext --diagnostics file.odt|file.txt\n"
-             "       oddtext --tree file.odt\n"
-             "       oddtext --check file.odt\n"
-             "       oddtext --xml file.odt [member]\n"
-             "       oddtext --recover-text file.odt\n"
-             "       oddtext --recoveries\n"
-             "Open ODT or UTF-8 text, or create a new document. Alt-H for help.\n"
-             "       oddtext --default-config\n"
-             "       oddtext --keybindings");
+        puts("Oddtext 0.9.9pl7 - terminal ODT structure editor\n"
+            "Usage: oddtext [file.odt|file.txt]\n"
+            "       oddtext --dump file.odt\n"
+            "       oddtext --text file.odt|file.txt\n"
+            "       oddtext --postscript file.odt|file.txt\n"
+            "       oddtext --pdf file.odt|file.txt\n"
+            "       oddtext --html file.odt|file.txt\n"
+            "       oddtext --markdown file.odt|file.txt\n"
+            "       oddtext --diagnostics file.odt|file.txt\n"
+            "       oddtext --tree file.odt\n"
+            "       oddtext --check file.odt\n"
+            "       oddtext --xml file.odt [member]\n"
+            "       oddtext --recover-text file.odt\n"
+            "       oddtext --recoveries\n"
+            "Open ODT or UTF-8 text, or create a new document. Alt-H for help.\n"
+            "       oddtext --default-config\n"
+            "       oddtext --keybindings");
         return 0;
     }
     if (argc == 2 && (!strcmp(argv[1], "--default-config") || !strcmp(argv[1], "--keybindings"))) {
@@ -56,8 +56,12 @@ int main(int argc, char **argv)
         return recovery_list();
     if (argc >= 2 && !strcmp(argv[1], "--recover-text"))
         return argc == 3 ? package_recover(argv[2]) : 2;
-    if (argc > 1 && (!strcmp(argv[1], "--dump") || !strcmp(argv[1], "--text") || !strcmp(argv[1], "--postscript") || !strcmp(argv[1], "--pdf") || !strcmp(argv[1], "--html") || !strcmp(argv[1], "--markdown") || !strcmp(argv[1], "--diagnostics"))) {
-        dump = !strcmp(argv[1], "--diagnostics") ? 7 : !strcmp(argv[1], "--markdown") ? 6 : !strcmp(argv[1], "--html") ? 5 : !strcmp(argv[1], "--pdf") ? 4 : !strcmp(argv[1], "--postscript") ? 3 : !strcmp(argv[1], "--text") ? 2 : 1;
+    if (argc > 1 && (!strcmp(argv[1], "--dump") || !strcmp(argv[1], "--text") || !strcmp(argv[1], "--postscript") ||
+            !strcmp(argv[1], "--pdf") || !strcmp(argv[1], "--html") || !strcmp(argv[1], "--markdown") || !strcmp(argv[1],
+                "--diagnostics"))) {
+        dump = !strcmp(argv[1], "--diagnostics") ? 7 : !strcmp(argv[1], "--markdown") ? 6 : !strcmp(argv[1],
+            "--html") ? 5 : !strcmp(argv[1], "--pdf") ? 4 : !strcmp(argv[1], "--postscript") ? 3 : !strcmp(argv[1],
+            "--text") ? 2 : 1;
         argv++;
         argc--;
     }
@@ -67,9 +71,11 @@ int main(int argc, char **argv)
     }
     if (argc == 2)
         file = argv[1];
-    if (!dump && file) busy_begin("Loading document", 0);
+    if (!dump && file)
+        busy_begin("Loading document", 0);
     ok = doc_load(&doc, file);
-    if (!dump && file) busy_end();
+    if (!dump && file)
+        busy_end();
     if (!ok) {
         fprintf(stderr, "Oddtext: %s\n", error_msg);
         doc_free(&doc);
@@ -78,8 +84,7 @@ int main(int argc, char **argv)
     if (dump >= 2 && !doc.existing && !doc.text_existing) {
         err("Input file does not exist");
         ok = 0;
-    }
-    else if (dump == 3 || dump == 4) {
+    } else if (dump == 3 || dump == 4) {
         unsigned warnings = 0;
         Buf out = {0};
         ok = dump == 4 ? doc_pdf(&doc, STDOUT_FILENO, &warnings) : doc_postscript(&doc, stdout, &warnings);
@@ -87,35 +92,34 @@ int main(int argc, char **argv)
         if (out.n)
             fprintf(stderr, "Oddtext PostScript: %s\n", out.s);
         free(out.s);
-    }
-    else if (dump == 7) {
+    } else if (dump == 7) {
         Buf out = {0};
         ok = doc_diagnostics(&doc, &out);
         if (ok && fwrite(out.s, 1, out.n, stdout) != out.n) {
-            err("Cannot write diagnostics"); ok = 0;
+            err("Cannot write diagnostics");
+            ok = 0;
         }
         free(out.s);
-    }
-    else if (dump == 5 || dump == 6) {
+    } else if (dump == 5 || dump == 6) {
         Buf out = {0}, warning = {0};
         unsigned flags = 0;
         doc_markup(&doc, &out, dump == 6, &flags);
         ok = !out.n || fwrite(out.s, 1, out.n, stdout) == out.n;
         free(out.s);
         markup_warnings(flags, &warning);
-        if (warning.n) fprintf(stderr, "Oddtext export: %s\n", warning.s);
+        if (warning.n)
+            fprintf(stderr, "Oddtext export: %s\n", warning.s);
         free(warning.s);
-        if (!ok) err("Cannot write markup output");
-    }
-    else if (dump == 2) {
+        if (!ok)
+            err("Cannot write markup output");
+    } else if (dump == 2) {
         Buf out = {0};
         doc_text(&doc, &out, 0);
         ok = !out.n || fwrite(out.s, 1, out.n, stdout) == out.n;
         free(out.s);
         if (!ok)
             err("Cannot write text output");
-    }
-    else if (dump) {
+    } else if (dump) {
         size_t i, j;
         for (i = 0; i < doc.n; i++) {
             Block *block = &doc.b[i];
@@ -130,8 +134,7 @@ int main(int argc, char **argv)
             free(out.s);
         }
         ok = 1;
-    }
-    else
+    } else
         ok = editor(&doc);
     if (!ok)
         fprintf(stderr, "Oddtext: %s\n", error_msg);

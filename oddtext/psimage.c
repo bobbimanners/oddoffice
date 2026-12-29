@@ -22,7 +22,7 @@ size_t psimage_candidate(Doc *doc, Block *block, size_t *frame)
     unsigned atom = 0;
     const char *anchor;
     if (!tree || !block->inline_edit || block->table != NO_NODE ||
-            block->list != NO_NODE || block->hidden || block->invisible)
+        block->list != NO_NODE || block->hidden || block->invisible)
         return NO_NODE;
     for (i = 0; i < block->n; i++) {
         unsigned path = path_atom(doc, block->g[i].path);
@@ -54,13 +54,13 @@ size_t psimage_candidate(Doc *doc, Block *block, size_t *frame)
 
 static uint32_t be32(const unsigned char *p)
 {
-    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
-        ((uint32_t)p[2] << 8) | (uint32_t)p[3];
+    return ((uint32_t) p[0] << 24) | ((uint32_t) p[1] << 16) |
+        ((uint32_t) p[2] << 8) | (uint32_t) p[3];
 }
 
 static unsigned be16(const unsigned char *p)
 {
-    return ((unsigned)p[0] << 8) | p[1];
+    return ((unsigned) p[0] << 8) | p[1];
 }
 
 /* Bound decoded row strings and overall image work on the interpreter. */
@@ -95,7 +95,7 @@ static int png_load(const unsigned char *p, size_t len, PsImage *image)
     while (at <= len && len - at >= 12) {
         uint32_t n = be32(p + at);
         const unsigned char *tag = p + at + 4, *data = tag + 4;
-        if (n > len - at - 12 || png_crc(tag, (size_t)n + 4) != be32(data + n))
+        if (n > len - at - 12 || png_crc(tag, (size_t) n + 4) != be32(data + n))
             return 0;
         if (memcmp(tag, "IDAT", 4) && idat)
             idat_done = 1;
@@ -107,8 +107,8 @@ static int png_load(const unsigned char *p, size_t len, PsImage *image)
             h = be32(data + 4);
             if (!image_size(w, h) || data[10] || data[11] || data[12])
                 return 0;
-            image->width = (int)w;
-            image->height = (int)h;
+            image->width = (int) w;
+            image->height = (int) h;
             image->bits = data[8];
             type = data[9];
             if (type == 0 || type == 3) {
@@ -136,9 +136,9 @@ static int png_load(const unsigned char *p, size_t len, PsImage *image)
             }
         } else if (!memcmp(tag, "IDAT", 4)) {
             if (idat_done || n > IMG_LIMIT - image->data.n ||
-                    (type == 3 && !image->palette_count))
+                (type == 3 && !image->palette_count))
                 return 0;
-            add(&image->data, (const char *)data, n);
+            add(&image->data, (const char *) data, n);
             idat = 1;
         } else if (!memcmp(tag, "IEND", 4)) {
             if (n || !idat || at + 12 != len)
@@ -147,14 +147,14 @@ static int png_load(const unsigned char *p, size_t len, PsImage *image)
             break;
         } else if (!memcmp(tag, "tRNS", 4) || !(tag[0] & 32))
             return 0;
-        at += (size_t)n + 12;
+        at += (size_t) n + 12;
     }
     if (!end || image->data.n < 6)
         return 0;
     {
-        const unsigned char *z = (const unsigned char *)image->data.s;
+        const unsigned char *z = (const unsigned char *) image->data.s;
         if ((z[0] & 15) != 8 || (z[0] >> 4) > 7 ||
-                ((unsigned)z[0] * 256 + z[1]) % 31 || (z[1] & 32))
+            ((unsigned) z[0] * 256 + z[1]) % 31 || (z[1] & 32))
             return 0;
     }
     image->png = 1;
@@ -168,7 +168,7 @@ static int jpeg_load(const unsigned char *p, size_t len, PsImage *image)
     size_t at = 2;
     int sof = 0;
     if (len < 4 || p[0] != 0xff || p[1] != 0xd8 ||
-            p[len-2] != 0xff || p[len-1] != 0xd9)
+        p[len - 2] != 0xff || p[len - 1] != 0xd9)
         return 0;
     while (at < len) {
         unsigned marker, n;
@@ -183,7 +183,7 @@ static int jpeg_load(const unsigned char *p, size_t len, PsImage *image)
         if (marker == 0xda) {
             if (!sof || len - at < 2 || be16(p + at) < 2 || be16(p + at) > len - at)
                 return 0;
-            add(&image->data, (const char *)p, len);
+            add(&image->data, (const char *) p, len);
             return 1;
         }
         if (len - at < 2)
@@ -201,9 +201,9 @@ static int jpeg_load(const unsigned char *p, size_t len, PsImage *image)
             channels = data[5];
             if (!image_size(w, h) || (channels != 1 && channels != 3) || n != 8 + 3*channels)
                 return 0;
-            image->width = (int)w;
-            image->height = (int)h;
-            image->channels = (int)channels;
+            image->width = (int) w;
+            image->height = (int) h;
+            image->channels = (int) channels;
             image->bits = 8;
             sof = 1;
         } else if (marker >= 0xc1 && marker <= 0xcf && marker != 0xc4 && marker != 0xc8 && marker != 0xcc)
@@ -218,17 +218,18 @@ static int jpeg_load(const unsigned char *p, size_t len, PsImage *image)
 /* Detect and validate the bounded raster subset used by the printer. */
 static int image_parse(const Buf *raw, PsImage *image)
 {
-    const unsigned char *p = (const unsigned char *)raw->s;
-    int ok=0;
-    memset(image,0,sizeof *image);
+    const unsigned char *p = (const unsigned char *) raw->s;
+    int ok = 0;
+    memset(image, 0, sizeof *image);
     if (raw->n <= IMG_LIMIT) {
-        if (raw->n >= 8 && !memcmp(p,"\x89PNG\r\n\x1a\n",8))
-            ok=png_load(p,raw->n,image);
-        else ok=jpeg_load(p,raw->n,image);
+        if (raw->n >= 8 && !memcmp(p, "\x89PNG\r\n\x1a\n", 8))
+            ok = png_load(p, raw->n, image);
+        else
+            ok = jpeg_load(p, raw->n, image);
     }
     if (!ok) {
         free(image->data.s);
-        memset(image,0,sizeof *image);
+        memset(image, 0, sizeof *image);
     }
     return ok;
 }
@@ -238,78 +239,96 @@ static int image_parse(const Buf *raw, PsImage *image)
  * unbounded decoded raster allocation. */
 static int base64_value(unsigned char c)
 {
-    if(c>='A'&&c<='Z')return c-'A';
-    if(c>='a'&&c<='z')return c-'a'+26;
-    if(c>='0'&&c<='9')return c-'0'+52;
-    if(c=='+')return 62;
-    if(c=='/')return 63;
-    if(c=='=')return 64;
+    if (c >= 'A' && c <= 'Z')
+        return c - 'A';
+    if (c >= 'a' && c <= 'z')
+        return c - 'a' + 26;
+    if (c >= '0' && c <= '9')
+        return c - '0' + 52;
+    if (c == '+')
+        return 62;
+    if (c == '/')
+        return 63;
+    if (c == '=')
+        return 64;
     return -1;
 }
 
 static int binary_read(XmlTree *tree, size_t image, Buf *raw)
 {
-    size_t i,j,binary=NO_NODE;
-    int n=0,q[4],finished=0;
-    for(i=tree->n[image].first;i!=NO_NODE;i=tree->n[i].next) {
-        XmlNode *node=&tree->n[i];
-        if(tree_is(tree,i,NS_OFF "|binary-data") && binary==NO_NODE)
-            binary=i;
-        else if(node->kind!=XN_TEXT || !tree_whitespace(tree,node->part,node->start,node->end))
+    size_t i, j, binary = NO_NODE;
+    int n = 0, q[4], finished = 0;
+    for (i = tree->n[image].first; i != NO_NODE; i = tree->n[i].next) {
+        XmlNode *node = &tree->n[i];
+        if (tree_is(tree, i, NS_OFF "|binary-data") && binary == NO_NODE)
+            binary = i;
+        else if (node->kind != XN_TEXT || !tree_whitespace(tree, node->part, node->start, node->end))
             return 0;
     }
-    if(binary==NO_NODE || tree->n[binary].na)return 0;
-    for(i=tree->n[binary].first;i!=NO_NODE;i=tree->n[i].next) {
-        XmlNode *node=&tree->n[i];
-        if(node->kind!=XN_TEXT || node->truncated)return 0;
-        for(j=0;node->value[j];j++) {
-            unsigned char c=(unsigned char)node->value[j],bytes[3];
+    if (binary == NO_NODE || tree->n[binary].na)
+        return 0;
+    for (i = tree->n[binary].first; i != NO_NODE; i = tree->n[i].next) {
+        XmlNode *node = &tree->n[i];
+        if (node->kind != XN_TEXT || node->truncated)
+            return 0;
+        for (j = 0; node->value[j]; j++) {
+            unsigned char c = (unsigned char) node->value[j], bytes[3];
             int v;
-            if(c==' '||c=='\t'||c=='\r'||c=='\n')continue;
-            v=base64_value(c);
-            if(finished||v<0)return 0;
-            q[n++]=v;
-            if(n==4) {
-                size_t count=3;
-                if(q[0]>=64||q[1]>=64)return 0;
-                bytes[0]=(unsigned char)((q[0]<<2)|(q[1]>>4));
-                if(q[2]==64) {
-                    if(q[3]!=64||(q[1]&15))return 0;
-                    count=1;
+            if (c == ' ' || c == '\t' || c == '\r' || c == '\n')
+                continue;
+            v = base64_value(c);
+            if (finished || v < 0)
+                return 0;
+            q[n++] = v;
+            if (n == 4) {
+                size_t count = 3;
+                if (q[0] >= 64 || q[1] >= 64)
+                    return 0;
+                bytes[0] = (unsigned char)((q[0] << 2) | (q[1] >> 4));
+                if (q[2] == 64) {
+                    if (q[3] != 64 || (q[1]&15))
+                        return 0;
+                    count = 1;
                 } else {
-                    bytes[1]=(unsigned char)((q[1]<<4)|(q[2]>>2));
-                    if(q[3]==64) {
-                        if(q[2]&3)return 0;
-                        count=2;
-                    } else bytes[2]=(unsigned char)((q[2]<<6)|q[3]);
+                    bytes[1] = (unsigned char)((q[1] << 4) | (q[2] >> 2));
+                    if (q[3] == 64) {
+                        if (q[2]&3)
+                            return 0;
+                        count = 2;
+                    } else
+                        bytes[2] = (unsigned char)((q[2] << 6) | q[3]);
                 }
-                if(raw->n+count>IMG_LIMIT)return 0;
-                add(raw,(const char *)bytes,count);
-                n=0;
-                finished=count<3;
+                if (raw->n + count > IMG_LIMIT)
+                    return 0;
+                add(raw, (const char *) bytes, count);
+                n = 0;
+                finished = count < 3;
             }
         }
     }
-    return !n && raw->n!=0;
+    return !n && raw->n != 0;
 }
 
 int psimage_load_node(Doc *doc, size_t node, PsImage *image)
 {
-    Buf raw={0};
+    Buf raw = {0};
     const char *href;
-    int ok=0;
-    memset(image,0,sizeof *image);
-    if(!doc->tree||!tree_is(doc->tree,node,IMG_DRAW("image")))return 0;
-    href=xml_attr(&doc->tree->n[node],IMG_XLINK("href"));
-    if(href && *href) {
+    int ok = 0;
+    memset(image, 0, sizeof *image);
+    if (!doc->tree || !tree_is(doc->tree, node, IMG_DRAW("image")))
+        return 0;
+    href = xml_attr(&doc->tree->n[node], IMG_XLINK("href"));
+    if (href && *href) {
         /* Do not interpret a mixed external/inline image as a package path. */
         size_t i;
-        for(i=doc->tree->n[node].first;i!=NO_NODE;i=doc->tree->n[i].next)
-            if(doc->tree->n[i].kind==XN_ELEMENT)goto done;
-        if(!package_picture(doc,href,&raw))goto done;
-    } else if(!binary_read(doc->tree,node,&raw))
+        for (i = doc->tree->n[node].first; i != NO_NODE; i = doc->tree->n[i].next)
+            if (doc->tree->n[i].kind == XN_ELEMENT)
+                goto done;
+        if (!package_picture(doc, href, &raw))
+            goto done;
+    } else if (!binary_read(doc->tree, node, &raw))
         goto done;
-    ok=image_parse(&raw,image);
+    ok = image_parse(&raw, image);
 done:
     free(raw.s);
     return ok;
@@ -319,13 +338,15 @@ done:
  * pessimistically advertise Level 3 without loading/decompressing them. */
 int psimage_level(Doc *doc, size_t node)
 {
-    const char *name,*mime,*extension;
-    if(!doc->tree||!tree_is(doc->tree,node,IMG_DRAW("image")))return 2;
-    name=xml_attr(&doc->tree->n[node],IMG_XLINK("href"));
-    mime=xml_attr(&doc->tree->n[node],IMG_DRAW("mime-type"));
-    extension=name ? strrchr(name,'.') : NULL;
-    if((extension && (!strcasecmp(extension,".jpg")||!strcasecmp(extension,".jpeg"))) ||
-            (!name && mime && !strcmp(mime,"image/jpeg")))return 2;
+    const char *name, *mime, *extension;
+    if (!doc->tree || !tree_is(doc->tree, node, IMG_DRAW("image")))
+        return 2;
+    name = xml_attr(&doc->tree->n[node], IMG_XLINK("href"));
+    mime = xml_attr(&doc->tree->n[node], IMG_DRAW("mime-type"));
+    extension = name ? strrchr(name, '.') : NULL;
+    if ((extension && (!strcasecmp(extension, ".jpg") || !strcasecmp(extension, ".jpeg"))) ||
+        (!name && mime && !strcmp(mime, "image/jpeg")))
+        return 2;
     return 3;
 }
 
@@ -334,31 +355,36 @@ int psimage_level(Doc *doc, size_t node)
  * and keeps undo/source revisions practical on low-memory hosts. */
 int psimage_read_file(const char *path, Buf *raw, PsImage *image)
 {
-    int fd=open(path,O_RDONLY|O_NONBLOCK),ok=0;
+    int fd = open(path, O_RDONLY | O_NONBLOCK), ok = 0;
     struct stat st;
     char buf[4096];
     ssize_t n;
-    memset(image,0,sizeof *image);
-    if(fd<0) {err("Cannot open image: %s",strerror(errno));return 0;}
-    if(fstat(fd,&st)<0||!S_ISREG(st.st_mode)||st.st_size<=0||st.st_size>INLINE_IMAGE_LIMIT) {
+    memset(image, 0, sizeof *image);
+    if (fd < 0) {
+        err("Cannot open image: %s", strerror(errno));
+        return 0;
+    }
+    if (fstat(fd, &st) < 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 || st.st_size > INLINE_IMAGE_LIMIT) {
         err("Image must be a nonempty regular file up to 512 KiB");
         goto done;
     }
-    for(;;) {
-        n=read(fd,buf,sizeof buf);
-        if(n<0&&errno==EINTR)continue;
-        if(n<0||raw->n+(size_t)n>INLINE_IMAGE_LIMIT) {
+    for (; ;) {
+        n = read(fd, buf, sizeof buf);
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n < 0 || raw->n + (size_t) n > INLINE_IMAGE_LIMIT) {
             err("Cannot read image or image exceeds 512 KiB");
             goto done;
         }
-        if(!n)break;
-        add(raw,buf,(size_t)n);
+        if (!n)
+            break;
+        add(raw, buf, (size_t) n);
     }
-    if(!image_parse(raw,image)) {
+    if (!image_parse(raw, image)) {
         err("Unsupported or corrupt PNG/JPEG (see README for raster limits)");
         goto done;
     }
-    ok=1;
+    ok = 1;
 done:
     close(fd);
     return ok;
@@ -381,39 +407,39 @@ static void hex_data(FILE *out, const unsigned char *p, size_t n)
  * alpha-row procedure blends each sample with white, leaving PS Level 3
  * responsible for DEFLATE and predictor decoding. JPEG needs Level 2. */
 void psimage_emit(FILE *out, const PsImage *image, double x, double y,
-        double width, double height)
+    double width, double height)
 {
     int channels = image->channels - image->alpha, i;
     fprintf(out, "%%%%OddtextImage: %d %d\ngsave 16 dict begin\n%.3f %.3f translate %.3f %.3f scale\n",
-            image->width, image->height, x, y, width, height);
+        image->width, image->height, x, y, width, height);
     if (image->palette_count) {
         fprintf(out, "[/Indexed /DeviceRGB %d <", image->palette_count - 1);
-        hex_data(out, image->palette, (size_t)image->palette_count * 3);
+        hex_data(out, image->palette, (size_t) image->palette_count * 3);
         fputs(">] setcolorspace\n", out);
     } else
         fprintf(out, "/Device%s setcolorspace\n", channels == 1 ? "Gray" : "RGB");
     fputs("/RWData currentfile /ASCIIHexDecode filter ", out);
     if (image->png)
         fprintf(out, "<< /Predictor 15 /Colors %d /BitsPerComponent %d /Columns %d >> /FlateDecode filter def\n",
-                image->channels, image->bits, image->width);
+            image->channels, image->bits, image->width);
     else
         fputs("/DCTDecode filter def\n", out);
     if (image->alpha) {
         fprintf(out, "/RWRaw %d string def /RWRow %d string def\n",
-                image->width * image->channels, image->width * channels);
+            image->width * image->channels, image->width * channels);
         fprintf(out, "/RWRead { RWData RWRaw readstring pop pop\n"
-                "0 1 %d { /i exch def /a RWRaw i %d mul %d add get def\n"
-                "0 1 %d { /j exch def RWRow i %d mul j add RWRaw i %d mul j add get a mul\n"
-                "255 255 a sub mul add 255 idiv put } for } for RWRow } bind def\n",
-                image->width - 1, image->channels, channels, channels - 1,
-                channels, image->channels);
+            "0 1 %d { /i exch def /a RWRaw i %d mul %d add get def\n"
+            "0 1 %d { /j exch def RWRow i %d mul j add RWRaw i %d mul j add get a mul\n"
+            "255 255 a sub mul add 255 idiv put } for } for RWRow } bind def\n",
+            image->width - 1, image->channels, channels, channels - 1,
+            channels, image->channels);
     }
     fprintf(out, "<< /ImageType 1 /Width %d /Height %d /BitsPerComponent %d /Decode [",
-            image->width, image->height, image->bits);
+        image->width, image->height, image->bits);
     for (i = 0; i < channels; i++)
         fprintf(out, "0 %d ", image->palette_count ? (1 << image->bits) - 1 : 1);
     fprintf(out, "] /ImageMatrix [%d 0 0 -%d 0 %d] /DataSource %s >> image\n",
-            image->width, image->height, image->height, image->alpha ? "{RWRead}" : "RWData");
-    hex_data(out, (const unsigned char *)image->data.s, image->data.n);
+        image->width, image->height, image->height, image->alpha ? "{RWRead}" : "RWData");
+    hex_data(out, (const unsigned char *) image->data.s, image->data.n);
     fputs(">\nRWData closefile\nend grestore\n", out);
 }
