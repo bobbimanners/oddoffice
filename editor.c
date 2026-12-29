@@ -6467,7 +6467,7 @@ static void inspector_at(Editor *editor, const char *initial_name, const char *i
                         strcmp(r.source->family,family)||!style_has_local(r.source,prop))
                     snprintf(status,sizeof status,"Property is already inherited");
                 else {
-                    char *yes=prompt(editor,"Reset shared property to inherit everywhere? (y/N): ","");
+                    char *yes=prompt(editor,"Remove property from shared style? (y/N): ","");
                     if(yes&&(*yes=='y'||*yes=='Y')) {
                         if(apply_named(editor,named,family,prop,NULL))
                             snprintf(status,sizeof status,"Property reset to inherit (Ctrl-Z to undo)");
@@ -6488,7 +6488,7 @@ static void inspector_at(Editor *editor, const char *initial_name, const char *i
                 if (!style_value_valid(prop, v))
                     snprintf(status, sizeof status, "Invalid value. %s", property_help[prop]);
                 else if (scope == 2) {
-                    char *yes = prompt(editor, "Change shared style everywhere? (y/N): ", "");
+                    char *yes = prompt(editor, "Modify property in shared style? (y/N): ", "");
                     if (yes && (*yes == 'y' || *yes == 'Y')) {
                         if (apply_named(editor, named, family, prop, v))
                             snprintf(status, sizeof status, *named ? "Shared named style updated (Ctrl-Z to undo)" : "Default paragraph style updated (Ctrl-Z to undo)");
