@@ -38,7 +38,7 @@ The personal computer ought to be personal again.
 
 | Application | Technical documentation | User manual |
 | --- | --- | --- |
-| **Oddtext** | [README](oddtext/README.md) | [Oddtext User's Guide (ODT)](oddtext/Oddtext-Users-Guide.odt) |
+| **Oddtext** | [README](oddtext/README.md) | [Oddtext User's Guide (ODT)](oddtext/Oddtext-0.9.9pl4-User-Manual.odt) |
 | **Oddsheet** | [README](oddsheet/README.md) | [Oddsheet User's Guide (ODT)](oddsheet/Oddsheet-Users-Guide.odt) |
 
 The manuals are themselves native OpenDocument files, and can be read and
