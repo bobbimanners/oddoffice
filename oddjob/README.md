@@ -39,3 +39,10 @@ toggles completed/total counts. Counts include hidden completed items.
 Click outside an open menu to dismiss it, or click another menu title to switch.
 The tree uses the shared line-drawing preference; colour accents use brighter
 terminal colours on dark themes. Terminal palette choices affect contrast.
+
+## 0.9pl1
+
+Click a category title to select it; click its +/- marker to toggle it.
+F2, M or right-click on a category opens Rename/Merge directly.
+Global label changes show a Cancel-default confirmation with source and destination.
+Tree connectors and the pane divider use normal or selected row colours.
