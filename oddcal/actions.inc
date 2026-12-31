@@ -596,8 +596,8 @@ static void advancedsearch(void)
     unsigned char *mask = grow(NULL, (size_t)(nc ? nc : 1));
     char from[80] = "", through[80] = "", title[256] = "", description[256] = "", location[256] = "", line[256],
         notice[128] = "";
-    char *values[] = { NULL, from, through, title, description, location, NULL };
-    int caps[] = { 0, sizeof from, sizeof through, sizeof title, sizeof description, sizeof location, 0 };
+    char *values[] = { NULL, from, through, title, description, location, NULL, NULL, NULL };
+    int caps[] = { 0, sizeof from, sizeof through, sizeof title, sizeof description, sizeof location, 0, 0, 0 };
     const char *labels[] = {
         "Calendars",
         "From date",
@@ -605,6 +605,8 @@ static void advancedsearch(void)
         "Title",
         "Description",
         "Location",
+        "Search mode",
+        "Clear criteria",
         "Search"
     };
     int field = 0, pos = 0, anchor = -1, y, x, w, h, room, first = 0, i, r, k, count, vx, vw, off, regex = 0, rc;
@@ -630,7 +632,7 @@ static void advancedsearch(void)
         for (i = 0; i < nc; i++)
             if (mask[i])
                 count++;
-        for (i = first, r = y + 1; i < 7 && r < y + 1 + room; i++, r++) {
+        for (i = first, r = y + 1; i < 9 && r < y + 1 + room; i++, r++) {
             put(r, x + 2, vx - x - 3, i == field ? C_ACCENT : C_NORMAL, labels[i]);
             if (i == 0) {
                 if (count == nc)
@@ -639,6 +641,10 @@ static void advancedsearch(void)
                     snprintf(line, sizeof line, "%d of %d [Select]", count, nc);
                 put(r, vx, vw, i == field ? C_DIALOG_HIGHLIGHT : C_BUTTON, line);
             } else if (i == 6)
+                put(r, vx, vw, i == field ? C_BUTTON_SEL : C_BUTTON, regex ? "Regular expressions" : "Keywords / phrases");
+            else if (i == 7)
+                put(r, vx, vw, i == field ? C_BUTTON_SEL : C_BUTTON, "[ Clear criteria ]");
+            else if (i == 8)
                 put(r, vx, vw, i == field ? C_BUTTON_SEL : C_BUTTON, "[ Search ]");
             else {
                 off = i == field && pos >= vw ? pos - vw + 1 : 0;
@@ -665,7 +671,7 @@ static void advancedsearch(void)
         if (k == MOUSE) {
             if (wheel())
                 k = wheel() < 0 ? UP : DOWN;
-            else if (leftclick() && mx >= x + 2 && mx < x + w - 2 && my > y && my <= y + room && first + my - y - 1 < 7) {
+            else if (leftclick() && mx >= x + 2 && mx < x + w - 2 && my > y && my <= y + room && first + my - y - 1 < 9) {
                 field = first + my - y - 1;
                 pos = values[field] ? (int) strlen(values[field]) : 0;
                 anchor = -1;
@@ -676,7 +682,7 @@ static void advancedsearch(void)
             } else
                 continue;
         }
-        if (k == 19 || (field == 6 && (k == 13 || k == 10 || k == ' '))) {
+        if (k == 19 || (field == 8 && (k == 13 || k == 10 || k == ' '))) {
             a = parsedate(from, today());
             b = parsedate(through, today());
             if ((*from && a.kind != 3) || (*through && b.kind != 3)) {
@@ -696,12 +702,22 @@ static void advancedsearch(void)
                 snprintf(notice, sizeof notice, "Invalid regex: %.100s", msg);
             continue;
         }
+        if (field == 6 && (k == 13 || k == 10 || k == ' ')) {
+            regex = !regex;
+            continue;
+        }
+        if (field == 7 && (k == 13 || k == 10 || k == ' ')) {
+            from[0] = through[0] = title[0] = description[0] = location[0] = 0;
+            memset(mask, 1, (size_t) nc);
+            regex = 0;
+            continue;
+        }
         if (field == 0 && (k == 13 || k == 10 || k == ' ')) {
             calendar_checklist(mask, "Search calendars");
             continue;
         }
         if (k == 9 || k == DOWN || k == UP || k == BTAB || k == 13 || k == 10) {
-            field = (field + (k == UP || k == BTAB ? 6 : 1)) % 7;
+            field = (field + (k == UP || k == BTAB ? 8 : 1)) % 9;
             pos = values[field] ? (int) strlen(values[field]) : 0;
             anchor = -1;
             continue;
@@ -730,4 +746,41 @@ static void calendarchoosecolour(void)
         snprintf(msg, sizeof msg, "Calendar colour saved: %.180s.", cals[i].name);
     else
         strcpy(msg, "Colour changed for session only: cannot save Oddcal preferences.");
+}
+
+/* One entry point for calendar settings. Visibility is session-local, as in
+ * Select Calendars; colour and default destination use the existing rc file. */
+static void manage_calendars(void)
+{
+    const char *items[5];
+    char visibility[80], def[256];
+    int k, i, current = 0;
+    while (!stopflag) {
+        snprintf(visibility, sizeof visibility, "Visibility (%d of %d shown)...", calcount, nc);
+        i = configured_calendar();
+        snprintf(def, sizeof def, "Default: %.180s...", !*preferred_calendar ? "Automatic" : i >= 0 ? cals[i].name : "Unavailable");
+        items[0] = visibility;
+        items[1] = "Calendar colour...";
+        items[2] = def;
+        items[3] = "Use automatic default";
+        items[4] = "Close";
+        k = choose("Manage calendars", items, 5, current);
+        if (k < 0 || k == 4) return;
+        current = k;
+        if (k == 0) filter();
+        else if (k == 1) calendarchoosecolour();
+        else {
+            const char *value = "";
+            if (k == 2) {
+                i = choose_calendar("Default calendar (writable only)", default_calendar());
+                if (i < 0) continue;
+                if (!cals[i].writable) { strcpy(msg, "Read-only calendar cannot be the default."); continue; }
+                value = cals[i].path;
+            }
+            if (preference_save("default_calendar", value)) {
+                snprintf(preferred_calendar, sizeof preferred_calendar, "%s", value);
+                strcpy(msg, "Default calendar saved.");
+            } else strcpy(msg, "Cannot save default calendar preference.");
+        }
+    }
 }

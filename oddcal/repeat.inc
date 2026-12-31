@@ -149,6 +149,31 @@ static void repeat_parse(RepeatForm *f, const char *rule, Date start)
         f->freq = 5;
 }
 
+/* Summarise only rules the guided editor can represent faithfully. */
+static void repeat_summary(const char *rule, Date start, char *out, size_t cap)
+{
+    RepeatForm f;
+    static const char *units[] = { "", "day", "week", "month", "year" };
+    static const char *days[] = { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" };
+    char b[256];
+    int i, first = 1;
+    repeat_parse(&f, rule, start);
+    if (f.freq == 5) { snprintf(out, cap, "Custom recurrence (Enter to inspect)"); return; }
+    if (!f.freq) { snprintf(out, cap, "Does not repeat"); return; }
+    if (f.interval == 1) snprintf(b, sizeof b, "Every %s", units[f.freq]);
+    else snprintf(b, sizeof b, "Every %d %ss", f.interval, units[f.freq]);
+    if (f.freq == 2) {
+        for (i = 0; i < 7; i++) if (f.days & (1 << i)) {
+            strcat(b, first ? " on " : ", "); strcat(b, days[i]); first = 0;
+        }
+    } else if (f.freq == 3 && f.pattern) {
+        strcat(b, f.pattern == 2 ? " (last weekday)" : " (ordinal weekday)");
+    }
+    if (f.end == 1) snprintf(b + strlen(b), sizeof b - strlen(b), "; %d occurrences", f.count);
+    else if (f.end == 2) snprintf(b + strlen(b), sizeof b - strlen(b), "; until %s", f.until);
+    snprintf(out, cap, "%s", b);
+}
+
 static int repeat_build(RepeatForm *f, Date a, char *dest)
 {
     char b[256], tmp[80];

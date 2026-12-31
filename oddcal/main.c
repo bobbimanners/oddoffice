@@ -588,7 +588,7 @@ static int local_config_path(char *p, size_t cap)
 
 /* Update only the selected path's colour rule. Preserve every other byte,
  * respect a symlinked rc file, and replace atomically in the same directory. */
-static int colour_key(const char *s, const char *name)
+static int preference_key(const char *s, const char *name)
 {
     const char *e, *v;
     size_t n;
@@ -596,9 +596,6 @@ static int colour_key(const char *s, const char *name)
         return 0;
     while (isspace((unsigned char) *s))
         s++;
-    if (strncmp(s, "colour.", 7))
-        return 0;
-    s += 7;
     v = strchr(s, '=');
     if (!v)
         return 0;
@@ -609,14 +606,14 @@ static int colour_key(const char *s, const char *name)
     return n == strlen(name) && !memcmp(s, name, n);
 }
 
-static int colour_save(const char *name, int colour)
+static int preference_save(const char *name, const char *value)
 {
     char path[4096], target[4096], tmp[4096];
     struct stat before, now;
     FILE *in = NULL, *out = NULL;
     Buf line = { 0, 0, 0 };
     int exists = 0, fd = -1, c, ok = 1, last = '\n';
-    if (!*name || strpbrk(name, "=\r\n") || isspace((unsigned char) name[strlen(name) - 1]) || strlen(name) + 32 >= 4096
+    if (!*name || strpbrk(name, "=\r\n") || isspace((unsigned char) name[strlen(name) - 1]) || strlen(name) + strlen(value) + 4 >= 4096 || strpbrk(value, "\r\n")
         || !local_config_path(path, sizeof path))
         return 0;
     if (lstat(path, &before) == 0) {
@@ -646,7 +643,7 @@ static int colour_save(const char *name, int colour)
         add(&line, &ch, 1);
         if (c != '\n')
             continue;
-        if (!colour_key(line.s, name)) {
+        if (!preference_key(line.s, name)) {
             if (fwrite(line.s, 1, line.n, out) != line.n)
                 ok = 0;
             last = c;
@@ -656,14 +653,14 @@ static int colour_save(const char *name, int colour)
     }
     if (in && ferror(in))
         ok = 0;
-    if (line.n && !colour_key(line.s, name)) {
+    if (line.n && !preference_key(line.s, name)) {
         if (fwrite(line.s, 1, line.n, out) != line.n)
             ok = 0;
         last = (unsigned char) line.s[line.n - 1];
     }
     if (last != '\n' && fputc('\n', out) == EOF)
         ok = 0;
-    if (fprintf(out, "colour.%s = %s\n", name, colour_names[colour]) < 0)
+    if (fprintf(out, "%s = %s\n", name, value) < 0)
         ok = 0;
     if (fflush(out) || fsync(fd))
         ok = 0;
@@ -699,6 +696,13 @@ failed:
         unlink(tmp);
     free(line.s);
     return 0;
+}
+
+static int colour_save(const char *name, int colour)
+{
+    char keyname[4096];
+    if (snprintf(keyname, sizeof keyname, "colour.%s", name) >= (int) sizeof keyname) return 0;
+    return preference_save(keyname, colour_names[colour]);
 }
 
 static void colours_apply(void)
@@ -1000,9 +1004,9 @@ static void header(void)
     daystr(focus, d);
     daystr(hi - 1, e);
     clearrow(1, C_BAR);
-    snprintf(b, sizeof b, " Oddcal 0.9pl8  |  %s  |  %s", views[view], d);
+    snprintf(b, sizeof b, " Oddcal 0.9pl9  |  %s  |  %s", views[view], d);
     put(1, 1, cols - 1, C_BAR, b);
-    put(1, 2, 13, C_APP_NAME, "Oddcal 0.9pl8");
+    put(1, 2, 13, C_APP_NAME, "Oddcal 0.9pl9");
     clearrow(2, C_MENU);
     put(2, 1, cols - 1, C_MENU, " File  Event  View  Options  Help ");
     put(2, 2, 1, C_PULL_HOT, "F");
@@ -1936,12 +1940,13 @@ static int choose_calendar(const char *title, int selected)
  * exactly the same two buttons. Body text wraps on narrow terminals. */
 static int confirm_detail(const char *s, const char *detail)
 {
-    int y, x, w, h, k, selected = 0, i, hit, r, n;
+    int y, x, w, h, k, selected = 0, i, hit, r, n, conflict, half;
     ConfirmButtons buttons;
     const char *p;
     char line[512];
+    conflict = detail == error && !strncmp(error, "Both you and", 12);
     while (!stopflag) {
-        box(&y, &x, &w, &h, "Confirm", 60, 8);
+        box(&y, &x, &w, &h, "Confirm", conflict ? 78 : 60, conflict ? 16 : 8);
         if (h < 5 || !appearance_confirm_buttons(&buttons, x, w, 0))
             return 0;
         p = s;
@@ -1963,8 +1968,15 @@ static int confirm_detail(const char *s, const char *detail)
                 p++;
         }
         if (detail && *detail && r < y + h - 2) {
-            put(r++, x + 2, w - 4, C_ACCENT, "Appointment:");
-            if (r < y + h - 2)
+            put(r++, x + 2, w - 4, C_ACCENT, conflict ? detail : "Appointment:");
+            if (conflict && y + h - 2 - r >= 4) {
+                half = (y + h - 2 - r - 2) / 2;
+                put(r++, x + 2, w - 4, C_ACCENT, "Your draft (excerpt):");
+                titlepaint(*conflict_local ? conflict_local : "(empty)", r, x + 2, w - 4, half, 0, C_NORMAL, 0, -1);
+                r += half;
+                put(r++, x + 2, w - 4, C_ACCENT, "On disk (excerpt):");
+                titlepaint(*conflict_disk ? conflict_disk : "(empty)", r, x + 2, w - 4, half, 0, C_NORMAL, 0, -1);
+            } else if (!conflict && r < y + h - 2)
                 titlepaint(detail, r, x + 2, w - 4, y + h - 2 - r, 0, C_NORMAL, 0, -1);
         }
         for (i = 0; i < buttons.count; i++) {
@@ -2564,12 +2576,12 @@ static void help(void)
         "All-day end dates in the editor are inclusive. The stored iCalendar end is exclusive.",
         "",
         "# Search and productivity",
-        "Search finds all keywords in any order; quotes match a phrase. Advanced search supports dates, calendar selection, fields and F2 for regular expressions.",
+        "Search finds all keywords in any order; quotes match a phrase. Advanced search supports dates, calendars, fields, a search mode selector (F2), and Clear criteria.",
         "Ctrl-F in Title, Location or timezone fields opens history. Copy and paste work on events or on text depending on context. Templates and Duplicate create new events.",
         "Undo reverses the latest local transaction. Event history shows exact before/after resources.",
         "",
         "# Local files and synchronization",
-        "Ordinary appointments refresh on edit; independent changes merge on save. Ctrl-R reloads all calendars. Avoid concurrent edits to recurring series. Options controls themes, line drawing, mouse and calendar colours.",
+        "Ordinary appointments refresh on edit; independent changes merge on save. Ctrl-R reloads all calendars. Avoid concurrent edits to recurring series. Options includes Manage calendars for visibility, colour and default destination.",
         "Preferences: oddcal --default-config and oddcal --keybindings. See ~/.oddofficerc and ~/.oddcalrc."
     };
     text_view("Using Oddcal", lines, sizeof lines / sizeof *lines);
@@ -2578,7 +2590,7 @@ static void help(void)
 static void about_page(void)
 {
     const char *lines[] = {
-        "Oddcal 0.9pl8",
+        "Oddcal 0.9pl9",
         "Won't be big and professional like GNU",
         "Bobbi + GPT6.2",
         "Local-first iCalendar calendar client",
@@ -2885,7 +2897,7 @@ static void menu(int group)
         "Line drawing...",
         "Mouse support",
         "Calendar colour...",
-        "Toggle calendar colours" }, *h[] = { "Using Oddcal   F1",
+        "Toggle calendar colours", "Manage calendars..." }, *h[] = { "Using Oddcal   F1",
         "Key bindings",
         "About Oddcal"
     };
@@ -2912,8 +2924,8 @@ again:
         break;
     case 3:
         items = o;
-        acc = "clmat";
-        n = 5;
+        acc = "clmatg";
+        n = 6;
         break;
     default:
         items = h;
@@ -3015,6 +3027,10 @@ again:
         }
         if (k == 3) {
             calendarchoosecolour();
+            return;
+        }
+        if (k == 5) {
+            manage_calendars();
             return;
         }
         if (k == 4) {
@@ -3273,7 +3289,7 @@ int main(int argc, char **argv)
                 );
             return 0;
         } else if (!strcmp(argv[i], "--version")) {
-            puts("Oddcal 0.9pl8");
+            puts("Oddcal 0.9pl9");
             return 0;
         } else if (!strcmp(argv[i], "--default-config")) {
             puts("# Oddcal preferences\npath = ~/.local/share/calendars\n# timezone = America/Toronto\ntheme = classic\nview = Agenda\nascii = 0\nborders = auto\nmouse = auto\ndefault_duration = 0\n# default_calendar = Personal\ncalendar_colours = 1\nreminders = on\nremember_view = on\n# read_only_calendar = Holidays\n# colour.Calendar Name = cyan"

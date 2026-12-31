@@ -47,6 +47,9 @@ with tempfile.TemporaryDirectory() as td:
         get()
         # menu accelerator: Alt-V then V (Advanced).
         send(b"\x1bv");send(b"v");find("Advanced search")
+        x,y=find("Keywords / phrases");click(x,y);find("Regular expressions")
+        x,y=find("Clear criteria");click(x,y);find("Keywords / phrases")
+        send(b"\x1b");send(b"a");find("Advanced search")
         send(b"\r");find("Search calendars")
         x,y=find("[x] work");click(x,y);send(b"\x13");find("1 of 2")
         send("\t2027-01-12\t2027-01-20\tQUÉBEC blue\t".encode())

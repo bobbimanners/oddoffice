@@ -389,12 +389,12 @@ static char *editable(EditForm *f, int field, int *cap)
     }
 }
 
+#include "repeat.inc"
+
 static const char *showfield(EditForm *f, int field, char *s, size_t n)
 {
     char *p;
     int cap;
-    (void) s;
-    (void) n;
     if ((p = editable(f, field, &cap)) != NULL) {
         if (f->all_day && (field == EF_ST || field == EF_ET))
             return "(all day)";
@@ -410,8 +410,14 @@ static const char *showfield(EditForm *f, int field, char *s, size_t n)
     case EF_EZ:
         return f->all_day ? "(all day)" : f->ez;
     case EF_REPEAT:
-        return f->scope == SCOPE_ONE ? "Individual occurrence" : *f->rule ? f->rule : f->rdates ? "Additional repeat dates"
-            : "Does not repeat";
+        if (f->scope == SCOPE_ONE) return "Individual occurrence";
+        if (*f->rule) {
+            Date start = parsedate(f->sd, today());
+            if (start.kind < 0) start = today();
+            repeat_summary(f->rule, start, s, n);
+            return s;
+        }
+        return f->rdates ? "Additional repeat dates" : "Does not repeat";
     case EF_BUSY:
         return f->busy == 1 ? "Free" : f->busy == 2 ? f->rawbusy : "Busy";
     case EF_CLASS:
@@ -426,7 +432,6 @@ static const char *showfield(EditForm *f, int field, char *s, size_t n)
     return "";
 }
 
-#include "repeat.inc"
 /* Soft-wrap titles by terminal cells, preserving the actual iCalendar string.
  * Byte offsets remain the editing coordinates; display columns are computed
  * separately, including wide characters and UTF-8 continuation bytes. */

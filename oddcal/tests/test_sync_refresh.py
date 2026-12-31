@@ -36,7 +36,9 @@ with tempfile.TemporaryDirectory() as td:
         assert 'title\tLocal title' in data and 'location\tRemote room' in data, data
         send(b'\r'); send(b'\x01Conflicting local title')
         cli('edit', uid, '--title', 'Conflicting remote title')
-        assert b'Both you and' in send(b'\x13'), screen.snapshot()
+        out = send(b'\x13')
+        assert b'Both you and' in out and b'Your draft' in out and b'On disk' in out, screen.snapshot()
+        assert b'Conflicting local title' in out and b'Conflicting remote title' in out, screen.snapshot()
         assert 'title\tConflicting remote title' in cli('show', uid)
         send(b'\r') # default Cancel: keep draft open
         assert b'Conflicting local title' in get()

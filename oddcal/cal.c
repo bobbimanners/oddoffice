@@ -15,6 +15,7 @@ void (*calendar_progress)(void);
 char saved_uid[512];
 static int *overrides, nov;
 char error[256], localzone[128];
+char conflict_local[512], conflict_disk[512];
 static char origzone[256];
 static int origset;
 
@@ -2011,6 +2012,8 @@ static int merge_text(const char **draft, const char *base, const char *disk,
         return 1;
     }
     if (!strcmp(base, disk) || !strcmp(*draft, disk)) return 1;
+    snprintf(conflict_local, sizeof conflict_local, "%.500s%s", *draft, strlen(*draft) > 500 ? "..." : "");
+    snprintf(conflict_disk, sizeof conflict_disk, "%.500s%s", disk, strlen(disk) > 500 ? "..." : "");
     snprintf(error, sizeof error, "Both you and the calendar sync changed %s.", field);
     return 0;
 }
@@ -2021,6 +2024,7 @@ int mutate_reconciled(int ei, int ci, int scope, Date rid, EventChange *draft)
     EventChange c = *draft;
     Event *disk;
     int r, ok, local_dates, disk_dates;
+    conflict_local[0] = conflict_disk[0] = 0;
     if (ei < 0 || scope != SCOPE_ALL) return mutate_event(ei, ci, scope, rid, draft);
     r = stage_refresh(ei, &old);
     if (r < 0) return 0;
@@ -2030,7 +2034,14 @@ int mutate_reconciled(int ei, int ci, int scope, Date rid, EventChange *draft)
     disk_dates = !samewall(disk->start, old.event.start) || !samewall(disk->finish, old.event.finish) ||
         disk->hasend != old.event.hasend || disk->hasduration != old.event.hasduration;
     ok = !local_dates || !disk_dates || (samewall(c.start, disk->start) && samewall(c.end, disk->finish));
-    if (!ok) strcpy(error, "Both you and the calendar sync changed appointment timing.");
+    if (!ok) {
+        char a[40], b[40];
+        datestr(c.start, a); datestr(c.end, b);
+        snprintf(conflict_local, sizeof conflict_local, "%s %.127s to %s %.127s", a, c.start.zone, b, c.end.zone);
+        datestr(disk->start, a); datestr(disk->finish, b);
+        snprintf(conflict_disk, sizeof conflict_disk, "%s %.127s to %s %.127s", a, disk->start.zone, b, disk->finish.zone);
+        strcpy(error, "Both you and the calendar sync changed appointment timing.");
+    }
     if (!local_dates) { c.start = disk->start; c.end = disk->finish; }
     if (ok) ok = merge_text(&c.title, old.event.title, disk->title, "title", 0) &&
         merge_text(&c.location, old.event.location, disk->location, "location", 0) &&

@@ -1,4 +1,4 @@
-# Oddcal 0.9pl8
+# Oddcal 0.9pl9
 
 Oddcal is the local-first iCalendar client in Oddoffice. It runs in a real
 terminal, on old or new Linux, uses ANSI escape sequences and POSIX libc
@@ -672,3 +672,15 @@ Help > Using Oddcal (F1), Key bindings and About Oddcal open scrollable
 read-only full-screen pages. Key bindings shows the actual configured shortcuts.
 
 An asterisk in View marks the current view; Options marks active mouse reporting and calendar colours.
+
+## Calendar UI refinements
+
+Options > Manage calendars groups visibility, colour and the default destination.
+Visibility is session-local; colour and default destination are saved in the local
+configuration. Automatic default clears the explicit destination. Read-only
+calendars cannot be selected as the default. Changes take effect individually.
+The appointment editor summarises supported recurrence rules; custom rules
+remain available in the recurrence editor. Advanced Search provides a visible
+search-mode selector (F2 also works) and Clear criteria. Conflicting edits
+show excerpts of the draft and disk values for the first conflicting field;
+Cancel retains your draft and OK reloads the appointment.

@@ -63,6 +63,7 @@ extern int no;
 extern int warnings, default_minutes;
 extern char saved_uid[512];
 extern char error[256], localzone[128];
+extern char conflict_local[512], conflict_disk[512];
 long civil(int, int, int);
 void ymd(long, int *, int *, int *);
 int weekday(long);
