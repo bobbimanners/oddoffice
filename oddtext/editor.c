@@ -1194,7 +1194,7 @@ static void render(Editor *editor)
     color(editor, &buffer, C_BAR);
     str(&buffer, "\033[2K ");
     color(editor, &buffer, C_APP_NAME);
-    str(&buffer, "Oddtext 0.9.9pl8");
+    str(&buffer, "Oddtext 0.9.9pl9");
     color(editor, &buffer, C_BAR);
     str(&buffer, " ");
     str(&buffer, editor->d->plain ? (doc_text_loss(editor->d) ? "[TXT+fmt] " : "[TXT] ") : "[ODT] ");
@@ -5509,22 +5509,42 @@ static void edit_link_target(Editor *editor)
         goto done;
     }
     {
-        FormField field;
-        form_init(&field, "Hyperlink target", old,
-            "The existing link label and inline formatting are preserved.");
-        url = form_run(editor, " Edit hyperlink ", &field, 1,
-            "Change the destination without altering the link text.", NULL, NULL, NULL)
-            ? xs(field.value.s) : NULL;
-        form_free(&field, 1);
+        FormField fields[2];
+        XmlNode *n = &tree.n[link];
+        size_t child = n->first;
+        int simple = child != NO_NODE && child == n->last &&
+            tree.n[child].kind == XN_TEXT && !tree.n[child].truncated &&
+            tree.n[child].start == n->open_end && tree.n[child].end == n->close_start;
+        const char *label = simple ? tree.n[child].value : "";
+        int changed;
+        form_init(&fields[0], "Hyperlink target", old, "URL or other ODF link target.");
+        form_init(&fields[1], "Link text", label, "Visible text of this simple link.");
+        if (form_run(editor, " Edit hyperlink ", fields, simple ? 2 : 1,
+                simple ? "Edit destination and visible text." : "Complex label preserved.", NULL, NULL, NULL)) {
+            url = fields[0].value.s;
+            changed = simple && strcmp(label, fields[1].value.s);
+            if (!*url || (simple && !*fields[1].value.s))
+                message(editor, "Link target and text must not be empty");
+            else if (changed || strcmp(old, url)) {
+                if (tree_patch_attribute(&tree, link, NS_XLINK "|href", url, &xml)) {
+                    if (changed) {
+                        Buf replacement = {0};
+                        size_t delta = xml.n - tree.len[n->part];
+                        size_t start = n->open_end + delta, end = n->close_start + delta;
+                        add(&replacement, xml.s, start);
+                        escxml(&replacement, fields[1].value.s);
+                        add(&replacement, xml.s + end, xml.n - end);
+                        free(xml.s);
+                        xml = replacement;
+                    }
+                    if (commit_structure(editor, &xml, 0, editor->pos.b))
+                        message(editor, "Hyperlink updated");
+                } else
+                    message(editor, "Cannot safely update hyperlink");
+            }
+        }
+        form_free(fields, 2);
     }
-    if (url && *url && strcmp(old, url)) {
-        if (tree_patch_attribute(&tree, link, NS_XLINK "|href", url, &xml) && commit_structure(editor, &xml, 0,
-                editor->pos.b))
-            message(editor, "Hyperlink target updated");
-        else
-            message(editor, "Cannot safely update hyperlink");
-    }
-    free(url);
 done:
     free(xml.s);
     tree_free(&tree);
@@ -9757,7 +9777,7 @@ static int execute(Editor *editor, int a)
     case A_ABOUT:
         {
             const char *s[] = {
-                "Oddtext 0.9.9pl8",
+                "Oddtext 0.9.9pl9",
                 "Won't be big and professional like GNU",
                 "Bobbi + GPT6.2",
                 "Structure-first OpenDocument word processing",
