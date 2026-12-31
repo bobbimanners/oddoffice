@@ -3143,7 +3143,7 @@ static void menu_label(const char *label, int width, int hot)
 
 static int menu(View *v, int group)
 {
-    int i, k, at = 0, n, x, w, h, top = 0, y, j, need, hit[64], gap, oldgroup = -1, oldtop = -1, oldat = -1, oldj = 0, full,
+    int i, k, at = 0, n, x, w, h, top = 0, y, j, need, labelw, keyw, hit[64], gap, oldgroup = -1, oldtop = -1, oldat = -1, oldj = 0, full,
         repaint;
     const Item *items;
     CellStyle state;
@@ -3154,19 +3154,28 @@ static int menu(View *v, int group)
         for (n = 0; items[n].label; n++);
         if (v->rows < 7 || v->cols < 12)
             return K_ESC;
-        w = 24;
+        labelw = keyw = 0;
         for (i = 0; i < n; i++) {
             snprintf(lab, sizeof lab, "%s", items[i].label);
             z = strstr(lab, "  ");
             if (z)
                 *z = 0;
             binding_label(items[i].key, shortcut, sizeof shortcut);
-            need = strlen(lab) + strlen(shortcut) + (*shortcut ? 2 : 0) + 4;
-            if (need > w)
-                w = need;
+            if ((int) strlen(lab) > labelw)
+                labelw = strlen(lab);
+            if ((int) strlen(shortcut) > keyw)
+                keyw = strlen(shortcut);
         }
+        /* Match Oddtext: border, three-column marker gutter, label,
+         * two-column shortcut gap, shortcut, padding, border. */
+        w = labelw + keyw + 8;
         if (w > v->cols)
             w = v->cols;
+        labelw = w - keyw - 8;
+        if (labelw < 4) {
+            keyw = 0;
+            labelw = w - 8;
+        }
         x = 1;
         for (i = 0; i < group; i++)
             x += (int) strlen(menus[i]) + 2;
@@ -3223,19 +3232,18 @@ static int menu(View *v, int group)
             colour(C_MENU);
             art('x', 1);
             colour(i == at ? C_MENU_SEL : C_MENU);
+            putchar(' ');
             putchar((items[i].key == K_FORMAT_BOLD && state.bold) || (items[i].key == K_FORMAT_ITALIC && state.italic) || (items[i].key == K_UNDERLINE && state.underline) || (items[i].key == K_WRAP_TOGGLE && state.wrap) || (items[i].key == K_MOUSE_TOGGLE && mouse_on) || (items[i].key == K_FREEZE && (v->freeze_r || v->freeze_c)) || (items[i].key == K_FILTER && filtered(v)) || (items[i].key == K_NATIVE_FILTER && v->native_filter) ? '*' : ' ');
+            putchar(' ');
             snprintf(lab, sizeof lab, "%s", items[i].label);
             z = strstr(lab, "  ");
             if (z)
                 *z = 0;
+            menu_label(lab, labelw, items[i].hot);
+            fputs("  ", stdout);
             binding_label(items[i].key, shortcut, sizeof shortcut);
-            need = w - 4;
-            if (*shortcut && (int) strlen(shortcut) + 2 < need) {
-                menu_label(lab, need - (int) strlen(shortcut) - 2, items[i].hot);
-                fputs("  ", stdout);
-                fputs(shortcut, stdout);
-            } else
-                menu_label(lab, need, items[i].hot);
+            if (keyw)
+                printf("%*s", keyw, shortcut);
             putchar(' ');
             colour(C_MENU);
             art('x', 1);
