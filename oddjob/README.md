@@ -1,57 +1,57 @@
-# Oddjob 0.9pl2
+# Oddjob 1.0
 
-A terminal notebook using ordinary Markdown files. Build with `make` (requires sibling `common`). Run `./oddjob [notes-directory]`; default `~/.oddjob`.
+A local-first terminal notebook and checklist manager. Oddjob is part of
+[Oddoffice](../README.md), a family of small, keyboard-first productivity
+applications for Linux. Notes are ordinary Markdown files, not a database.
 
-Tab or left/right switches panes. Up/down selects notes or lines. Space toggles a Markdown checkbox in the right pane, including indented items. J/K moves the selected checklist subtree down/up. Enter opens the built-in editor; arrows, Home/End, Backspace and Delete edit text. Ctrl-S saves and closes; Escape cancels, with confirmation for modified text. E invokes `$EDITOR` (default vi). N creates, D deletes with confirmation, T opens the theme picker, R reloads, Q quits. Page Up/Down scrolls the preview.
+## Getting started
 
-Edits use a temporary file and rename. Built-in editing is byte-oriented, limited to 4 MiB, and does not wrap lines. Avoid concurrent editing of the same note; conflict detection is not implemented. Full Unicode-aware editing and rendering remain future work. No sync engine is included. Built and smoke-tested on modern Linux, not on GCC 2.95 or a 486.
+Build with `make` in this directory, keeping the sibling `common` directory
+alongside it. Run `./oddjob [notes-directory]`; the default is `~/.oddjob`.
+`make install` installs into `/usr/local/bin` by default. Override `PREFIX`
+for a private installation. No linked application dependencies beyond libc.
 
-## Metadata and filters (0.3)
+See the [User's Guide and Reference (ODT)](Oddjob-Users-Guide.odt) for a full
+introduction, metadata format, workflows, configuration and keyboard reference.
 
-Optional front matter begins and ends with `---` on separate lines. Supported fields: title, tags (simple inline list or text), colour (red, green, yellow, blue, magenta, cyan), pinned and archived (true/false). Unknown header lines are preserved when editing metadata. This is a restricted YAML subset, not a general YAML parser. Enter edits the raw Markdown including its header.
+## Features
 
-M edits a metadata field; P toggles pinning; A toggles archive status; V switches between active and archived notes; / searches titles and raw note contents; G filters tags by substring; H hides completed checklist lines. Clear search or tag text to remove its filter. Escape cancels prompts. Pinned notes sort first, then by title. Reordering is disabled while completed lines are hidden. Colours are ANSI foreground accents in the note list. Filters are session-local.
+- Markdown notes and hierarchical checklists with independent checkboxes.
+- A collapsible label tree; a note can belong to several categories.
+- Note Properties with multiple labels, colour, pinning and archival.
+- Global label rename, merge and removal, including archived notes.
+- Search, label filters, optional completion counts and resizable panes.
+- Built-in editor, or use your preferred external editor via `$EDITOR`.
+- Shared Oddoffice appearance, menu behaviour and configurable keybindings.
 
-## 0.4
-F10 or Escape opens the menu bar; left/right selects menus, up/down selects commands. Mouse support (SGR terminals) is optional in Options. T opens the shared theme picker; Options also provides line drawing and mouse settings, saved in ~/.oddjobrc. Metadata/search prompts are modal. Enter at the end of a checklist line continues its marker and indentation with an unchecked item. Soft wrapping remains unimplemented. Mouse support is limited to main panes and menus; editor mouse positioning is not implemented.
+## Essential keys
 
-## 0.5
+Ctrl-N creates a note; Enter edits; Ctrl-S saves and closes the editor.
+Tab switches panes. Up/Down navigates. Space toggles a checkbox or a category.
+M opens Note Properties or Rename/Merge on a category. F2 renames a category;
+uppercase L opens Manage Labels. Ctrl-F searches. Alt-Q quits. F1 opens Help.
+J/K move checklist subtrees, and `>`/`<` indent/outdent. Show completed items
+before rearranging checklists. `[` and `]` adjust the pane width.
 
-J/K move adjacent sibling checklist subtrees (including indented children).
-Use > to indent beneath a preceding sibling and < to outdent two spaces.
-Z resets all checkboxes in the selected note after confirmation.
-Tag filtering matches complete tags, case-insensitively.
-Show completed items before moving or indenting items.
+## Files and configuration
 
-## Oddoffice integration
+Optional YAML-style front matter is a restricted subset, not general YAML.
+Use the properties dialog for metadata. Unknown header lines are preserved
+when writing recognised metadata. Files are saved by temporary file and rename;
+there is no concurrent-edit conflict detection or notebook-wide transaction.
+Use backups and external synchronisation tools as appropriate.
 
-Ctrl-N, Alt-Q/Ctrl-Q, Ctrl-F, Alt-; and F1 follow the suite defaults.
-Legacy note shortcuts still work. `--keybindings` lists effective settings;
-`--default-config` prints a template. See [suite configuration](../README.md#shared-appearance-and-keyboard-configuration).
+Shared settings are read from `~/.oddofficerc`, then `~/.oddjobrc`.
+`ODDOFFICE_CONFIG` and `ODDJOB_CONFIG` override these locations.
+`--keybindings` prints effective settings; `--default-config` prints default
+appearance and keybinding settings. The built-in editor is byte-oriented,
+limited to 4 MiB and does not soft-wrap. Full Unicode-aware editing, general
+YAML parsing, automatic synchronisation and reminders are outside this release.
 
-## 0.9
+## Development
 
-Categories can be selected with Up/Down and expanded or collapsed with Enter
-or Space, or by clicking the heading. The state is saved in the application RC.
-Use `[` and `]` to resize the note pane in five-percent steps, or drag the
-vertical divider with the mouse. View > Checklist progress (uppercase C)
-toggles completed/total counts. Counts include hidden completed items.
-Click outside an open menu to dismiss it, or click another menu title to switch.
-The tree uses the shared line-drawing preference; colour accents use brighter
-terminal colours on dark themes. Terminal palette choices affect contrast.
-
-## 0.9pl1
-
-Click a category title to select it; click its +/- marker to toggle it.
-F2, M or right-click on a category opens Rename/Merge directly.
-Global label changes show a Cancel-default confirmation with source and destination.
-Tree connectors and the pane divider use normal or selected row colours.
-
-## 0.9pl2
-
-The divider is redrawn through the header row. Help now has the same
-read-only, scrollable Using Oddjob, Key bindings and About pages as Oddcal.
-F1 opens Using Oddjob; the key bindings page reflects the effective RC settings.
-Menu title accelerators and pull-down borders use shared appearance roles.
-The category, label-management, progress and pane-width commands are now
-registered with the shared key-binding system. Ctrl-L clears and redraws.
+Version 1.0 is a source readability and documentation release of 0.9pl2.
+The formatting pass produced a byte-identical executable before the version
+change. Built with GNU89 on modern Linux; GCC 2.95 and a physical 486 have
+not been tested for this release. `make test` checks the command-line binding
+output. See [DEVELOPING.md](DEVELOPING.md) for source navigation.
