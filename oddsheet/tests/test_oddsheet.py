@@ -370,7 +370,7 @@ class Oddsheet(unittest.TestCase):
                 try: out+=ch.read_nonblocking(65536,timeout=.2)
                 except pexpect.TIMEOUT: return out
         try:
-            initial=drain(); self.assertIn(b'Oddsheet 0.9pl15',initial)
+            initial=drain(); self.assertIn(b'Oddsheet 0.9pl16',initial)
             ch.send(b'\x1bf'); opening=drain(); self.assertIn(b'Save',re.sub(rb'\x1b\[[0-9;]*m',b'',opening))
             self.assertNotIn(b'DATA',opening); self.assertNotIn(b'\x1b[1;1H',opening)
             ch.send(b'\x1b[B'); down=drain(); plain=re.sub(rb'\x1b\[[0-9;]*m',b'',down); self.assertIn(b'New',plain)
@@ -708,7 +708,7 @@ class Oddsheet(unittest.TestCase):
         env={**os.environ,'TERM':'xterm','ODDSHEET_CONFIG':str(rc)}
         ch=pexpect.spawn(str(EXE),[str(self.file)],encoding='utf-8',timeout=5,dimensions=(24,100),env=env)
         try:
-            ch.expect_exact('Sheet 1/1'); ch.sendcontrol('p'); ch.expect_exact('PostScript output file'); ch.send(str(dest)+'\r'); ch.expect_exact('Print range'); ch.send('\r'); ch.expect_exact('Options (native'); ch.send('\r'); ch.expect_exact('Wrote 1 PostScript page'); ch.sendcontrol('q'); ch.expect(pexpect.EOF)
+            ch.expect_exact('Sheet 1/1'); ch.sendcontrol('p'); ch.expect_exact('PostScript output file'); ch.send(str(dest)+'\r'); ch.expect_exact('Print range'); ch.send('\r'); ch.expect_exact('Use saved page setup'); ch.send('\r'); ch.expect_exact('Wrote 1 PostScript page'); ch.sendcontrol('q'); ch.expect(pexpect.EOF)
             self.assertTrue(dest.exists())
         finally: ch.close(force=True)
 
@@ -1075,8 +1075,8 @@ class Oddsheet(unittest.TestCase):
         self.run_sheet('--set','A1','test','--save')
         ch=pexpect.spawn(str(EXE),[str(self.file)],encoding='utf-8',timeout=5,dimensions=(24,100),env={**os.environ,'TERM':'xterm','LC_ALL':'C.UTF-8'})
         try:
-            ch.expect('Oddsheet 0.9'); ch.sendcontrol('w'); ch.expect('Column width'); ch.sendcontrol('u'); ch.send('25\r'); ch.expect('Column resized')
-            ch.sendcontrol('w'); ch.expect('Column width'); ch.sendcontrol('u'); ch.send('30\r'); ch.expect('Column resized')
+            ch.expect('Oddsheet 0.9'); ch.sendcontrol('w'); ch.expect_exact('Set width in characters'); ch.send('\r'); ch.expect_exact('Column width (chars):'); ch.sendcontrol('u'); ch.send('25\r'); ch.expect('Column resized')
+            ch.sendcontrol('w'); ch.expect_exact('Set width in characters'); ch.send('\r'); ch.expect_exact('Column width (chars):'); ch.sendcontrol('u'); ch.send('30\r'); ch.expect('Column resized')
             ch.sendcontrol('s'); ch.expect('Saved'); ch.sendcontrol('q'); ch.expect(pexpect.EOF)
         finally: ch.close(force=True)
         self.assertIn(b'210pt',self.xml())
@@ -1165,7 +1165,7 @@ class Oddsheet(unittest.TestCase):
         ch=pexpect.spawn(str(EXE),[str(self.file)],encoding='utf-8',timeout=5,dimensions=(24,100))
         try:
             ch.expect_exact('first second'); ch.expect_exact('third fourth'); ch.expect_exact('fifth'); ch.expect_exact('next row')
-            ch.send('\x1bm'); ch.send('h'); ch.expect_exact('Row height (auto or lines):'); ch.sendcontrol('u'); ch.send('2\r'); ch.expect_exact('Row resized'); ch.sendcontrol('z'); ch.sendcontrol('y'); ch.sendcontrol('s'); ch.expect_exact('Saved'); ch.sendcontrol('q'); ch.expect(pexpect.EOF)
+            ch.send('\x1bm'); ch.send('h'); ch.expect_exact('Set height in lines'); ch.send('\x1b[B\r'); ch.expect_exact('Row height (auto or lines):'); ch.sendcontrol('u'); ch.send('2\r'); ch.expect_exact('Row resized'); ch.sendcontrol('z'); ch.sendcontrol('y'); ch.sendcontrol('s'); ch.expect_exact('Saved'); ch.sendcontrol('q'); ch.expect(pexpect.EOF)
         finally: ch.close(force=True)
         root=ET.fromstring(self.xml()); style=next(root.iter(T+'table-row')).get(T+'style-name'); defs={x.get(ST+'name'):x for x in root.iter(ST+'style')}
         props=defs[style].find(ST+'table-row-properties'); self.assertEqual(props.get(ST+'row-height'),'30pt'); self.assertEqual(props.get(ST+'use-optimal-row-height'),'false')
@@ -1408,7 +1408,7 @@ class Oddsheet(unittest.TestCase):
         self.run_sheet('--set','A1','needle','--set','C500000','needle again','--save')
         ch=pexpect.spawn(str(EXE),[str(self.file)],encoding='utf-8',timeout=5,dimensions=(24,100))
         try:
-            ch.expect_exact('Sheet 1/1'); ch.sendcontrol('f'); ch.expect_exact('Find text:'); ch.send('needle\r'); ch.expect_exact('C500000'); ch.expect_exact('Text found')
+            ch.expect_exact('Sheet 1/1'); ch.sendcontrol('f'); ch.expect_exact('Find text:'); ch.send('needle\r'); ch.expect_exact('Cell text - case sensitive'); ch.send('\r'); ch.expect_exact('C500000'); ch.expect_exact('Text found')
             ch.send('\x1bj'); ch.expect_exact('A1'); ch.expect_exact('Text found'); ch.send('\x1bev'); ch.expect_exact('C500000'); ch.expect_exact('Text found'); ch.sendcontrol('q'); ch.expect(pexpect.EOF)
         finally: ch.close(force=True)
 
@@ -1428,10 +1428,91 @@ class Oddsheet(unittest.TestCase):
         self.run_sheet('--set','A1','old old','--set','B1','42','--save')
         ch=pexpect.spawn(str(EXE),[str(self.file)],encoding='utf-8',timeout=5,dimensions=(24,100))
         try:
-            ch.expect_exact('Sheet 1/1'); ch.sendcontrol('f'); ch.expect_exact('Find text:'); ch.send('old\r'); ch.expect_exact('Text found')
-            ch.send('\x1bee'); ch.expect_exact('Replace text with:'); ch.send('new\r'); ch.expect_exact('Text replaced')
+            ch.expect_exact('Sheet 1/1'); ch.sendcontrol('f'); ch.expect_exact('Find text:'); ch.send('old\r'); ch.expect_exact('Cell text - case sensitive'); ch.send('\r'); ch.expect_exact('Text found')
+            ch.send('\x1bee'); ch.expect_exact('Replace text with:'); ch.send('new\r'); ch.expect_exact('Current cell only'); ch.send('\r'); ch.expect_exact('Text replaced')
             ch.sendcontrol('s'); ch.expect_exact('Saved'); ch.sendcontrol('q'); ch.expect(pexpect.EOF)
         finally: ch.close(force=True)
         self.assertEqual(self.run_sheet('--get','A1','--get','B1').stdout.splitlines(),['new new','42'])
+
+    def test_pl16_function_browser(self):
+        import pexpect
+        self.run_sheet('--set','A1','2','--set','A2','3','--save')
+        ch=pexpect.spawn(str(EXE),[str(self.file)],encoding='utf-8',timeout=5,dimensions=(24,100))
+        try:
+            ch.expect_exact('Sheet 1/1'); ch.send('\x1b[C'); ch.expect_exact('B1')
+            ch.send('='); ch.send('\x1bOP'); ch.expect_exact('Function name prefix'); ch.send('SUM\r')
+            ch.expect_exact('SUM('); ch.send('\r'); ch.send('A1:A2\r'); ch.expect_exact('Cell updated')
+            ch.sendcontrol('s'); ch.expect_exact('Saved'); ch.sendcontrol('q'); ch.expect(pexpect.EOF)
+        finally: ch.close(force=True)
+        self.assertEqual(self.run_sheet('--get','B1').stdout.strip(),'5')
+
+    def test_pl16_csv_preview(self):
+        import pexpect
+        self.run_sheet('--set','A1','keep','--save')
+        src=pathlib.Path(self.temp.name)/'data.csv'
+        src.write_text('Name;Value\n"alpha;beta";12\n"two\nlines";3\n')
+        ch=pexpect.spawn(str(EXE),[str(self.file)],encoding='utf-8',timeout=5,dimensions=(24,110))
+        try:
+            ch.expect_exact('Sheet 1/1'); ch.send('\x1bfi'); ch.expect_exact('CSV input path'); ch.send(str(src)+'\r')
+            ch.expect_exact('Semicolon'); ch.send('\x1b[B\r')
+            ch.expect_exact('CSV preview: semicolon'); ch.expect_exact('alpha;beta'); ch.expect_exact('two lines')
+            ch.send('\r'); ch.expect_exact('New worksheet name'); ch.send('\r'); ch.expect_exact('Imported 3 CSV records')
+            ch.sendcontrol('s'); ch.expect_exact('Saved'); ch.sendcontrol('q'); ch.expect(pexpect.EOF)
+        finally: ch.close(force=True)
+        self.assertEqual(self.run_sheet('--sheet','Imported','--get','A2','--get','B2').stdout.splitlines(),['alpha;beta','12'])
+
+    def test_pl16_replace_all(self):
+        import pexpect
+        self.run_sheet('--set','A1','OLD old','--set','B1','Old','--set','C1','=1+2','--save')
+        ch=pexpect.spawn(str(EXE),[str(self.file)],encoding='utf-8',timeout=5,dimensions=(24,100))
+        try:
+            ch.expect_exact('Sheet 1/1'); ch.sendcontrol('f'); ch.expect_exact('Find text:'); ch.send('old\r')
+            ch.expect_exact('Cell text - ignore case'); ch.send('\x1b[B\r'); ch.expect_exact('Text found')
+            ch.send('\x1bee'); ch.expect_exact('Replace text with:'); ch.send('new\r'); ch.expect_exact('All matches in search scope'); ch.send('\x1b[B\r')
+            ch.expect_exact('Replace text in 2 cells?'); ch.send('o'); ch.expect_exact('Text replaced in 2 cells')
+            ch.sendcontrol('z'); ch.expect_exact('OLD old'); ch.sendcontrol('y'); ch.expect_exact('new new')
+            ch.sendcontrol('s'); ch.expect_exact('Saved'); ch.sendcontrol('q'); ch.expect(pexpect.EOF)
+        finally: ch.close(force=True)
+        self.assertEqual(self.run_sheet('--get','A1','--get','B1','--get','C1').stdout.splitlines(),['new new','new','3'])
+
+    def test_pl16_column_autosize(self):
+        import pexpect
+        self.run_sheet('--set','A1','abcdefghijklmnopqrst','--set','A500000','short','--save')
+        ch=pexpect.spawn(str(EXE),[str(self.file)],encoding='utf-8',timeout=5,dimensions=(24,100))
+        try:
+            ch.expect_exact('Sheet 1/1'); ch.sendcontrol('w'); ch.expect_exact('Fit to displayed cell contents'); ch.send('\x1b[B\r'); ch.expect_exact('Column width (chars):'); ch.send('\r'); ch.expect_exact('Column resized')
+            ch.sendcontrol('s'); ch.expect_exact('Saved'); ch.sendcontrol('q'); ch.expect(pexpect.EOF)
+        finally: ch.close(force=True)
+        self.assertIn(b'147pt',self.xml())
+
+    def test_pl16_page_setup_dialog(self):
+        import pexpect
+        self.run_sheet('--set','A1','print','--save')
+        ch=pexpect.spawn(str(EXE),[str(self.file)],encoding='utf-8',timeout=5,dimensions=(24,100))
+        try:
+            ch.expect_exact('Sheet 1/1'); ch.send('\x1bfg'); ch.expect_exact('Page setup (changes pending)')
+            ch.send('\x1b[B\r'); ch.expect_exact('Paper size'); ch.send('\x1b[B\x1b[B\r')
+            ch.expect_exact('Paper size: a4'); ch.send('\x1b[B\r'); ch.expect_exact('Landscape'); ch.send('\x1b[B\r')
+            ch.expect_exact('Orientation: landscape'); ch.send('\x1b[B'*4+'\r'); ch.expect_exact('Page setup updated')
+            ch.sendcontrol('s'); ch.expect_exact('Saved'); ch.sendcontrol('q'); ch.expect(pexpect.EOF)
+        finally: ch.close(force=True)
+        with zipfile.ZipFile(self.file) as z:
+            styles=z.read('styles.xml')
+        self.assertIn(b'landscape',styles)
+        self.assertIn(b'841.89',styles)
+
+    def test_pl16_selection_search_replace(self):
+        import pexpect
+        self.run_sheet('--set','A1','old','--set','A2','old','--set','A3','old','--save')
+        ch=pexpect.spawn(str(EXE),[str(self.file)],encoding='utf-8',timeout=5,dimensions=(24,100))
+        try:
+            ch.expect_exact('Sheet 1/1'); ch.sendcontrol('k'); ch.send('\x1b[B'); ch.expect_exact('A2')
+            ch.sendcontrol('f'); ch.expect_exact('Find text:'); ch.send('old\r'); ch.expect_exact('Cell text - case sensitive'); ch.send('\r')
+            ch.expect_exact('Selected range'); ch.send('\r'); ch.expect_exact('Text found')
+            ch.send('\x1bee'); ch.expect_exact('Replace text with:'); ch.send('new\r'); ch.expect_exact('All matches in search scope'); ch.send('\x1b[B\r')
+            ch.expect_exact('Replace text in 2 cells?'); ch.send('o'); ch.expect_exact('Text replaced in 2 cells')
+            ch.sendcontrol('s'); ch.expect_exact('Saved'); ch.sendcontrol('q'); ch.expect(pexpect.EOF)
+        finally: ch.close(force=True)
+        self.assertEqual(self.run_sheet('--get','A1','--get','A2','--get','A3').stdout.splitlines(),['new','new','old'])
 
 if __name__=='__main__': unittest.main(verbosity=2)

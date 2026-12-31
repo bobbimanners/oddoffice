@@ -10,6 +10,7 @@
 #include <signal.h>
 #include <errno.h>
 #include <ctype.h>
+#include <strings.h>
 #include <locale.h>
 #include <wchar.h>
 #include <time.h>
@@ -987,7 +988,7 @@ static void redraw_active(View *v, int active)
     printf("\033[?25l\033[H");
     line(1);
     colour(C_BAR);
-    fputc(' ', stdout); colour(C_APP_NAME); fputs("Oddsheet 0.9pl15", stdout); colour(C_BAR);
+    fputc(' ', stdout); colour(C_APP_NAME); fputs("Oddsheet 0.9pl16", stdout); colour(C_BAR);
     fmt(&text, "  %s%s", v->b->path ? v->b->path : "Untitled", v->b->dirty ? " *" : "");
     print_text(text.s, v->cols - 16, 1, 0);
     free(text.s);
@@ -1372,6 +1373,8 @@ static int input_width(const char *s, size_t n)
     return w;
 }
 
+static int function_browser(View *v, char *out, size_t cap);
+
 static int prompt_mode(View *v, const char *label, char *buf, size_t cap, int multiline)
 {
     size_t n = strlen(buf), p = n, start, z, lab = strlen(label);
@@ -1470,7 +1473,20 @@ static int prompt_mode(View *v, const char *label, char *buf, size_t cap, int mu
             printf("\033[?25l");
             return 1;
         }
-        if (k == K_LEFT)
+        if (multiline && k == K_F1) {
+            char fn[80];
+            size_t len;
+            if (function_browser(v, fn, sizeof fn)) {
+                len = strlen(fn);
+                if (n + len + (!n) < cap) {
+                    if (!n) { buf[0] = '='; buf[1] = 0; n = p = 1; }
+                    memmove(buf + p + len, buf + p, n - p + 1);
+                    memcpy(buf + p, fn, len);
+                    n += len; p += len - 1;
+                }
+            }
+            redraw(v); fresh = 1;
+        } else if (k == K_LEFT)
             p = prevchar(buf, p);
         else if (k == K_RIGHT)
             p = nextchar(buf, p, n);
@@ -3015,6 +3031,205 @@ static int choose_value(View *v, const char *title, const char *const *labels, i
     return choose_value_swatch(v, title, labels, n, at, NULL);
 }
 
+/* Browse only functions recognised by the current calculation engine. */
+static int function_browser(View *v, char *out, size_t cap)
+{
+    static const char *const functions[] = {
+        "ABS(n)",
+        "ACOS(n)",
+        "ACOT(n)",
+        "AND(value; ...)",
+        "ASIN(n)",
+        "ATAN(n)",
+        "ATAN2(x; y)",
+        "AVEDEV(value; ...)",
+        "AVERAGE(value; ...)",
+        "AVERAGEIF(criteria-range; criterion [; average-range])",
+        "AVERAGEIFS(average-range; criteria-range; criterion; ...)",
+        "CEILING(n; significance [; mode])",
+        "CHAR(code)",
+        "CHOOSE(index; value; ...)",
+        "CLEAN(text)",
+        "CODE(text)",
+        "COLUMN([reference])",
+        "COLUMNS(range)",
+        "COMBIN(n; k)",
+        "COMBINA(n; k)",
+        "CONCAT(value; ...)",
+        "CONCATENATE(value; ...)",
+        "CORREL(range-y; range-x)",
+        "COS(angle)",
+        "COSH(n)",
+        "COT(angle)",
+        "COUNT(value; ...)",
+        "COUNTA(value; ...)",
+        "COUNTBLANK(value; ...)",
+        "COUNTIF(criteria-range; criterion)",
+        "COUNTIFS(criteria-range; criterion; ...)",
+        "COVAR(range-y; range-x)",
+        "CSC(angle)",
+        "DATE(year; month; day)",
+        "DATEVALUE(text)",
+        "DAVERAGE(database; field; criteria)",
+        "DAY(date)",
+        "DAYS(end; start)",
+        "DCOUNT(database; field; criteria)",
+        "DCOUNTA(database; field; criteria)",
+        "DEGREES(radians)",
+        "DEVSQ(value; ...)",
+        "DGET(database; field; criteria)",
+        "DMAX(database; field; criteria)",
+        "DMIN(database; field; criteria)",
+        "DPRODUCT(database; field; criteria)",
+        "DSTDEV(database; field; criteria)",
+        "DSTDEVP(database; field; criteria)",
+        "DSUM(database; field; criteria)",
+        "DVAR(database; field; criteria)",
+        "DVARP(database; field; criteria)",
+        "EDATE(date; months)",
+        "EFFECT(nominal-rate; periods)",
+        "EOMONTH(date; months)",
+        "ERROR.TYPE(value)",
+        "EVEN(n)",
+        "EXACT(text1; text2)",
+        "EXP(n)",
+        "FACT(n)",
+        "FACTDOUBLE(n)",
+        "FALSE()",
+        "FIND(needle; text [; start])",
+        "FLOOR(n; significance [; mode])",
+        "FORECAST(x; range-y; range-x)",
+        "FV(rate; periods; payment [; pv [; type]])",
+        "GCD(n; ...)",
+        "GEOMEAN(value; ...)",
+        "HARMEAN(value; ...)",
+        "HLOOKUP(key; range; row [; sorted])",
+        "HOUR(time)",
+        "IF(test; true-value [; false-value])",
+        "IFERROR(value; fallback)",
+        "IFNA(value; fallback)",
+        "INDEX(range; row [; column])",
+        "INT(n)",
+        "INTERCEPT(range-y; range-x)",
+        "IRR(range [; guess])",
+        "ISBLANK(value)",
+        "ISERR(value)",
+        "ISERROR(value)",
+        "ISEVEN(n)",
+        "ISLOGICAL(value)",
+        "ISNA(value)",
+        "ISNUMBER(value)",
+        "ISODD(n)",
+        "ISTEXT(value)",
+        "LARGE(range; k)",
+        "LCM(n; ...)",
+        "LEFT(text [; count])",
+        "LEN(text)",
+        "LN(n)",
+        "LOG(n [; base])",
+        "LOG10(n)",
+        "LOWER(text)",
+        "MATCH(key; range [; mode])",
+        "MAX(value; ...)",
+        "MAXIFS(data-range; criteria-range; criterion; ...)",
+        "MEDIAN(value; ...)",
+        "MID(text; start; count)",
+        "MIN(value; ...)",
+        "MINIFS(data-range; criteria-range; criterion; ...)",
+        "MINUTE(time)",
+        "MOD(n; divisor)",
+        "MODE(value; ...)",
+        "MONTH(date)",
+        "MROUND(n; multiple)",
+        "N(value)",
+        "NA()",
+        "NETWORKDAYS(start; end [; holidays])",
+        "NOMINAL(effective-rate; periods)",
+        "NOT(value)",
+        "NOW()",
+        "NPER(rate; payment; pv [; fv [; type]])",
+        "NPV(rate; value; ...)",
+        "ODD(n)",
+        "OR(value; ...)",
+        "PERCENTILE(range; k)",
+        "PERMUT(n; k)",
+        "PERMUTATIONA(n; k)",
+        "PI()",
+        "PMT(rate; periods; pv [; fv [; type]])",
+        "POWER(n; exponent)",
+        "PRODUCT(value; ...)",
+        "PROPER(text)",
+        "PV(rate; periods; payment [; fv [; type]])",
+        "QUARTILE(range; quart)",
+        "QUOTIENT(n; divisor)",
+        "RADIANS(degrees)",
+        "RANK(n; range [; order])",
+        "REPLACE(text; start; count; replacement)",
+        "REPT(text; count)",
+        "RIGHT(text [; count])",
+        "ROUND(n [; digits])",
+        "ROUNDDOWN(n [; digits])",
+        "ROUNDUP(n [; digits])",
+        "ROW([reference])",
+        "ROWS(range)",
+        "RSQ(range-y; range-x)",
+        "SEARCH(needle; text [; start])",
+        "SEC(angle)",
+        "SECOND(time)",
+        "SIGN(n)",
+        "SIN(angle)",
+        "SINH(n)",
+        "SLN(cost; salvage; life)",
+        "SLOPE(range-y; range-x)",
+        "SMALL(range; k)",
+        "SQRT(n)",
+        "STDEV(value; ...)",
+        "STDEVP(value; ...)",
+        "SUBSTITUTE(text; old; new [; occurrence])",
+        "SUBTOTAL(code; range; ...)",
+        "SUM(value; ...)",
+        "SUMIF(criteria-range; criterion [; sum-range])",
+        "SUMIFS(sum-range; criteria-range; criterion; ...)",
+        "SUMPRODUCT(range; ...)",
+        "SUMSQ(value; ...)",
+        "SYD(cost; salvage; life; period)",
+        "T(value)",
+        "TAN(angle)",
+        "TANH(n)",
+        "TIME(hours; minutes; seconds)",
+        "TIMEVALUE(text)",
+        "TODAY()",
+        "TRIM(text)",
+        "TRUE()",
+        "TRUNC(n [; digits])",
+        "UNICHAR(code)",
+        "UNICODE(text)",
+        "UPPER(text)",
+        "VALUE(text)",
+        "VAR(value; ...)",
+        "VARP(value; ...)",
+        "VLOOKUP(key; range; column [; sorted])",
+        "WEEKDAY(date [; type])",
+        "WORKDAY(start; days [; holidays])",
+        "XOR(value; ...)",
+        "YEAR(date)",
+    };
+    const char *matches[sizeof functions / sizeof functions[0]];
+    char query[64] = "";
+    int i, n = 0, at;
+    size_t len;
+    if (!prompt(v, "Function name prefix (blank for all): ", query, sizeof query)) return 0;
+    for (i = 0; i < (int)(sizeof functions / sizeof functions[0]); i++)
+        if (!strncasecmp(functions[i], query, strlen(query))) matches[n++] = functions[i];
+    if (!n) { strcpy(v->msg, "No matching functions"); return 0; }
+    at = choose_value(v, "Insert function (semicolon separates arguments)", matches, n, 0);
+    if (at < 0) return 0;
+    len = strcspn(matches[at], "(");
+    if (len + 3 > cap) return 0;
+    memcpy(out, matches[at], len); strcpy(out + len, "()");
+    return 1;
+}
+
 /* Shared guided choices for data operations.  Column indices are relative
  * to the selected rectangle, but labels use actual spreadsheet addresses. */
 static int choose_column(View *v, const char *title, int first, int last)
@@ -3038,7 +3253,7 @@ static int choose_delimiter(View *v, char *out)
 {
     static const char *const labels[] = {"Comma (,)", "Semicolon (;)", "Tab"};
     static const char *const values[] = {"comma", "semicolon", "tab"};
-    int k = choose_value(v, "CSV delimiter", labels, 3, 0);
+    int k = choose_value(v, "CSV delimiter", labels, 3, !strcmp(out,"semicolon") ? 1 : !strcmp(out,"tab") ? 2 : 0);
     if (k < 0) return 0;
     strcpy(out, values[k]);
     return 1;
@@ -3939,171 +4154,157 @@ static void fill(View *v, int axis)
     free(styles);
 }
 
-/* Search sparse runs, not the full rectangular spreadsheet. Case sensitive. */
-static void find_next(View *v, const char *needle)
+/* Search state survives Find Next/Previous, even after the range highlight clears. */
+static int search_ignore_case, search_formulas, search_sheet = -1;
+static int search_r0, search_c0, search_r1 = ROWMAX-1, search_c1 = COLMAX-1;
+
+static const char *search_match(const char *text, const char *needle)
 {
-    Sheet *s = &v->b->s[v->sh];
-    size_t i, j;
-    int r, c, br = -1, bc = -1, fr = -1, fc = -1;
-    Row *rr;
-    Cell *cc;
-    if (!*needle) {
-        strcpy(v->msg, "No search text");
-        return;
-    }
-    for (i = 0; i < s->n; i++) {
-        rr = &s->rows[i];
-        for (j = 0; j < rr->n; j++) {
-            cc = &rr->cells[j];
-            if (!strstr(cc->text, needle))
-                continue;
-            if (fr < 0) {
-                fr = rr->row;
-                fc = cc->col;
-            }
-            r = rr->row;
-            c = cc->col;
-            if (r <= v->row) {
-                if (v->row >= r + rr->count)
-                    continue;
-                r = v->row;
-                if (c <= v->col) {
-                    if (v->col < c + cc->count - 1)
-                        c = v->col + 1;
-                    else {
-                        r++;
-                        c = cc->col;
-                    }
-                }
-                if (r >= rr->row + rr->count)
-                    continue;
-            }
-            if (br < 0 || r < br || (r == br && c < bc)) {
-                br = r;
-                bc = c;
-            }
-        }
-    }
-    if (br < 0) {
-        br = fr;
-        bc = fc;
-    }
-    if (br < 0)
-        strcpy(v->msg, "Text not found");
-    else {
-        v->row = br;
-        v->col = bc;
-        v->selecting = 0;
-        strcpy(v->msg, "Text found");
+    size_t n = strlen(needle);
+    if (!text) return NULL;
+    if (!search_ignore_case) return strstr(text, needle);
+    for (; *text; text++) if (!strncasecmp(text, needle, n)) return text;
+    return NULL;
+}
+
+static int search_cell(Book *b, Cell *cell, const char *needle)
+{
+    return search_match(search_formulas ? cell_attr(b, cell, T("formula")) : cell->text, needle) != NULL;
+}
+
+static void search_scope(View *v, int *r0, int *c0, int *r1, int *c1)
+{
+    *r0 = *c0 = 0; *r1 = ROWMAX-1; *c1 = COLMAX-1;
+    if (search_sheet == v->sh) {
+        *r0 = search_r0; *c0 = search_c0; *r1 = search_r1; *c1 = search_c1;
     }
 }
 
-/* Reverse search also uses sparse row/cell runs; wrap at the first cell. */
-static void find_previous(View *v, const char *needle)
+/* Search sparse rectangular runs without expanding repeated rows or cells. */
+static void find_direction(View *v, const char *needle, int reverse)
 {
     Sheet *s = &v->b->s[v->sh];
     size_t i, j;
-    int r, c, br = -1, bc = -1, lr = -1, lc = -1;
+    int r, c, br = -1, bc = -1, wr = -1, wc = -1;
+    int r0,c0,r1,c1,lo,hi,left,right;
     Row *rr;
     Cell *cc;
-    if (!*needle) {
-        strcpy(v->msg, "No search text");
-        return;
-    }
+    if (!*needle) { strcpy(v->msg, "No search text"); return; }
+    search_scope(v, &r0,&c0,&r1,&c1);
     for (i = 0; i < s->n; i++) {
         rr = &s->rows[i];
+        lo = rr->row > r0 ? rr->row : r0;
+        hi = rr->row + rr->count - 1; if (hi > r1) hi = r1;
+        if (lo > hi) continue;
         for (j = 0; j < rr->n; j++) {
             cc = &rr->cells[j];
-            if (!strstr(cc->text, needle))
-                continue;
-            r = rr->row + rr->count - 1;
-            c = cc->col + cc->count - 1;
-            if (r > lr || (r == lr && c > lc)) {
-                lr = r;
-                lc = c;
+            left = cc->col > c0 ? cc->col : c0;
+            right = cc->col + cc->count - 1; if (right > c1) right = c1;
+            if (left > right || !search_cell(v->b, cc, needle)) continue;
+            r = reverse ? hi : lo; c = reverse ? right : left;
+            if (wr < 0 || (reverse ? (r > wr || (r == wr && c > wc)) : (r < wr || (r == wr && c < wc)))) {
+                wr = r; wc = c;
             }
-            if (r >= v->row) {
-                if (rr->row > v->row)
-                    continue;
-                r = v->row;
-                if (c >= v->col) {
-                    if (cc->col < v->col)
-                        c = v->col - 1;
-                    else {
-                        r--;
-                        c = cc->col + cc->count - 1;
-                    }
+            if (!reverse) {
+                if (hi < v->row) continue;
+                if (r < v->row) r = v->row;
+                if (r == v->row && c <= v->col) {
+                    if (v->col < right) c = v->col + 1;
+                    else { r++; c = left; }
                 }
-                if (r < rr->row)
-                    continue;
+                if (r > hi) continue;
+            } else {
+                if (lo > v->row) continue;
+                if (r > v->row) r = v->row;
+                if (r == v->row && c >= v->col) {
+                    if (v->col > left) c = v->col - 1;
+                    else { r--; c = right; }
+                }
+                if (r < lo) continue;
             }
-            if (r > br || (r == br && c > bc)) {
-                br = r;
-                bc = c;
+            if (br < 0 || (reverse ? (r > br || (r == br && c > bc)) : (r < br || (r == br && c < bc)))) {
+                br = r; bc = c;
             }
         }
     }
-    if (br < 0) {
-        br = lr;
-        bc = lc;
-    }
-    if (br < 0)
-        strcpy(v->msg, "Text not found");
-    else {
-        v->row = br;
-        v->col = bc;
-        v->selecting = 0;
-        strcpy(v->msg, "Text found");
-    }
+    if (br < 0) { br = wr; bc = wc; }
+    if (br < 0) strcpy(v->msg, "Text not found");
+    else { v->row = br; v->col = bc; v->selecting = 0; strcpy(v->msg, "Text found"); }
 }
 
-/* Replace literal text only, never formula source or typed numeric content. */
+static void find_next(View *v, const char *needle) { find_direction(v, needle, 0); }
+static void find_previous(View *v, const char *needle) { find_direction(v, needle, 1); }
+
+static int replaceable(Book *b, Cell *cell, const char *needle)
+{
+    const char *type = cell_attr(b, cell, O("value-type"));
+    return cell && cell_simple(b, cell) && !cell_attr(b, cell, T("formula")) &&
+        (!type || !strcmp(type, "string")) && search_match(cell->text, needle);
+}
+
+/* Replace literal text only; stage the batch before modifying the workbook. */
 static void replace_text(View *v, const char *needle)
 {
-    Cell *cell = book_cell(v->b, v->sh, v->row, v->col, NULL);
-    const char *type = cell_attr(v->b, cell, O("value-type")), *p, *q;
-    char replacement[EDIT_MAX];
+    static const char *const modes[] = {"Current cell only", "All matches in search scope"};
+    char replacement[EDIT_MAX] = "", message[80];
+    struct { int r,c; char *value; } changes[256];
+    int r0,c0,r1,c1,lo,hi,left,right,r,c,n=0,k,mode,ok=1,dirty;
+    size_t i,j;
+    Sheet *sheet = &v->b->s[v->sh];
+    Cell *cell;
+    Row *row;
+    const char *p,*q;
     Buf out = {0};
     Snap snap;
-    if (!*needle || !cell || !cell_simple(v->b, cell) || cell_attr(v->b, cell, T("formula")) || (type && strcmp(type,
-                "string")) || !strstr(cell->text, needle)) {
-        strcpy(v->msg, "No matching editable text in current cell");
-        return;
+    if (!*needle || book_bytes(v->b) > HISTORY_BYTES || filtered(v)) {
+        strcpy(v->msg, "Find text first; clear filters; replacement must be undoable"); return;
     }
-    replacement[0] = 0;
-    if (!prompt(v, "Replace text with: ", replacement, sizeof replacement))
-        return;
-    if (book_bytes(v->b) > HISTORY_BYTES) {
-        strcpy(v->msg, "Workbook too large for undoable replacement");
-        return;
-    }
-    str(&out, "'");
-    p = cell->text;
-    while ((q = strstr(p, needle)) != NULL) {
-        add(&out, p, q - p);
-        str(&out, replacement);
-        p = q + strlen(needle);
-        if (out.n > EDIT_MAX) {
-            free(out.s);
-            strcpy(v->msg, "Replacement too long");
-            return;
+    if (!prompt(v, "Replace text with: ", replacement, sizeof replacement)) return;
+    mode = choose_value(v, "Replace literal text", modes, 2, 0);
+    if (mode < 0) return;
+    search_scope(v,&r0,&c0,&r1,&c1);
+    if (!mode) { r0=r1=v->row; c0=c1=v->col; }
+    for (i=0; i<sheet->n && ok; i++) {
+        row=&sheet->rows[i]; lo=row->row>r0?row->row:r0;
+        hi=row->row+row->count-1; if (hi>r1) hi=r1;
+        if (lo>hi) continue;
+        for (j=0; j<row->n && ok; j++) {
+            cell=&row->cells[j]; left=cell->col>c0?cell->col:c0;
+            right=cell->col+cell->count-1; if (right>c1) right=c1;
+            if (left>right || !replaceable(v->b,cell,needle)) continue;
+            if ((double)(hi-lo+1)*(right-left+1)>256-n) {
+                strcpy(v->msg,"Replacement limited to 256 matching cells"); ok=0; break;
+            }
+            str(&out,"'"); p=cell->text;
+            while ((q=search_match(p,needle))!=NULL) {
+                add(&out,p,q-p); str(&out,replacement); p=q+strlen(needle);
+                if (out.n>=EDIT_MAX) break;
+            }
+            if (out.n<EDIT_MAX) str(&out,p);
+            if (out.n>=EDIT_MAX) { strcpy(v->msg,"Replacement too long"); ok=0; break; }
+            for (r=lo;r<=hi;r++) for (c=left;c<=right;c++) {
+                changes[n].r=r; changes[n].c=c; changes[n++].value=xs(out.s);
+            }
+            free(out.s); memset(&out,0,sizeof out);
         }
     }
-    str(&out, p);
-    if (out.n > EDIT_MAX) {
-        free(out.s);
-        strcpy(v->msg, "Replacement too long");
-        return;
+    if (ok && !n) strcpy(v->msg,"No matching editable text");
+    if (ok && n && mode) {
+        snprintf(message,sizeof message,"Replace text in %d cells?",n);
+        if (confirm(v,"Replace all",message,0)!=0) ok=0;
     }
-    snap_make(&snap, v);
-    if (cell_edit(v->b, v->sh, v->row, v->col, out.s)) {
-        hist_commit(&v->undo, &snap);
-        hist_clear(&v->redo);
-        strcpy(v->msg, "Text replaced");
-    } else {
-        snap_free(&snap);
-        snprintf(v->msg, sizeof v->msg, "%s", error_msg);
+    if (ok && n) {
+        dirty=v->b->dirty; snap_make(&snap,v);
+        for (k=0;k<n && ok;k++) ok=cell_edit(v->b,v->sh,changes[k].r,changes[k].c,changes[k].value);
+        if (ok) {
+            hist_commit(&v->undo,&snap); hist_clear(&v->redo);
+            snprintf(v->msg,sizeof v->msg,"Text replaced in %d cell%s",n,n==1?"":"s");
+        } else {
+            snprintf(v->msg,sizeof v->msg,"Replace cancelled: %.450s",error_msg);
+            book_parse(v->b,snap.xml,snap.n); v->b->dirty=dirty; snap_free(&snap);
+        }
     }
+    for (k=0;k<n;k++) free(changes[k].value);
     free(out.s);
 }
 
@@ -4710,17 +4911,63 @@ static int open_view(View *v, int fresh)
     return 1;
 }
 
+/* Parse with the real importer, not a second, approximate CSV parser. */
+static int csv_preview(View *v, const char *path, const char *delimiter)
+{
+    Book preview;
+    char lines[10][160], heading[80];
+    const char *labels[12];
+    int r, c, n = 2, at;
+    size_t used;
+    Buf text = {0};
+    memset(&preview, 0, sizeof preview);
+    if (!book_open(&preview, NULL) || !book_import_csv(&preview, path, delimiter, "Preview")) {
+        snprintf(v->msg, sizeof v->msg, "%s", error_msg);
+        book_free(&preview); return -1;
+    }
+    labels[0] = "Import with this delimiter";
+    labels[1] = "Change delimiter";
+    for (r = 0; r < 10; r++) {
+        used = (size_t)snprintf(lines[r], sizeof lines[r], "%2d: ", r + 1);
+        for (c = 0; c < 5; c++) {
+            Cell *cell = book_cell(&preview, (int)preview.n - 1, r, c, NULL);
+            if (cell) {
+                cell_display(&preview, (int)preview.n - 1, r, c, &text);
+                if (text.s) {
+                    size_t j;
+                    for (j = 0; j < text.n; j++) if ((unsigned char)text.s[j] < 32) text.s[j] = ' ';
+                    used += (size_t)snprintf(lines[r]+used, sizeof lines[r]-used, "%-20.20s", text.s);
+                } else used += (size_t)snprintf(lines[r]+used, sizeof lines[r]-used, "%-20s", "");
+                free(text.s); memset(&text, 0, sizeof text);
+            } else used += (size_t)snprintf(lines[r]+used, sizeof lines[r]-used, "%-20s", "");
+            if (c < 4) { lines[r][used++] = '|'; lines[r][used] = 0; }
+        }
+        labels[n++] = lines[r];
+    }
+    book_free(&preview);
+    snprintf(heading, sizeof heading, "CSV preview: %s (first 10 rows / 5 columns)", delimiter);
+    for (;;) {
+        at = choose_value(v, heading, labels, n, 0);
+        if (at < 2) return at;
+    }
+}
+
 static void import_view(View *v)
 {
     char path[EDIT_MAX] = "", delimiter[16] = "comma", name[256] = "Imported";
     Snap snap;
+    int choice;
     if (book_bytes(v->b) > HISTORY_BYTES) {
         strcpy(v->msg, "Workbook too large for undoable CSV import");
         return;
     }
-    if (!file_picker(v, "CSV input path: ", path, sizeof path, 4, 0) || !*path || !choose_delimiter(v, delimiter) || !prompt(v, "New worksheet name: ", name,
-            sizeof name))
-        return;
+    if (!file_picker(v, "CSV input path: ", path, sizeof path, 4, 0) || !*path) return;
+    do {
+        if (!choose_delimiter(v, delimiter)) return;
+        choice = csv_preview(v, path, delimiter);
+        if (choice < 0) return;
+    } while (choice == 1);
+    if (!prompt(v, "New worksheet name: ", name, sizeof name)) return;
     snap_make(&snap, v);
     if (book_import_csv(v->b, path, delimiter, name)) {
         hist_commit(&v->undo, &snap);
@@ -4731,11 +4978,18 @@ static void import_view(View *v)
     snprintf(v->msg, sizeof v->msg, "%s", error_msg);
 }
 
+/* Stage page properties in one revisitable list; only Apply writes ODF. */
 static void setup_view(View *v, int area_only)
 {
     PageSetup p;
     char area[128], paper[128], orient[32], margins[128], scale[16], flags[32], a[32], z[32];
-    int r0, c0, r1, c1, ok;
+    char field[6][160], temp[128];
+    const char *labels[8];
+    int r0, c0, r1, c1, ok, choice, at = 0, i, flag = 0;
+    static const char *const papers[] = {"Keep current dimensions", "Letter", "A4", "Legal", "Custom dimensions"};
+    static const char *const orientations[] = {"Portrait", "Landscape"};
+    static const char *const printflags[] = {"No grid or headings", "Grid", "Headings", "Grid and headings"};
+    static const char *const flagvalues[] = {"plain", "grid", "headings", "grid,headings"};
     Snap snap;
     if (book_bytes(v->b) > HISTORY_BYTES) {
         strcpy(v->msg, "Workbook too large for undoable page setup");
@@ -4749,23 +5003,52 @@ static void setup_view(View *v, int area_only)
         cell_name(r1, c1, z);
         sprintf(area, "%s:%s", a, z);
     }
-    if (!prompt(v, "Print area (auto or A1:D20): ", area, sizeof area))
-        return;
-    if (!area_only) {
+    if (area_only) {
+        if (!prompt(v, "Print area (auto or A1:D20): ", area, sizeof area)) return;
+    } else {
         sprintf(paper, "%.3fpt,%.3fpt", p.pw, p.ph);
         strcpy(orient, p.landscape ? "landscape" : "portrait");
         sprintf(margins, "%.3fpt,%.3fpt,%.3fpt,%.3fpt", p.l, p.r, p.t, p.b);
         sprintf(scale, "%d", p.scale);
-        strcpy(flags, p.grid ? (p.headings ? "grid,headings" : "grid") : p.headings ? "headings" : "plain");
-        if (!prompt(v, "Paper (letter, a4, legal or width,height): ", paper, sizeof paper)
-            || !prompt(v, "Orientation (portrait/landscape): ", orient, sizeof orient)
-            || !prompt(v, "Margins (left,right,top,bottom or one length): ", margins, sizeof margins)
-            || !prompt(v, "Print scale as percent (1-400): ", scale, sizeof scale)
-            || !prompt(v, "Print flags (plain, grid, headings, grid,headings): ", flags, sizeof flags))
-            return;
-        if (!sheet_page_parse(&p, area, paper, orient, margins, scale, flags)) {
-            snprintf(v->msg, sizeof v->msg, "%s", error_msg);
-            return;
+        flag = (p.grid != 0) + 2*(p.headings != 0);
+        for (i = 0; i < 6; i++) labels[i] = field[i];
+        labels[6] = "[ Apply page setup ]"; labels[7] = "[ Cancel ]";
+        for (;;) {
+            snprintf(field[0],sizeof field[0],"Print area: %s",area);
+            snprintf(field[1],sizeof field[1],"Paper size: %s",paper);
+            snprintf(field[2],sizeof field[2],"Orientation: %s",orient);
+            snprintf(field[3],sizeof field[3],"Margins: %s",margins);
+            snprintf(field[4],sizeof field[4],"Scale: %s%%",scale);
+            snprintf(field[5],sizeof field[5],"Print: %s",printflags[flag]);
+            at = choose_value(v,"Page setup (changes pending)",labels,8,at);
+            if (at < 0 || at == 7) return;
+            if (at == 6) {
+                strcpy(flags,flagvalues[flag]);
+                if (sheet_page_parse(&p,area,paper,orient,margins,scale,flags)) break;
+                /* Report invalid settings, then return to the staged editor. */
+                confirm(v,"Invalid page setup",error_msg,0);
+            } else if (at == 0) {
+                strcpy(temp,area);
+                if (prompt(v,"Print area (auto or A1:D20): ",temp,sizeof temp)) strcpy(area,temp);
+            } else if (at == 1) {
+                choice = choose_value(v,"Paper size",papers,5,0);
+                if (choice == 4) {
+                    strcpy(temp,paper);
+                    if (prompt(v,"Paper width,height (with units): ",temp,sizeof temp)) strcpy(paper,temp);
+                } else if (choice > 0) strcpy(paper,choice == 1 ? "letter" : choice == 2 ? "a4" : "legal");
+            } else if (at == 2) {
+                choice = choose_value(v,"Page orientation",orientations,2,!strcmp(orient,"landscape"));
+                if (choice >= 0) strcpy(orient,choice ? "landscape" : "portrait");
+            } else if (at == 3) {
+                strcpy(temp,margins);
+                if (prompt(v,"Margins (left,right,top,bottom or one length): ",temp,sizeof temp)) strcpy(margins,temp);
+            } else if (at == 4) {
+                char val[16]; strcpy(val,scale);
+                if (prompt(v,"Print scale as percent (1-400): ",val,sizeof val)) strcpy(scale,val);
+            } else if (at == 5) {
+                choice = choose_value(v,"Printed grid and headings",printflags,4,flag);
+                if (choice >= 0) flag=choice;
+            }
         }
     }
     snap_make(&snap, v);
@@ -5066,22 +5349,22 @@ static void help_page(View *v)
         "",
         "# Getting around",
         "Alt + the underlined menu letter opens a menu. Use arrows and Enter, or the underlined command letter. Esc closes a menu or dialog.",
-        "Arrow keys move the cell cursor; PgUp/PgDn change sheets. Ctrl-G goes to a cell. F2 or Enter edits; typing replaces the cell.",
+        "Arrow keys move the cell cursor; PgUp/PgDn change sheets. Ctrl-G goes to a cell. F2 or Enter edits; typing replaces the cell. F1 while editing browses supported functions by name and inserts a function call at the cursor.",
         "Alt-K marks a range; Shift-arrows extend it if the terminal supports them. Esc clears selection. Alt-R marks rows, Ctrl-Space or Alt-U marks columns.",
         "",
         "# Files and printing",
         "Ctrl-N starts a new workbook; Ctrl-O opens an ODS. Ctrl-S saves; Alt-W/F8 saves as. In the file picker, Tab switches filename/list, arrows select, Alt-A shows all files, Alt-H hidden files, Ctrl-L refreshes.",
-        "File > Import CSV creates a worksheet; Export CSV writes values from the active sheet or selected range. Choose comma, semicolon or tab. Page setup and Set print area change saved ODF settings.",
+        "File > Import CSV previews the first ten parsed rows (five columns), with a choice to change the delimiter or import into a new worksheet. Export CSV writes values. Page setup offers paper and orientation pickers, margins, scale and printed grid/headings; Set print area changes the saved ODF range.",
         "File > Export PostScript writes the live worksheet; Ctrl-P opens that dialog. Print/preview use configured commands (lpr/gv by default); PDF needs ps2pdf. Recovery copies are separate.",
         "",
         "# Editing and formatting",
         "Ctrl-C copies values, Ctrl-V pastes. Ctrl-X marks a pending Cut (same sheet, up to 256 cells); Paste commits the move. Delete clears selected contents, retaining styles. Ctrl-Z/Y undo/redo.",
-        "Ctrl-F or F3 finds text; Alt-J or F6 repeats; Edit > Find previous searches backwards. Edit > Replace changes text in a cell.",
+        "Ctrl-F or F3 finds stored cell text or formula source, with optional case-insensitivity and selection scope. Alt-J or F6 repeats; Edit > Find previous searches backwards. Replace changes ordinary text in the current cell or all matching cells in scope (up to 256; one undo). Formulas and rich text are not replaced.",
         "Format > Properties (Alt-P/F11) opens a multi-property editor; shows active-cell values and their sources; select a field to set an override or inherit, then OK to commit together; Font family and Font size offer presets and custom values; Cell Style (Alt-=, Alt-D/F9) picks a named style. Manage Styles creates, edits, renames, duplicates, reparents or deletes unused definitions. Alt-B/I and Ctrl-U toggle bold/italic/underline. Menu * marks the active cell state. Wrap text toggles wrapping. Clear direct formatting retains named styles. Number format (including General) and Colour offer pickers with examples and swatches. Format text span highlights a character range (Shift-arrows or Space mark; Ctrl-A all) and offers text emphasis, font and colour; F2 edits runs.",
         "",
         "# Data",
         "Select a rectangular range then use Edit > Sort range. View filters hide rows locally; Filter by values offers a checkbox list for the current column. Native ODF filter saves a criterion and visibility; Reapply recalculates it. Clear filters before structural edits.",
-        "Options changes theme, line drawing and mouse support. Help > Key bindings lists current shortcuts; use oddsheet --default-config > ~/.oddsheetrc."
+        "Format > Column width offers explicit width or fitting displayed content. Row height offers automatic height or a fixed line count. Options changes theme, line drawing and mouse support. Help > Key bindings lists current shortcuts; use oddsheet --default-config > ~/.oddsheetrc."
     };
     text_view(v, "Using Oddsheet", lines, sizeof lines / sizeof *lines);
 }
@@ -5089,7 +5372,7 @@ static void help_page(View *v)
 static void about_page(View *v)
 {
     const char *lines[] = {
-        "Oddsheet 0.9pl15",
+        "Oddsheet 0.9pl16",
         "Won't be big and professional like GNU",
         "Bobbi + GPT6.2",
         "Structure-first OpenDocument spreadsheets",
@@ -5193,8 +5476,9 @@ static int interactive(Book *b)
         switch (k) {
         case K_OPEN_BOOK:
         case K_NEW_BOOK:
-            if (open_view(&v, k == K_NEW_BOOK))
-                search[0] = 0;
+            if (open_view(&v, k == K_NEW_BOOK)) {
+                search[0] = 0; search_sheet = -1;
+            }
             break;
         case K_IMPORT_CSV:
             import_view(&v);
@@ -5261,9 +5545,14 @@ static int interactive(Book *b)
                             k == K_PRINT ? "PostScript output file (new path): " : "PDF output file (new path): ", path,
                             sizeof path, 1, 1))
                         break;
-                    if (!prompt(&v, "Print range (auto or A1:D20): ", area, sizeof area) || !prompt(&v,
-                            "Options (native,fit,landscape,grid,headings): ", opts, sizeof opts))
-                        break;
+                    if (!prompt(&v, "Print range (auto or A1:D20): ", area, sizeof area)) break;
+                    {
+                        static const char *const modes[] = {"Use saved page setup", "Fit to page", "Custom output overrides"};
+                        int mode = choose_value(&v, "Print options", modes, 3, 0);
+                        if (mode < 0) break;
+                        if (mode == 1) strcpy(opts, "native,fit");
+                        if (mode == 2 && !prompt(&v, "Options (native,fit,landscape,grid,headings): ", opts, sizeof opts)) break;
+                    }
                     if (k == K_PRINT)
                         sheet_print(b, v.sh, path, area, opts);
                     else if (k == K_EXPORT_PDF)
@@ -5433,6 +5722,17 @@ static int interactive(Book *b)
             }
             strcpy(buf, search);
             if (prompt(&v, "Find text: ", buf, sizeof buf)) {
+                static const char *const modes[] = {"Cell text - case sensitive", "Cell text - ignore case", "Formula source - case sensitive", "Formula source - ignore case"};
+                int mode = choose_value(&v, "Find in current sheet", modes, 4, search_ignore_case + 2*search_formulas);
+                if (mode < 0) break;
+                if (v.selecting) {
+                    static const char *const scopes[] = {"Current worksheet", "Selected range"};
+                    int scope = choose_value(&v, "Search scope", scopes, 2, 1);
+                    if (scope < 0) break;
+                    search_sheet = scope ? v.sh : -1;
+                    if (scope) bounds(&v,&search_r0,&search_c0,&search_r1,&search_c1);
+                } else search_sheet = -1;
+                search_ignore_case = mode & 1; search_formulas = mode / 2;
                 strcpy(search, buf);
                 find_next(&v, search);
             }
@@ -5449,7 +5749,8 @@ static int interactive(Book *b)
                 find_next(&v, search);
             break;
         case K_REPLACE:
-            replace_text(&v, search);
+            if (search_formulas) strcpy(v.msg, "Replace is limited to literal cell text");
+            else replace_text(&v, search);
             break;
         case K_FILL_DOWN:
         case K_FILL_RIGHT:
@@ -5790,6 +6091,13 @@ static int interactive(Book *b)
                     sprintf(buf, "%d", row_height(b, v.sh, v.row));
                 else
                     strcpy(buf, "auto");
+                {
+                    static const char *const modes[] = {"Automatic height", "Set height in lines"};
+                    int mode = choose_value(&v, "Row height", modes, 2, row_fixed(b, v.sh, v.row) != 0);
+                    if (mode < 0) break;
+                    if (!mode) strcpy(buf, "auto");
+                    else if (!strcmp(buf, "auto")) sprintf(buf, "%d", row_height(b, v.sh, v.row));
+                }
                 if (prompt(&v, "Row height (auto or lines): ", buf, sizeof buf)) {
                     height = strtol(buf, &end, 10);
                     if (!strcmp(buf, "auto")) {
@@ -5818,6 +6126,31 @@ static int interactive(Book *b)
                 char *end;
                 long width;
                 sprintf(buf, "%d", grid_width(&v, v.col));
+                {
+                    static const char *const modes[] = {"Set width in characters", "Fit to displayed cell contents"};
+                    int mode = choose_value(&v, "Column width", modes, 2, 0);
+                    if (mode < 0) break;
+                    if (mode == 1) {
+                        Sheet *sheet = &b->s[v.sh];
+                        size_t i;
+                        int best = 3, w;
+                        Buf val = {0};
+                        for (i = 0; i < sheet->n; i++) {
+                            cell_display(b, v.sh, sheet->rows[i].row, v.col, &val);
+                            if (val.s) {
+                                char *start = val.s, *end;
+                                do {
+                                    end = strchr(start, '\n');
+                                    w = input_width(start, end ? (size_t)(end-start) : strlen(start)) + 1;
+                                    if (w > best) best = w;
+                                    if (end) start = end + 1;
+                                } while (end);
+                            }
+                            free(val.s); memset(&val, 0, sizeof val);
+                        }
+                        sprintf(buf, "%d", best > 200 ? 200 : best);
+                    }
+                }
                 if (prompt(&v, "Column width (chars): ", buf, sizeof buf)) {
                     width = strtol(buf, &end, 10);
                     if (end == buf || *end || width < 3 || width > 200)
@@ -6010,7 +6343,7 @@ static int interactive(Book *b)
 
 static void usage(void)
 {
-    puts("Oddsheet 0.9pl15 - native ODS terminal spreadsheet\nUsage: oddsheet [workbook.ods [commands...]]\n  --default-config   --keybindings   --recoveries\n  --sheet NAME   --add-sheet NAME   --set A1 VALUE   --get A1\n  --rename-sheet NAME  --delete-sheet  --move-sheet POSITION\n  --insert-row A1  --delete-row A1  --insert-column A1  --delete-column A1\n  --format A1:B2 SPEC   --list-styles  --list-named-styles\n  --row-height A1 LINES|auto\n  --merge A1:B2  --unmerge A1\n  --rename-style OLD NEW  --reparent-style NAME PARENT  --delete-style NAME\n  --new-style NAME PARENT (use - for default)   --edit-style NAME SPEC\n  --print-ps FILE RANGE OPTIONS (auto or A1:D20; native,fit,landscape,grid,headings)\n  --clear A1:B2  --move-range A1:B2 D4\n  --import-csv PATH comma|semicolon|tab NAME\n  --export-csv PATH comma|semicolon|tab RANGE\n  --export-pdf PATH RANGE OPTIONS\n  --native-filter RANGE FIELD OP text|number VALUE header|noheader\n  --clear-native-filter  --reapply-native-filter\n  --page-setup RANGE PAPER ORIENTATION MARGINS SCALE FLAGS\n  --print-area RANGE   --rich-format A1 START COUNT SPEC (bold/italic/underline/font/size/fg and corresponding off values)\n  --rich-set A1 RUN TEXT  --rich-runs A1\n  --save         --save-as PATH    --list-sheets\nWithout a filename: new untitled workbook. Without commands: interactive editor. Batch changes are saved only with --save or --save-as.");
+    puts("Oddsheet 0.9pl16 - native ODS terminal spreadsheet\nUsage: oddsheet [workbook.ods [commands...]]\n  --default-config   --keybindings   --recoveries\n  --sheet NAME   --add-sheet NAME   --set A1 VALUE   --get A1\n  --rename-sheet NAME  --delete-sheet  --move-sheet POSITION\n  --insert-row A1  --delete-row A1  --insert-column A1  --delete-column A1\n  --format A1:B2 SPEC   --list-styles  --list-named-styles\n  --row-height A1 LINES|auto\n  --merge A1:B2  --unmerge A1\n  --rename-style OLD NEW  --reparent-style NAME PARENT  --delete-style NAME\n  --new-style NAME PARENT (use - for default)   --edit-style NAME SPEC\n  --print-ps FILE RANGE OPTIONS (auto or A1:D20; native,fit,landscape,grid,headings)\n  --clear A1:B2  --move-range A1:B2 D4\n  --import-csv PATH comma|semicolon|tab NAME\n  --export-csv PATH comma|semicolon|tab RANGE\n  --export-pdf PATH RANGE OPTIONS\n  --native-filter RANGE FIELD OP text|number VALUE header|noheader\n  --clear-native-filter  --reapply-native-filter\n  --page-setup RANGE PAPER ORIENTATION MARGINS SCALE FLAGS\n  --print-area RANGE   --rich-format A1 START COUNT SPEC (bold/italic/underline/font/size/fg and corresponding off values)\n  --rich-set A1 RUN TEXT  --rich-runs A1\n  --save         --save-as PATH    --list-sheets\nWithout a filename: new untitled workbook. Without commands: interactive editor. Batch changes are saved only with --save or --save-as.");
 }
 
 int main(int argc, char **argv)
@@ -6029,7 +6362,7 @@ int main(int argc, char **argv)
     if (argc >= 2 && !strcmp(argv[1], "--recoveries"))
         return recovery_list();
     if (argc >= 2 && !strcmp(argv[1], "--version")) {
-        puts("Oddsheet 0.9pl15");
+        puts("Oddsheet 0.9pl16");
         return 0;
     }
     if (argc >= 2 && !strcmp(argv[1], "--help")) {

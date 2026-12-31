@@ -226,3 +226,13 @@ Format > Cell Style selects an existing named style, highlighting the active cel
 ### Guided data operations
 
 Select a rectangle before sorting or filtering. Sort range offers actual column letters, ascending or descending order, up to eight distinct keys, and a heading-row choice. Filter selection offers up to eight AND criteria with column and comparison pickers. Native ODF filter uses the same column and comparison pickers plus a text/number choice; it still stores one criterion. CSV import and export offer a delimiter picker (comma, semicolon or tab). Escape cancels before applying changes.
+
+### Interactive editing and output (0.9pl16)
+
+While editing a cell, press F1 to browse all 178 recognised formula functions, with argument signatures. Enter a name prefix (or leave it blank), choose a function and fill in its arguments between the inserted parentheses. Escape cancels without changing the edit. Semicolons separate arguments.
+
+Find offers stored cell text or raw formula source, with case-sensitive or case-insensitive matching. If a range is selected, choose the active sheet or that range. Find Next and Find Previous wrap within the search scope. Replace works on ordinary text only, in the current cell or all matching cells in scope (up to 256 cells per undoable operation); it does not rewrite formula source, numeric cells or rich text. Case-insensitive matching is principally ASCII-oriented.
+
+CSV import previews ten parsed records and up to five columns before importing; choose Change delimiter to try a different separator. Preview uses the actual importer in a temporary in-memory workbook, then the import reads the file again. The preview is abbreviated, not an exact full-file view. Large CSVs may be slow on a 486.
+
+Page setup is a revisitable properties editor with paper-size and orientation pickers, editable margins and scale, and a grid/headings picker. Apply commits the staged changes; Cancel leaves the workbook untouched. Print, preview, and PostScript/PDF export offer saved settings, fit to page, or custom output options. Existing CLI commands are unchanged. Column width offers fitting to content (bounded to 3–200 characters) or explicit width. Row height offers automatic height or a fixed line count. Both dimension commands apply to the active row or column.
