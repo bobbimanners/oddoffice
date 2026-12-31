@@ -47,7 +47,7 @@ with tempfile.TemporaryDirectory() as td:
         send(b"\x01"+long_title.encode(),.85)
         send(b"\x1b[D!\x13",.6)
         assert "title\t"+long_title[:-1]+"!"+long_title[-1] in subprocess.check_output(cmd+["show",uid],env=env,text=True)
-        send(b"q");send(b"o");assert p.wait(timeout=3)==0
+        send(b"\x1bq");send(b"o");assert p.wait(timeout=3)==0
     finally:
         if p.poll() is None:p.kill();p.wait()
         os.close(m)

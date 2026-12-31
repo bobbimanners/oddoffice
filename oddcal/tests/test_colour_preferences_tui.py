@@ -68,7 +68,7 @@ with tempfile.TemporaryDirectory() as td:
             screen.find("[x] personal")
             assert b"\x1b[0;30;46" in out
             send(b"\x1b")
-            send(b"q");send(b"o")
+            send(b"\x1bq");send(b"o")
             assert p.wait(timeout=3)==0
         finally:
             if p.poll() is None:p.kill();p.wait()

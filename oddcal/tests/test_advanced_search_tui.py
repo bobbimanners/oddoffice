@@ -58,7 +58,7 @@ with tempfile.TemporaryDirectory() as td:
         send(b"a");send(b"\t2027-01-22\t\tblue\x13",.6)
         find("1 matches");find("2027-01-25  Blue Québec [personal]")
         send(b"\x1b");send(b"\x1b")
-        send(b"q");send(b"o");assert p.wait(timeout=3)==0
+        send(b"\x1bq");send(b"o");assert p.wait(timeout=3)==0
     finally:
         if p.poll() is None:p.kill();p.wait()
         os.close(m)

@@ -58,7 +58,7 @@ with tempfile.TemporaryDirectory() as td:
         send(b"\x15Clicked slot\x13",.4)
         out=cli("list","--from","2027-01-04","--days","1")
         assert "2027-01-04T18:00:00\t2027-01-04T18:00:00\tClicked slot" in out,out
-        send(b"q");send(b"o");assert p.wait(timeout=3)==0
+        send(b"\x1bq");send(b"o");assert p.wait(timeout=3)==0
         assert (Path(td)/".oddcal-view").read_text().strip()=="1"
     finally:
         if p.poll() is None:p.terminate();p.wait(timeout=3)

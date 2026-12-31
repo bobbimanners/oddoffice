@@ -65,7 +65,7 @@ with tempfile.TemporaryDirectory() as td:
         find("2 of 3 calendars")
         send(b"g");send(b"\x152027-01-04\r")
         assert "Work appointment" not in maintext() and "Shared appointment" in maintext()
-        send(b"r");find("2 of 3 calendars")
+        send(b"\x12");find("2 of 3 calendars")
         assert "Work appointment" not in maintext()
         send(b"c");find("[ ] work");x,y=find("[x] shared");click(x,y)
         send(b"\x13");find("[personal]")
@@ -84,7 +84,7 @@ with tempfile.TemporaryDirectory() as td:
         p.send_signal(signal.SIGWINCH)
         get(.6)
         assert b"CONTINUATION_MARKER" in screen.snapshot(), screen.snapshot().decode()
-        send(b"q");send(b"o");assert p.wait(timeout=3)==0
+        send(b"\x1bq");send(b"o");assert p.wait(timeout=3)==0
     finally:
         if p.poll() is None:p.kill();p.wait()
         os.close(m)

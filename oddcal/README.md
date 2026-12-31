@@ -1,4 +1,4 @@
-# Oddcal 0.9pl7
+# Oddcal 0.9pl8
 
 Oddcal is the local-first iCalendar client in Oddoffice. It runs in a real
 terminal, on old or new Linux, uses ANSI escape sequences and POSIX libc
@@ -36,8 +36,7 @@ Point Oddcal at the same root:
     oddcal --path ~/.local/share/calendars --read-only
 
 When ready, remove --read-only. Continue to run your own vdirsyncer sync
-command or timer. Press R in Oddcal after synchronization. Avoid simultaneous
-sync and editing. Oddcal never modifies discovery/status metadata and does
+command or timer. Press Ctrl-R in Oddcal to refresh the full calendar after synchronization. Ordinary appointments reload individually before editing; independent field changes during editing merge on save. Conflicting edits offer a confirmation to reload the appointment and discard the draft. Recurrence or timezone structure changes still require a full reload. Oddcal never modifies discovery/status metadata and does
 not access the Google API or credentials. Subdirectories with .ics files
 are detected as calendars; empty leaf directories can be calendars too.
 A vdir displayname file is used for the displayed calendar name.
@@ -140,12 +139,12 @@ monochrome theme. The colour toggle itself remains session-only.
 | Enter | Edit selected event |
 | Del or D | Delete selected appointment; series require two confirmations |
 | Ctrl-X / Ctrl-C / Ctrl-V | Cut / copy / paste event |
-| R | Reload local files |
+| Ctrl-R | Reload local files |
 | F10 / Esc | Menu bar, arrows choose group/item |
 | Alt-F/E/V/O/H | File, Event, View, Options, Help |
 | F1 / ? | Help |
 | Ctrl-L | Force a complete terminal repaint (also works in dialogs) |
-| Q | Exit, Cancel is default |
+| Alt-Q | Exit, Cancel is default |
 
 Day, three-day, week and two-week views have a separate all-day band and a
 time axis. Timed blocks are vertically positioned and sized by local start
@@ -204,7 +203,7 @@ selected result; Esc returns to the filters.
 Menu letters are underlined accelerators; Alt-F/E/V/O/H opens a menu (Alt-; or F10 opens File) and
 its underlined letter selects an item. Shortcuts are right-aligned, and
 related commands are separated by line-drawing rules when space permits.
-Alt-Q and Q both quit (with confirmation). In the classic theme, the focused menu item is bold white on blue, with dark borders on cyan;
+Alt-Q and Ctrl-Q both quit (with confirmation). In the classic theme, the focused menu item is bold white on blue, with dark borders on cyan;
 the focused dialog button is yellow, dialogs have a cyan background with a
 dark outline, contrasting buttons and a title row inside a continuous
 line-drawing border, and weekends have a dark background. Monochrome and amber themes

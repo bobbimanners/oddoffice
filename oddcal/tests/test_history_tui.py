@@ -61,7 +61,7 @@ with tempfile.TemporaryDirectory() as td:
         send(b"n");send(b"\t"*3);send(b"\x012027-01-06");send(b"\x1b[Z"*3,.45)
         out=send(b"\x06");assert b"2027-01-06" in out
         out=send(b"Clinic recent",.5);assert b"0 matches" in out
-        send(b"\x1b");send(b"\x1b");send(b"q");send(b"o");assert p.wait(timeout=3)==0
+        send(b"\x1b");send(b"\x1b");send(b"\x1bq");send(b"o");assert p.wait(timeout=3)==0
     finally:
         if p.poll() is None:p.kill();p.wait()
         os.close(m)

@@ -49,7 +49,7 @@ with tempfile.TemporaryDirectory() as td:
         assert b"Renamed through TUI" in send(b"Renamed",.5)
         assert b"Edit event" in send(b"\r")
         send(b"\x1b")
-        assert b"Exit Oddcal" in send(b"q")
+        assert b"Exit Oddcal" in send(b"\x1bq")
         send(b"o")
         assert p.wait(timeout=3)==0
     finally:

@@ -52,7 +52,7 @@ with tempfile.TemporaryDirectory() as td:
             send(b"1")
             for word in ("FirstToken","MiddleToken","LastToken"):
                 token(word,True)
-            send(b"q");send(b"o");assert child.wait(timeout=3)==0
+            send(b"\x1bq");send(b"o");assert child.wait(timeout=3)==0
         finally:
             if child.poll() is None:child.kill();child.wait()
             os.close(m)

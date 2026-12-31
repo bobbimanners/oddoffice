@@ -104,6 +104,8 @@ extern void (*calendar_progress)(void);
 Date occurrence_end(const Event *, Date);
 int split_tail_rule(int, Date, char *, size_t);
 int mutate_event(int, int, int, Date, const EventChange *);
+int refresh_appointment(int);
+int mutate_reconciled(int, int, int, Date, EventChange *);
 int remove_scoped(int, int, Date);
 int journal_init(const char *);
 int journal_begin(const char *);

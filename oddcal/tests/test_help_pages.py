@@ -33,7 +33,7 @@ with tempfile.TemporaryDirectory() as td:
         send(b"\x1b[6~")
         assert b"Events and recurrence" in screen.snapshot() or b"Search and productivity" in screen.snapshot()
         send(b"\x1b")
-        assert "Oddcal 0.9pl7" in screen.line(1)
+        assert "Oddcal 0.9pl8" in screen.line(1)
         send(b"\x1bh");send(b"k")
         assert "Current key bindings" in screen.line(1)
         assert b"New" in screen.snapshot() and b"F8" in screen.snapshot()
@@ -52,14 +52,14 @@ with tempfile.TemporaryDirectory() as td:
         assert b"Bobbi + GPT6.2" in screen.snapshot()
         assert b"[ OK ]" not in screen.snapshot()
         send(b"\r")
-        assert "Oddcal 0.9pl7" in screen.line(1)
-        send(b"q")
+        assert "Oddcal 0.9pl8" in screen.line(1)
+        send(b"\x1bq")
         x,y=screen.find("[ Cancel ]")
         ox,oy=screen.find("[ OK ]")
         assert y==oy and x<ox and screen.bold_cells[y-1][x-1]
         send(b"\r")
-        assert "Oddcal 0.9pl7" in screen.line(1)
-        send(b"q");send(b"\t\r")
+        assert "Oddcal 0.9pl8" in screen.line(1)
+        send(b"\x1bq");send(b"\t\r")
         p.wait(timeout=3)
         assert p.returncode==0
     finally:

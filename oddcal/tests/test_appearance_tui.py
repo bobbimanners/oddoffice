@@ -58,7 +58,7 @@ with tempfile.TemporaryDirectory() as td:
         assert b"\x1b[?1006l" in out and "Mouse off" in screen.line(18,1)
         send(b"\x1bo");out=send(b"m")
         assert b"\x1b[?1006h" in out and "Mouse on" in screen.line(18,1)
-        send(b"q");send(b"o");assert p.wait(timeout=3)==0
+        send(b"\x1bq");send(b"o");assert p.wait(timeout=3)==0
     finally:
         if p.poll() is None:p.kill();p.wait()
         os.close(m)

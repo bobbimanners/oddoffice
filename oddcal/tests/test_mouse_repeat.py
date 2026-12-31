@@ -31,7 +31,7 @@ with tempfile.TemporaryDirectory() as td:
         send(b"\x1b")
         # Reorder list by adding an earlier event outside of Oddcal. Reload must preserve UID.
         cli("new","--title","Earlier appointment","--start","2027-01-04T08:00")
-        send(b"r");data=send(b"\r")
+        send(b"\x12");data=send(b"\r")
         assert b"Edit event" in data and b"Edit the whole repeating series?" not in data
         send(b"\x01Single changed\x13",.6)
         assert "title\tSingle changed" in cli("show",uid)
@@ -57,7 +57,7 @@ with tempfile.TemporaryDirectory() as td:
         result=cli("list","--from","2027-01-04","--days","1","--query","Repeat form test")
         identify=result.splitlines()[1].split("\t")[0]
         assert "rrule\tFREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE;COUNT=5" in cli("show",identify)
-        send(b"q");out=send(b"o");assert p.wait(timeout=3)==0 and b"\x1b[?1006l" in out
+        send(b"\x1bq");out=send(b"o");assert p.wait(timeout=3)==0 and b"\x1b[?1006l" in out
     finally:
         if p.poll() is None:p.kill();p.wait()
         os.close(m)

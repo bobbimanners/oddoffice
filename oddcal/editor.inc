@@ -1256,9 +1256,12 @@ static void edit_mode(int ei, Event *draft, int duplicate)
             change.attendees = ei >= 0 && !strcmp(e->attendees, f.attendees) ? NULL : f.attendees;
             change.reminders = ei >= 0 && !strcmp(e->reminders, f.reminders) ? NULL : f.reminders;
             progress_begin();
-            ok = mutate_event(ei, f.calendar, scope, rid, &change);
+            ok = mutate_reconciled(ei, f.calendar, scope, rid, &change);
+            /* Parsing a refreshed resource may relocate the event array. */
+            if (ei >= 0) e = &events[ei];
             progress_end();
             if (ok) {
+                a = change.start;
                 if (a.kind != 3) {
                     zones_remember(f.sz);
                     if (strcmp(f.sz, f.ez))
@@ -1272,6 +1275,17 @@ static void edit_mode(int ei, Event *draft, int duplicate)
                     reload_saved_occurrence(f.calendar, a, rid, scope);
                 strcpy(msg, "Event saved. Sync using vdirsyncer.");
                 return;
+            }
+            if (!strncmp(error, "Both you and", 12)) {
+                if (confirm_detail("Discard your edits and reload this appointment?", error)) {
+                    int refreshed = refresh_appointment(ei);
+                    if (refreshed >= 0) {
+                        parent_w = 0;
+                        rebuild_keep();
+                        edit_mode(ei, NULL, 0);
+                        return;
+                    }
+                }
             }
             strcpy(localmsg, error);
             continue;
@@ -1377,6 +1391,9 @@ static void edit_mode(int ei, Event *draft, int duplicate)
 
 static void edit(int ei)
 {
+    int r = refresh_appointment(ei);
+    if (r < 0) { strcpy(msg, error); return; }
+    if (r > 0) rebuild_keep();
     edit_mode(ei, NULL, 0);
 }
 

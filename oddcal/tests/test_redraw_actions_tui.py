@@ -67,7 +67,7 @@ with tempfile.TemporaryDirectory() as td:
         # bottom/side summaries contain only a single copy within their own pane.
         send(b"2");assert has("Distinctive title")
         assert screen.snapshot().count(b"Distinctive title")==2,screen.snapshot()
-        send(b"q");assert has("Exit Oddcal")
+        send(b"\x1bq");assert has("Exit Oddcal")
         send(b"o");assert p.wait(timeout=3)==0
         print("Full refresh: %d bytes; one typed character: %d bytes; cursor-only: %d bytes"%(len(full),len(delta),len(cursor)))
     finally:

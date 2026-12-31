@@ -75,7 +75,7 @@ with tempfile.TemporaryDirectory() as td:
         out=click(16,2);assert "Agenda" in screen.line(4,14,34) and screen.line(4,14,34).endswith("1 │")
         out=click(16,5)
         assert b"|  Day  |" in out
-        send(b"q");send(b"o");assert p.wait(timeout=3)==0
+        send(b"\x1bq");send(b"o");assert p.wait(timeout=3)==0
     finally:
         if p.poll() is None:p.kill();p.wait()
         os.close(m)

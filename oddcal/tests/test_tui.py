@@ -30,7 +30,7 @@ def check(r,c):
         screen.resize(24,80)
         p.send_signal(signal.SIGWINCH)
         assert b"Oddcal" in get()
-        os.write(master,b"q");assert b"Exit Oddcal" in get()
+        os.write(master,b"\x1bq");assert b"Exit Oddcal" in get()
         os.write(master,b"o");get()
         assert p.wait(timeout=2)==0
     finally:

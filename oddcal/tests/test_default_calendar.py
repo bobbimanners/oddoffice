@@ -89,7 +89,7 @@ with tempfile.TemporaryDirectory() as d:
                 x,y=screen.find("Calendar")
                 assert "Personal" in screen.line(y,x),screen.snapshot()
                 send(b"\x1b")
-            send(b"q");send(b"o");assert child.wait(timeout=3)==0
+            send(b"\x1bq");send(b"o");assert child.wait(timeout=3)==0
         finally:
             if child.poll() is None:child.kill();child.wait()
             os.close(m)

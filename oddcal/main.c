@@ -34,7 +34,7 @@
 /* Application bindings and UI state. The shared suite code loads user overrides. */
 static SuiteBinding bindings[] = {
     { "new", 'n', "Ctrl-N, n, N", { 0 } },
-    { "quit", 'q', "Alt-Q, Ctrl-Q, q, Q", { 0 } },
+    { "quit", 'q', "Alt-Q, Ctrl-Q", { 0 } },
     { "menu", F10, "Alt-;, F10", { 0 } },
     { "help", F1, "F1, Alt-?, ?", { 0 } },
     { "find", '/', "Ctrl-F, F3, /", { 0 } },
@@ -42,7 +42,7 @@ static SuiteBinding bindings[] = {
     { "cut", 24, "Ctrl-X, Alt-X", { 0 } },
     { "copy", 3, "Ctrl-C, Alt-C", { 0 } },
     { "paste", 22, "Ctrl-V", { 0 } },
-    { "refresh", 'r', "Ctrl-R, r, R", { 0 } },
+    { "refresh", 'r', "Ctrl-R", { 0 } },
     { "redraw", 12, "Ctrl-L", { 0 } },
     { "edit", 13, "Enter", { 0 } },
     { "delete", DEL, "Delete, d", { 0 } },
@@ -1000,9 +1000,9 @@ static void header(void)
     daystr(focus, d);
     daystr(hi - 1, e);
     clearrow(1, C_BAR);
-    snprintf(b, sizeof b, " Oddcal 0.9pl7  |  %s  |  %s", views[view], d);
+    snprintf(b, sizeof b, " Oddcal 0.9pl8  |  %s  |  %s", views[view], d);
     put(1, 1, cols - 1, C_BAR, b);
-    put(1, 2, 13, C_APP_NAME, "Oddcal 0.9pl7");
+    put(1, 2, 13, C_APP_NAME, "Oddcal 0.9pl8");
     clearrow(2, C_MENU);
     put(2, 1, cols - 1, C_MENU, " File  Event  View  Options  Help ");
     put(2, 2, 1, C_PULL_HOT, "F");
@@ -2569,7 +2569,7 @@ static void help(void)
         "Undo reverses the latest local transaction. Event history shows exact before/after resources.",
         "",
         "# Local files and synchronization",
-        "Run vdirsyncer separately, then reload calendars. Avoid editing while syncing. Options controls themes, line drawing, mouse and calendar colours.",
+        "Ordinary appointments refresh on edit; independent changes merge on save. Ctrl-R reloads all calendars. Avoid concurrent edits to recurring series. Options controls themes, line drawing, mouse and calendar colours.",
         "Preferences: oddcal --default-config and oddcal --keybindings. See ~/.oddofficerc and ~/.oddcalrc."
     };
     text_view("Using Oddcal", lines, sizeof lines / sizeof *lines);
@@ -2578,7 +2578,7 @@ static void help(void)
 static void about_page(void)
 {
     const char *lines[] = {
-        "Oddcal 0.9pl7",
+        "Oddcal 0.9pl8",
         "Won't be big and professional like GNU",
         "Bobbi + GPT6.2",
         "Local-first iCalendar calendar client",
@@ -2857,7 +2857,7 @@ static void appearance_picker(int line)
 static void menu(int group)
 {
     const char *f[] = {
-        "Reload calendars   R",
+        "Reload calendars   Ctrl-R",
         "Quit   Alt-Q" }, *e[] = { "New event   N",
         "Edit event   Enter",
         "Event details   I",
@@ -3273,7 +3273,7 @@ int main(int argc, char **argv)
                 );
             return 0;
         } else if (!strcmp(argv[i], "--version")) {
-            puts("Oddcal 0.9pl7");
+            puts("Oddcal 0.9pl8");
             return 0;
         } else if (!strcmp(argv[i], "--default-config")) {
             puts("# Oddcal preferences\npath = ~/.local/share/calendars\n# timezone = America/Toronto\ntheme = classic\nview = Agenda\nascii = 0\nborders = auto\nmouse = auto\ndefault_duration = 0\n# default_calendar = Personal\ncalendar_colours = 1\nreminders = on\nremember_view = on\n# read_only_calendar = Holidays\n# colour.Calendar Name = cyan"

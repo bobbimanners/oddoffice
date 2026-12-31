@@ -793,7 +793,7 @@ static void read_extras(Event *e, const char *raw)
 }
 
 /* Extract VEVENT data while retaining the original file for lossless edits. */
-static void parsefile(int f)
+static void parsefile_mode(int f, int scan_zones)
 {
     const char *s = files[f].raw;
     char *l, *v, *semi;
@@ -801,7 +801,8 @@ static void parsefile(int f)
     Event e;
     memset(&e, 0, sizeof e);
     parsing_file = f;
-    tzscan(f);
+    if (scan_zones)
+        tzscan(f);
     while ((l = line(s, &p, &start)) != NULL) {
         v = colon(l);
         if (!v) {
@@ -1046,7 +1047,7 @@ static void scan(const char *path, int depth)
         files[nf].path = dupstr(p);
         files[nf].name = NULL;
         files[nf].calendar = c;
-        parsefile(nf++);
+        parsefile_mode(nf++, 1);
     }
     closedir(d);
     if (c < 0 && !dirs)
@@ -1895,3 +1896,152 @@ static int keyis(const char *s, const char *key)
 
 #include "journal.inc"
 #include "mutate.inc"
+
+/* Refresh a single ordinary appointment without invalidating event indices.
+ * Keep the old resource alive until a merge and journal commit succeed. */
+typedef struct {
+    Event event;
+    char *raw;
+    int warnings;
+} AppointmentSnapshot;
+
+static void free_event_fields(Event *e)
+{
+    free(e->uid); free(e->title); free(e->location); free(e->notes);
+    free(e->rule); free(e->transp); free(e->visibility); free(e->ex);
+    free(e->rd); free(e->attendees); free(e->reminders);
+}
+
+static int ordinary_appointment(const Event *e)
+{
+    return !e->unsafe && !e->cancelled && e->rid.kind < 0 &&
+        !*e->rule && !e->ex && !e->rd;
+}
+
+/* Embedded timezone bindings can be reused only when their definitions
+ * are unchanged. Compare complete unfolded VTIMEZONE components. */
+static char *zone_components(const char *raw)
+{
+    Buf b = {0, 0, 0};
+    int p = 0, off, inside = 0;
+    char *l;
+    while ((l = line(raw, &p, &off)) != NULL) {
+        if (!strcasecmp(l, "BEGIN:VTIMEZONE")) inside = 1;
+        if (inside) { str(&b, l); str(&b, "\n"); }
+        if (!strcasecmp(l, "END:VTIMEZONE")) inside = 0;
+        free(l);
+    }
+    if (!b.s) return dupstr("");
+    return b.s;
+}
+
+/* Return 1 for a staged refresh, 0 for unchanged, -1 for unsafe change. */
+static int stage_refresh(int ei, AppointmentSnapshot *old)
+{
+    int fi, i, n, nw, ok;
+    char *raw, *za, *zb;
+    File *f;
+    if (ei < 0 || ei >= ne) return 0;
+    fi = events[ei].file;
+    f = &files[fi];
+    raw = readfile(f->path);
+    if (!raw) { strcpy(error, "Appointment file missing or unreadable; reload calendars."); return -1; }
+    if (!strcmp(raw, f->raw)) { free(raw); return 0; }
+    if (!ordinary_appointment(&events[ei])) goto protected;
+    for (i = 0; i < ne; i++) {
+        if (i != ei && (events[i].file == fi ||
+            (files[events[i].file].calendar == f->calendar &&
+             !strcmp(events[i].uid, events[ei].uid)))) goto protected;
+    }
+    za = zone_components(f->raw);
+    zb = zone_components(raw);
+    ok = !strcmp(za, zb);
+    free(za); free(zb);
+    if (!ok) goto protected;
+    old->event = events[ei];
+    old->raw = f->raw;
+    old->warnings = warnings;
+    f->raw = raw;
+    n = ne;
+    parsefile_mode(fi, 0);
+    nw = ne;
+    ok = nw == n + 1 && warnings == old->warnings &&
+        ordinary_appointment(&events[n]) && !strcmp(events[n].uid, old->event.uid);
+    if (ok) events[ei] = events[n];
+    else for (i = n; i < nw; i++) free_event_fields(&events[i]);
+    ne = n;
+    if (ok) return 1;
+    f->raw = old->raw;
+    warnings = old->warnings;
+protected:
+    free(raw);
+    strcpy(error, "Appointment structure changed on disk; reload calendars safely.");
+    return -1;
+}
+
+static void finish_refresh(int ei, AppointmentSnapshot *old, int commit)
+{
+    File *f = &files[old->event.file];
+    if (commit) {
+        free_event_fields(&old->event);
+        free(old->raw);
+    } else {
+        free_event_fields(&events[ei]);
+        free(f->raw);
+        events[ei] = old->event;
+        f->raw = old->raw;
+        warnings = old->warnings;
+    }
+}
+
+int refresh_appointment(int ei)
+{
+    AppointmentSnapshot old;
+    int r = stage_refresh(ei, &old);
+    if (r > 0) finish_refresh(ei, &old, 1);
+    return r;
+}
+
+/* NULL means the editor did not request a change to an optional field. */
+static int merge_text(const char **draft, const char *base, const char *disk,
+    const char *field, int optional)
+{
+    if (!*draft || !strcmp(*draft, base)) {
+        *draft = optional ? NULL : disk;
+        return 1;
+    }
+    if (!strcmp(base, disk) || !strcmp(*draft, disk)) return 1;
+    snprintf(error, sizeof error, "Both you and the calendar sync changed %s.", field);
+    return 0;
+}
+
+int mutate_reconciled(int ei, int ci, int scope, Date rid, EventChange *draft)
+{
+    AppointmentSnapshot old;
+    EventChange c = *draft;
+    Event *disk;
+    int r, ok, local_dates, disk_dates;
+    if (ei < 0 || scope != SCOPE_ALL) return mutate_event(ei, ci, scope, rid, draft);
+    r = stage_refresh(ei, &old);
+    if (r < 0) return 0;
+    if (!r) return mutate_event(ei, ci, scope, rid, draft);
+    disk = &events[ei];
+    local_dates = !samewall(c.start, old.event.start) || !samewall(c.end, old.event.finish);
+    disk_dates = !samewall(disk->start, old.event.start) || !samewall(disk->finish, old.event.finish) ||
+        disk->hasend != old.event.hasend || disk->hasduration != old.event.hasduration;
+    ok = !local_dates || !disk_dates || (samewall(c.start, disk->start) && samewall(c.end, disk->finish));
+    if (!ok) strcpy(error, "Both you and the calendar sync changed appointment timing.");
+    if (!local_dates) { c.start = disk->start; c.end = disk->finish; }
+    if (ok) ok = merge_text(&c.title, old.event.title, disk->title, "title", 0) &&
+        merge_text(&c.location, old.event.location, disk->location, "location", 0) &&
+        merge_text(&c.notes, old.event.notes, disk->notes, "description", 0) &&
+        merge_text(&c.rule, old.event.rule, disk->rule, "recurrence", 0) &&
+        merge_text(&c.transp, old.event.transp, disk->transp, "availability", 1) &&
+        merge_text(&c.visibility, old.event.visibility, disk->visibility, "visibility", 1) &&
+        merge_text(&c.attendees, old.event.attendees, disk->attendees, "attendees", 1) &&
+        merge_text(&c.reminders, old.event.reminders, disk->reminders, "reminders", 1);
+    if (ok) ok = mutate_event(ei, ci, scope, rid, &c);
+    if (ok) { draft->start = c.start; draft->end = c.end; }
+    finish_refresh(ei, &old, ok);
+    return ok;
+}
