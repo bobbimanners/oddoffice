@@ -987,7 +987,7 @@ static void redraw_active(View *v, int active)
     printf("\033[?25l\033[H");
     line(1);
     colour(C_BAR);
-    fputc(' ', stdout); colour(C_APP_NAME); fputs("Oddsheet 0.9pl14", stdout); colour(C_BAR);
+    fputc(' ', stdout); colour(C_APP_NAME); fputs("Oddsheet 0.9pl15", stdout); colour(C_BAR);
     fmt(&text, "  %s%s", v->b->path ? v->b->path : "Untitled", v->b->dirty ? " *" : "");
     print_text(text.s, v->cols - 16, 1, 0);
     free(text.s);
@@ -3015,6 +3015,54 @@ static int choose_value(View *v, const char *title, const char *const *labels, i
     return choose_value_swatch(v, title, labels, n, at, NULL);
 }
 
+/* Shared guided choices for data operations.  Column indices are relative
+ * to the selected rectangle, but labels use actual spreadsheet addresses. */
+static int choose_column(View *v, const char *title, int first, int last)
+{
+    int i, n = last - first + 1, result;
+    char **labels = xmalloc((size_t)n * sizeof *labels);
+    for (i = 0; i < n; i++) {
+        char address[32];
+        cell_name(0, first + i, address);
+        address[strcspn(address, "0123456789")] = 0;
+        labels[i] = xmalloc(48);
+        sprintf(labels[i], "Column %s", address);
+    }
+    result = choose_value(v, title, (const char *const *)labels, n, 0);
+    for (i = 0; i < n; i++) free(labels[i]);
+    free(labels);
+    return result;
+}
+
+static int choose_delimiter(View *v, char *out)
+{
+    static const char *const labels[] = {"Comma (,)", "Semicolon (;)", "Tab"};
+    static const char *const values[] = {"comma", "semicolon", "tab"};
+    int k = choose_value(v, "CSV delimiter", labels, 3, 0);
+    if (k < 0) return 0;
+    strcpy(out, values[k]);
+    return 1;
+}
+
+static int choose_header(View *v, int initial)
+{
+    static const char *const labels[] = {"Include first row in operation", "First row contains headings"};
+    return choose_value(v, "First row", labels, 2, initial);
+}
+
+static int choose_operator(View *v, int contains)
+{
+    static const char *const labels[] = {"Equals (=)", "Does not equal (!=)", "Less than (<)",
+        "Less than or equal (<=)", "Greater than (>)", "Greater than or equal (>=)", "Contains"};
+    return choose_value(v, "Filter comparison", labels, contains ? 7 : 6, 0);
+}
+
+static int another_key(View *v, const char *title)
+{
+    static const char *const labels[] = {"Continue with these choices", "Add another key"};
+    return choose_value(v, title, labels, 2, 0);
+}
+
 /* Keep the selected definition visible while choosing a management action.
  * The caller returns here after each operation, rebuilding the list because
  * editing styles can invalidate every pointer into styles.xml. */
@@ -4062,8 +4110,7 @@ static void replace_text(View *v, const char *needle)
 static void filter_range(View *v)
 {
     int r0, c0, r1, c1, r, header = 1, match, cmp, shown = 0, n = 0, i, cols[8], kinds[8], numeric[8];
-    char key[128] = "1", op[16], target[8][EDIT_MAX], head[8] = "y", *end, *q;
-    long k;
+    char target[8][EDIT_MAX], *end;
     double wanted[8], value;
     unsigned char *hidden;
     Buf text = {0};
@@ -4078,55 +4125,29 @@ static void filter_range(View *v)
         strcpy(v->msg, "Select a range with up to 100000 rows");
         return;
     }
-    if (!prompt(v, "Filter key column (1-based, comma-separated for AND): ", key, sizeof key))
-        return;
-    q = key;
-    do {
-        k = strtol(q, &end, 10);
-        if (n == 8 || end == q || k < 1 || k > c1 - c0 + 1 || (*end && *end != ',')) {
-            strcpy(v->msg, "Invalid filter key");
-            return;
-        }
-        cols[n++] = c0 + (int) k - 1;
-        q = *end ? end + 1 : NULL;
-    } while (q);
+    for (;;) {
+        i = choose_column(v, "Filter key column", c0, c1);
+        if (i < 0) return;
+        cols[n] = c0 + i;
+        kinds[n] = choose_operator(v, 1);
+        if (kinds[n] < 0) return;
+        target[n][0] = 0;
+        if (!prompt(v, "Compare with value: ", target[n], sizeof target[n])) return;
+        n++;
+        if (n == 8) break;
+        i = another_key(v, "Combine filter criteria (AND)");
+        if (i < 0) return;
+        if (!i) break;
+    }
     for (i = 0; i < n; i++) {
-        strcpy(op, "=");
-        target[i][0] = 0;
-        if (!prompt(v, "Operator (=, !=, <, <=, >, >=, contains): ", op, sizeof op) || !prompt(v, "Value: ", target[i],
-                sizeof target[i]))
-            return;
-        if (!strcmp(op, "="))
-            kinds[i] = 0;
-        else if (!strcmp(op, "!="))
-            kinds[i] = 1;
-        else if (!strcmp(op, "<"))
-            kinds[i] = 2;
-        else if (!strcmp(op, "<="))
-            kinds[i] = 3;
-        else if (!strcmp(op, ">"))
-            kinds[i] = 4;
-        else if (!strcmp(op, ">="))
-            kinds[i] = 5;
-        else if (!strcmp(op, "contains"))
-            kinds[i] = 6;
-        else {
-            strcpy(v->msg, "Invalid filter operator");
-            return;
-        }
         errno = 0;
         wanted[i] = strtod(target[i], &end);
         numeric[i] = (*target[i] && !*end && !errno && wanted[i] <= DBL_MAX && wanted[i] >= -DBL_MAX);
         if (!numeric[i])
             numeric[i] = date_value(v->b, target[i], &wanted[i]);
     }
-    if (!prompt(v, "First row is header (y/n): ", head, sizeof head))
-        return;
-    if (!equal(head, "y") && !equal(head, "n")) {
-        strcpy(v->msg, "Invalid header option");
-        return;
-    }
-    header = equal(head, "y");
+    header = choose_header(v, 1);
+    if (header < 0) return;
     hidden = xmalloc((size_t)(r1 - r0 + 1));
     memset(hidden, 0, (size_t)(r1 - r0 + 1));
     for (r = r0 + header; r <= r1; r++) {
@@ -4697,8 +4718,7 @@ static void import_view(View *v)
         strcpy(v->msg, "Workbook too large for undoable CSV import");
         return;
     }
-    if (!file_picker(v, "CSV input path: ", path, sizeof path, 4, 0) || !*path || !prompt(v,
-            "Delimiter (comma, semicolon, tab): ", delimiter, sizeof delimiter) || !prompt(v, "New worksheet name: ", name,
+    if (!file_picker(v, "CSV input path: ", path, sizeof path, 4, 0) || !*path || !choose_delimiter(v, delimiter) || !prompt(v, "New worksheet name: ", name,
             sizeof name))
         return;
     snap_make(&snap, v);
@@ -4772,9 +4792,11 @@ static int positive(const char *s, int *n)
 
 static void native_filter_view(View *v, int clear)
 {
-    char area[128] = "", field[16] = "1", op[8] = "=", type[16] = "text", value[EDIT_MAX] = "", header[8] = "y", a[32],
-    z[32];
-    int r0, c0, r1, c1, f, ok;
+    static const char *const operators[] = {"=", "!=", "<", "<=", ">", ">="};
+    static const char *const types[] = {"Text", "Number"};
+    char area[128] = "", value[EDIT_MAX] = "", a[32], z[32];
+    const char *p, *op = "=", *type = "text";
+    int r0, c0, r1, c1, f = 0, ok, k, header = 1;
     Snap snap;
     if (book_bytes(v->b) > HISTORY_BYTES) {
         strcpy(v->msg, "Workbook too large for undoable filter");
@@ -4787,22 +4809,30 @@ static void native_filter_view(View *v, int clear)
             cell_name(r1, c1, z);
             sprintf(area, "%s:%s", a, z);
         }
-        if (!prompt(v, "Native filter range: ", area, sizeof area) || !prompt(v, "Key column (1-based): ", field,
-                sizeof field)
-            || !prompt(v, "Operator (=, !=, <, <=, >, >=): ", op, sizeof op) || !prompt(v, "Filter type (text or number): ",
-                type, sizeof type)
-            || !prompt(v, "Filter value: ", value, sizeof value) || !prompt(v, "First row is header (y/n): ", header,
-                sizeof header))
-            return;
-        if (!positive(field, &f) || (!equal(header, "y") && !equal(header, "n"))) {
-            strcpy(v->msg, "Invalid key or header option");
-            return;
+        if (!prompt(v, "Native filter range: ", area, sizeof area)) return;
+        p = area;
+        if (!cell_address(&p, &r0, &c0)) goto invalid;
+        r1 = r0; c1 = c0;
+        if (*p == ':') {
+            p++;
+            if (!cell_address(&p, &r1, &c1)) goto invalid;
         }
-    } else
-        f = 0;
+        if (*p || r1 < r0 || c1 < c0 || r1-r0 >= 100000) goto invalid;
+        k = choose_column(v, "Native filter key column", c0, c1);
+        if (k < 0) return;
+        f = k + 1;
+        k = choose_operator(v, 0);
+        if (k < 0) return;
+        op = operators[k];
+        k = choose_value(v, "Filter value type", types, 2, 0);
+        if (k < 0) return;
+        type = k ? "number" : "text";
+        if (!prompt(v, "Filter value: ", value, sizeof value)) return;
+        header = choose_header(v, 1);
+        if (header < 0) return;
+    }
     snap_make(&snap, v);
-    ok = clear ? book_native_clear(v->b, v->sh) : book_native_filter(v->b, v->sh, area, f, op, type, value, equal(header,
-            "y"));
+    ok = clear ? book_native_clear(v->b, v->sh) : book_native_filter(v->b, v->sh, area, f, op, type, value, header);
     if (ok) {
         hist_commit(&v->undo, &snap);
         hist_clear(&v->redo);
@@ -4812,6 +4842,9 @@ static void native_filter_view(View *v, int clear)
     } else
         snap_free(&snap);
     snprintf(v->msg, sizeof v->msg, "%s", error_msg);
+    return;
+invalid:
+    strcpy(v->msg, "Invalid native filter range (100000-row limit)");
 }
 
 /* Character positions are Unicode codepoints, matching book_rich_format.
@@ -5056,7 +5089,7 @@ static void help_page(View *v)
 static void about_page(View *v)
 {
     const char *lines[] = {
-        "Oddsheet 0.9pl14",
+        "Oddsheet 0.9pl15",
         "Won't be big and professional like GNU",
         "Bobbi + GPT6.2",
         "Structure-first OpenDocument spreadsheets",
@@ -5220,8 +5253,7 @@ static int interactive(Book *b)
                 }
                 if (k == K_EXPORT_CSV) {
                     if (!file_picker(&v, "CSV output file (new path): ", path, sizeof path, 4, 1) || !prompt(&v,
-                            "CSV range (auto or A1:D20): ", area, sizeof area) || !prompt(&v,
-                            "Delimiter (comma, semicolon, tab): ", delimiter, sizeof delimiter))
+                            "CSV range (auto or A1:D20): ", area, sizeof area) || !choose_delimiter(&v, delimiter))
                         break;
                     book_export_csv(b, v.sh, path, delimiter, area);
                 } else {
@@ -5306,8 +5338,6 @@ static int interactive(Book *b)
         case K_SORT:
             {
                 int r0, c0, r1, c1, keys[8], desc[8], nkeys = 0, header;
-                char head[8] = "n", *q, *end;
-                long n;
                 Snap snap;
                 bounds(&v, &r0, &c0, &r1, &c1);
                 if (r0 == r1) {
@@ -5318,35 +5348,25 @@ static int interactive(Book *b)
                     strcpy(v.msg, "Clear filter before sorting");
                     break;
                 }
-                strcpy(buf, "1a");
-                if (!prompt(&v, "Sort keys (e.g. 2a,1d; columns within range): ", buf, sizeof buf))
-                    break;
-                q = buf;
-                while (*q && nkeys < 8) {
-                    n = strtol(q, &end, 10);
-                    if (end == q || n < 1 || n > c1 - c0 + 1 || (*end != 'a' && *end != 'd'))
-                        break;
-                    keys[nkeys] = (int) n - 1;
-                    desc[nkeys++] = *end++ == 'd';
-                    if (!*end) {
-                        q = end;
-                        break;
-                    }
-                    if (*end++ != ',' || !*end)
-                        break;
-                    q = end;
+                for (;;) {
+                    static const char *const directions[] = {"Ascending", "Descending"};
+                    int col = choose_column(&v, "Sort key column", c0, c1);
+                    int direction, more, i;
+                    if (col < 0) { nkeys = 0; break; }
+                    for (i = 0; i < nkeys; i++) if (keys[i] == col) break;
+                    if (i < nkeys) { strcpy(v.msg, "Column already selected"); nkeys = 0; break; }
+                    direction = choose_value(&v, "Sort direction", directions, 2, 0);
+                    if (direction < 0) { nkeys = 0; break; }
+                    keys[nkeys] = col;
+                    desc[nkeys++] = direction;
+                    if (nkeys == 8 || nkeys == c1 - c0 + 1) break;
+                    more = another_key(&v, "Sort keys");
+                    if (more < 0) { nkeys = 0; break; }
+                    if (!more) break;
                 }
-                if (*q || !nkeys) {
-                    strcpy(v.msg, "Invalid sort keys: use 1a,2d etc.");
-                    break;
-                }
-                if (!prompt(&v, "First row is header (y/n): ", head, sizeof head))
-                    break;
-                header = equal(head, "y");
-                if (!header && !equal(head, "n")) {
-                    strcpy(v.msg, "Invalid header option");
-                    break;
-                }
+                if (!nkeys) break;
+                header = choose_header(&v, 0);
+                if (header < 0) break;
                 if (book_bytes(b) > HISTORY_BYTES) {
                     strcpy(v.msg, "Workbook too large for undoable sort");
                     break;
@@ -5990,7 +6010,7 @@ static int interactive(Book *b)
 
 static void usage(void)
 {
-    puts("Oddsheet 0.9pl14 - native ODS terminal spreadsheet\nUsage: oddsheet [workbook.ods [commands...]]\n  --default-config   --keybindings   --recoveries\n  --sheet NAME   --add-sheet NAME   --set A1 VALUE   --get A1\n  --rename-sheet NAME  --delete-sheet  --move-sheet POSITION\n  --insert-row A1  --delete-row A1  --insert-column A1  --delete-column A1\n  --format A1:B2 SPEC   --list-styles  --list-named-styles\n  --row-height A1 LINES|auto\n  --merge A1:B2  --unmerge A1\n  --rename-style OLD NEW  --reparent-style NAME PARENT  --delete-style NAME\n  --new-style NAME PARENT (use - for default)   --edit-style NAME SPEC\n  --print-ps FILE RANGE OPTIONS (auto or A1:D20; native,fit,landscape,grid,headings)\n  --clear A1:B2  --move-range A1:B2 D4\n  --import-csv PATH comma|semicolon|tab NAME\n  --export-csv PATH comma|semicolon|tab RANGE\n  --export-pdf PATH RANGE OPTIONS\n  --native-filter RANGE FIELD OP text|number VALUE header|noheader\n  --clear-native-filter  --reapply-native-filter\n  --page-setup RANGE PAPER ORIENTATION MARGINS SCALE FLAGS\n  --print-area RANGE   --rich-format A1 START COUNT SPEC (bold/italic/underline/font/size/fg and corresponding off values)\n  --rich-set A1 RUN TEXT  --rich-runs A1\n  --save         --save-as PATH    --list-sheets\nWithout a filename: new untitled workbook. Without commands: interactive editor. Batch changes are saved only with --save or --save-as.");
+    puts("Oddsheet 0.9pl15 - native ODS terminal spreadsheet\nUsage: oddsheet [workbook.ods [commands...]]\n  --default-config   --keybindings   --recoveries\n  --sheet NAME   --add-sheet NAME   --set A1 VALUE   --get A1\n  --rename-sheet NAME  --delete-sheet  --move-sheet POSITION\n  --insert-row A1  --delete-row A1  --insert-column A1  --delete-column A1\n  --format A1:B2 SPEC   --list-styles  --list-named-styles\n  --row-height A1 LINES|auto\n  --merge A1:B2  --unmerge A1\n  --rename-style OLD NEW  --reparent-style NAME PARENT  --delete-style NAME\n  --new-style NAME PARENT (use - for default)   --edit-style NAME SPEC\n  --print-ps FILE RANGE OPTIONS (auto or A1:D20; native,fit,landscape,grid,headings)\n  --clear A1:B2  --move-range A1:B2 D4\n  --import-csv PATH comma|semicolon|tab NAME\n  --export-csv PATH comma|semicolon|tab RANGE\n  --export-pdf PATH RANGE OPTIONS\n  --native-filter RANGE FIELD OP text|number VALUE header|noheader\n  --clear-native-filter  --reapply-native-filter\n  --page-setup RANGE PAPER ORIENTATION MARGINS SCALE FLAGS\n  --print-area RANGE   --rich-format A1 START COUNT SPEC (bold/italic/underline/font/size/fg and corresponding off values)\n  --rich-set A1 RUN TEXT  --rich-runs A1\n  --save         --save-as PATH    --list-sheets\nWithout a filename: new untitled workbook. Without commands: interactive editor. Batch changes are saved only with --save or --save-as.");
 }
 
 int main(int argc, char **argv)
@@ -6009,7 +6029,7 @@ int main(int argc, char **argv)
     if (argc >= 2 && !strcmp(argv[1], "--recoveries"))
         return recovery_list();
     if (argc >= 2 && !strcmp(argv[1], "--version")) {
-        puts("Oddsheet 0.9pl14");
+        puts("Oddsheet 0.9pl15");
         return 0;
     }
     if (argc >= 2 && !strcmp(argv[1], "--help")) {

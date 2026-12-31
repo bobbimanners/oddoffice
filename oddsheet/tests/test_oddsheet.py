@@ -370,7 +370,7 @@ class Oddsheet(unittest.TestCase):
                 try: out+=ch.read_nonblocking(65536,timeout=.2)
                 except pexpect.TIMEOUT: return out
         try:
-            initial=drain(); self.assertIn(b'Oddsheet 0.9pl14',initial)
+            initial=drain(); self.assertIn(b'Oddsheet 0.9pl15',initial)
             ch.send(b'\x1bf'); opening=drain(); self.assertIn(b'Save',re.sub(rb'\x1b\[[0-9;]*m',b'',opening))
             self.assertNotIn(b'DATA',opening); self.assertNotIn(b'\x1b[1;1H',opening)
             ch.send(b'\x1b[B'); down=drain(); plain=re.sub(rb'\x1b\[[0-9;]*m',b'',down); self.assertIn(b'New',plain)
@@ -447,7 +447,7 @@ class Oddsheet(unittest.TestCase):
         env={**os.environ,'HOME':self.temp.name,'TERM':'xterm','ODDSHEET_CONFIG':str(rc)}
         ch=pexpect.spawn(str(EXE),[str(self.file)],encoding='utf-8',timeout=5,dimensions=(24,100),env=env)
         try:
-            ch.expect('Oddsheet 0.9'); ch.sendcontrol('k'); ch.send('\x1b[B'*3+'\x1b[C'); ch.expect('B4'); ch.send('\x1b[18~'); ch.expect('Filter key column'); ch.sendcontrol('u'); ch.send('1,2\r'); ch.expect('Operator'); ch.sendcontrol('u'); ch.send('>\r'); ch.expect('Value:'); ch.send('5\r'); ch.expect('Operator'); ch.send('\r'); ch.expect('Value:'); ch.send('Apple\r'); ch.expect('First row is header'); ch.send('\r'); ch.expect('Filter: 1 matching rows'); ch.sendcontrol('q'); ch.expect(pexpect.EOF)
+            ch.expect('Oddsheet 0.9'); ch.sendcontrol('k'); ch.send('\x1b[B'*3+'\x1b[C'); ch.expect('B4'); ch.send('\x1b[18~'); ch.expect('Filter key column'); ch.send('\r'); ch.expect('Filter comparison'); ch.send('\x1b[B'*4+'\r'); ch.expect('Compare with value:'); ch.send('5\r'); ch.expect('Combine filter criteria'); ch.send('\x1b[B\r'); ch.expect('Filter key column'); ch.send('\x1b[B\r'); ch.expect('Filter comparison'); ch.send('\r'); ch.expect('Compare with value:'); ch.send('Apple\r'); ch.expect('Combine filter criteria'); ch.send('\r'); ch.expect('First row contains headings'); ch.send('\r'); ch.expect('Filter: 1 matching rows'); ch.sendcontrol('q'); ch.expect(pexpect.EOF)
         finally: ch.close(force=True)
 
     def test_pl3_sort_times_booleans(self):
@@ -846,7 +846,7 @@ class Oddsheet(unittest.TestCase):
             ch.expect('Oddsheet 0.9'); ch.send('\x1b[<0;10;4M\x1b[<0;10;4m'); ch.expect_exact('[columns selected]')
             ch.send('\x1b[<0;3;5M\x1b[<0;3;5m'); ch.expect_exact('[rows selected]'); ch.send('\x1b'); __import__('time').sleep(.15); ch.expect_exact('Sheet 1/1')
             ch.sendcontrol('g'); ch.expect('Go to cell:'); ch.send('A1\r'); ch.expect('A1'); ch.sendcontrol('k'); ch.send('\x1b[B'*4); ch.expect('A5')
-            ch.send('\x1b[18~'); ch.expect('Filter key column'); ch.send('\r'); ch.expect('Operator'); ch.sendcontrol('u'); ch.send('>\r'); ch.expect('Value:'); ch.send('5\r'); ch.expect('First row is header'); ch.send('\r'); ch.expect('Filter: 2 matching rows')
+            ch.send('\x1b[18~'); ch.expect('Filter key column'); ch.send('\r'); ch.expect('Filter comparison'); ch.send('\x1b[B'*4+'\r'); ch.expect('Compare with value:'); ch.send('5\r'); ch.expect('Combine filter criteria'); ch.send('\r'); ch.expect('First row contains headings'); ch.send('\r'); ch.expect('Filter: 2 matching rows')
             ch.send('\x1b[B'); ch.expect_exact('A3'); ch.send('\x1b[B'); ch.expect_exact('A5'); ch.send('\x1b[19~'); ch.expect('Filter cleared'); ch.send('\x1b[A'); ch.expect_exact('A4'); ch.sendcontrol('q'); ch.expect(pexpect.EOF)
         finally: ch.close(force=True)
     def test_sort_large_range(self):

@@ -222,3 +222,7 @@ engine maps families to standard PostScript fonts. The CLI accepts `font=Courier
 and `size=12pt` (quote arguments containing spaces).
 
 Format > Cell Style selects an existing named style, highlighting the active cell’s named ancestor. Applying replaces the explicit style and local overrides. Manage Styles shows a scrollable list of definitions and their parents, with N (new), E/Enter (edit), R (rename), D (duplicate), P (parent), X (delete unused) and Esc (close). Operations return to the manager. Mouse clicks select rows and actions. Parent selection offers a default-parent option. The status line shows the named ancestor and whether an automatic style is present.
+
+### Guided data operations
+
+Select a rectangle before sorting or filtering. Sort range offers actual column letters, ascending or descending order, up to eight distinct keys, and a heading-row choice. Filter selection offers up to eight AND criteria with column and comparison pickers. Native ODF filter uses the same column and comparison pickers plus a text/number choice; it still stores one criterion. CSV import and export offer a delimiter picker (comma, semicolon or tab). Escape cancels before applying changes.
