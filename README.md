@@ -103,7 +103,7 @@ to get started; no configuration is required to run the programs.
 | Common action | Primary shortcut |
 | --- | --- |
 | New | Ctrl-N |
-| Quit | Alt-Q / Ctrl-Q |
+| Quit | Alt-Q |
 | Menu | Alt-; |
 | Search | Ctrl-F |
 | Help | F1 |

@@ -3102,6 +3102,31 @@ static int table_border_value(const char *s)
         table_length(units, 0) && !strcmp(pattern, "solid") && style_value_valid(P_COLOUR, rgb));
 }
 
+/* Present known ODF values as choices, keeping an imported custom value
+ * available rather than silently replacing it. */
+static char *property_choice(Editor *editor, const char *title, const char *label,
+    const char *current, const char *const *values, int count)
+{
+    FormField field;
+    const char *options[16];
+    char *result = NULL;
+    int i, selected = -1;
+    for (i = 0; i < count; i++) {
+        options[i] = values[i];
+        if (!strcmp(current, values[i])) selected = i;
+    }
+    if (selected < 0) {
+        selected = count;
+        options[count++] = current;
+    }
+    form_init(&field, label, current, "Left / Right or F4: choose a value.");
+    form_choices(&field, options, count, selected);
+    if (form_run(editor, title, &field, 1, NULL, NULL, NULL, NULL))
+        result = xs(field.value.s);
+    form_free(&field, 1);
+    return result;
+}
+
 /* The common table layout properties edit a local automatic style. The
  * selected cell is the logical anchor, even when navigator focus is covered. */
 static void table_format_command(Editor *editor, XmlTree *tree, const TableMap *map,
@@ -3239,9 +3264,19 @@ static void table_format_command(Editor *editor, XmlTree *tree, const TableMap *
     }
     if (!current)
         current = table_style_value(editor->d, &tree->n[node], family, prop);
-    v = prompt(editor, label, current ? current : initial);
+    if (sel == 1 || sel == 5) {
+        static const char *const horizontal[] = {"left", "center", "right", "auto"};
+        static const char *const vertical[] = {"top", "middle", "bottom"};
+        v = property_choice(editor, " Table properties ", sel == 1 ? "Alignment" : "Vertical alignment",
+            current ? current : initial, sel == 1 ? horizontal : vertical, sel == 1 ? 4 : 3);
+    } else
+        v = prompt(editor, label, current ? current : initial);
     if (!v)
         return;
+    if (current && !strcmp(current, v)) {
+        free(v);
+        return;
+    }
     if (sel == 0) {
         double pct = strtod(v, &end);
         if (end != v && !strcmp(end, "%") && pct > 0 && pct <= 100) {
@@ -3420,10 +3455,12 @@ static void picture_command(Editor *editor)
         return;
     }
     if (im != NO_NODE) {
-        v = prompt(editor, "Picture: R resize, P replace, D remove, C caption: ", "r");
+        static const char *const operations[] = {"Resize", "Replace", "Remove", "Caption"};
+        v = property_choice(editor, " Picture properties ", "Action", operations[0], operations, 4);
         if (!v)
             return;
-        op = tolower((unsigned char) v[0]);
+        op = !strcmp(v, "Resize") ? 'r' : !strcmp(v, "Replace") ? 'p' :
+            !strcmp(v, "Remove") ? 'd' : 'c';
         free(v);
         v = NULL;
         if (op == 'c') {
@@ -3442,8 +3479,9 @@ static void picture_command(Editor *editor)
         return;
     }
     if (op == 'd') {
-        v = prompt(editor, "Remove this image? (y/N): ", "");
-        if (!v || tolower((unsigned char)*v) != 'y')
+        static const char *const choices[] = {"Cancel", "Remove image"};
+        v = property_choice(editor, " Remove this image? ", "Confirm", choices[0], choices, 2);
+        if (!v || strcmp(v, choices[1]))
             goto done;
         free(v);
         v = NULL;

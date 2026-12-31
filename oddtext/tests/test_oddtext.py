@@ -62,7 +62,7 @@ def save(ch):
     ch.expect("Saved ")
 
 def quit_editor(ch):
-    ch.sendcontrol("q")
+    ch.send("\x1bq")
     ch.expect(pexpect.EOF)
     ch.close()
     assert ch.exitstatus == 0, ch.exitstatus
@@ -1246,7 +1246,7 @@ class Oddtext(unittest.TestCase):
         if shutil.which('gs'):
             subprocess.run(['gs','-q','-dBATCH','-dNOPAUSE','-sDEVICE=nullpage','-'],
                            input=result.stdout,capture_output=True,check=True)
-        ch.send("\x1bnm"); ch.expect('Picture: R resize')
+        ch.send("\x1bnm"); ch.expect('Picture properties')
         ch.send('\r'); ch.expect('Image width')
         ch.sendcontrol('u'); ch.send('3in\r'); ch.expect('Structure updated')
         save(ch)
@@ -1254,17 +1254,17 @@ class Oddtext(unittest.TestCase):
         self.assertEqual(frame().get(f'{{{svg}}}width'),'216pt')
         self.assertEqual(frame().get(f'{{{svg}}}height'),'108pt')
         self.assertEqual(data(),first.read_bytes())
-        ch.send("\x1bnm"); ch.expect('Picture: R resize')
-        ch.sendcontrol('u'); ch.send('p\r'); ch.expect('Replace with PNG/JPEG file:')
+        ch.send("\x1bnm"); ch.expect('Picture properties')
+        ch.send(' \r'); ch.expect('Replace with PNG/JPEG file:')
         ch.send(str(second)+'\r'); ch.expect('Image width')
         ch.sendcontrol('u'); ch.send('1in\r'); ch.expect('Structure updated')
         save(ch)
         replaced=xml(self.p)
         self.assertEqual(data(),second.read_bytes())
         self.assertEqual(frame().get(f'{{{svg}}}height'),'144pt')
-        ch.send("\x1bnm"); ch.expect('Picture: R resize')
-        ch.sendcontrol('u'); ch.send('d\r'); ch.expect('Remove this image')
-        ch.send('y\r'); ch.expect('Structure updated')
+        ch.send("\x1bnm"); ch.expect('Picture properties')
+        ch.send('  \r'); ch.expect('Remove this image')
+        ch.send(' \r'); ch.expect('Structure updated')
         save(ch); self.assertIsNone(frame())
         for expected in (replaced,resized,initial):
             ch.sendcontrol('z'); ch.expect('Undo'); save(ch)
@@ -1285,8 +1285,8 @@ class Oddtext(unittest.TestCase):
                 {"Pictures/p.png":png})
         new=self.p.with_name('new.png');new.write_bytes(self.raster_png(1,3))
         ch=open_editor(self.p,dimensions=(35,110))
-        ch.send("\x1bnm");ch.expect('Picture: R resize')
-        ch.sendcontrol('u');ch.send('p\r');ch.expect('Replace with PNG/JPEG file:')
+        ch.send("\x1bnm");ch.expect('Picture properties')
+        ch.send(' \r');ch.expect('Replace with PNG/JPEG file:')
         ch.send(str(new)+'\r');ch.expect('Image width');ch.send('\r');ch.expect('Structure updated')
         save(ch);quit_editor(ch)
         with zipfile.ZipFile(self.p) as z:
@@ -1451,7 +1451,7 @@ class Oddtext(unittest.TestCase):
         ch.send("\x1bfe"); ch.expect("Export PDF to:")
         ch.send("\r"); ch.expect("Cannot create PDF")
         self.assertEqual(out.read_bytes(), before)
-        ch.sendcontrol("q"); ch.expect("Save changes?")
+        ch.send("\x1bq"); ch.expect("Save changes?")
         ch.send("o"); ch.expect(pexpect.EOF); ch.close()
         self.assertEqual(p.read_text(), "Original")
 
@@ -1482,7 +1482,7 @@ class Oddtext(unittest.TestCase):
         ch.send("y\r"); ch.expect("Print command completed")
         self.assertIn(b"(XOriginal) show", capture.read_bytes())
         self.assertFalse(pathlib.Path(path.read_text()).exists())
-        ch.sendcontrol("q"); ch.expect("Save changes?")
+        ch.send("\x1bq"); ch.expect("Save changes?")
         ch.send("o"); ch.expect(pexpect.EOF); ch.close()
         self.assertEqual(p.read_text(), "Original")
 
@@ -1515,7 +1515,7 @@ class Oddtext(unittest.TestCase):
             self.assertNotEqual(temp[0],temp[1])
             self.assertIn(b"(XOriginal) show",temp[1].read_bytes())
             self.assertIn(b"(Original) show",temp[0].read_bytes())
-            ch.sendcontrol("q");ch.expect("Save changes?")
+            ch.send("\x1bq");ch.expect("Save changes?")
             ch.send("o");ch.expect(pexpect.EOF);ch.close()
             self.assertEqual(ch.exitstatus,0)
             self.assertTrue(all(x.exists() for x in temp))
@@ -1662,7 +1662,7 @@ class Oddtext(unittest.TestCase):
         self.assertEqual(p.read_text(), "Original")
         ch.send("\x1bfp"); ch.expect("Export PostScript to:")
         ch.send("\r"); ch.expect("Cannot create PostScript")
-        ch.sendcontrol("q"); ch.expect("Save changes?")
+        ch.send("\x1bq"); ch.expect("Save changes?")
         ch.send("o"); ch.expect(pexpect.EOF); ch.close()
         self.assertEqual(p.read_text(), "Original")
 
@@ -3115,7 +3115,12 @@ class Oddtext(unittest.TestCase):
         ch=open_editor(self.p,dimensions=(35,110))
         def edit(k,prompt,value):
             ch.send("\x1bg"); ch.expect('Table navigator'); ch.send('f'); ch.expect('Table formatting')
-            ch.send(k); ch.expect(prompt); ch.sendcontrol('u'); ch.send(value+'\r'); ch.expect('Structure updated')
+            ch.send(k); ch.expect(prompt)
+            if k in ('a','v'):
+                ch.send('\x1b[H'+' ' * (1 if k=='a' else 2)+'\r')
+            else:
+                ch.sendcontrol('u'); ch.send(value+'\r')
+            ch.expect('Structure updated')
         edit('w','Table width','80%')
         edit('a','Alignment','center')
         edit('w','Table width','4in')
@@ -3839,7 +3844,7 @@ class Oddtext(unittest.TestCase):
         ch.send("\x1bw");ch.expect("Save as:");ch.sendcontrol("u");ch.send("export.txt\r")
         ch.expect(r"Export\?");ch.send("y\r");ch.expect("Exported text copy")
         self.assertIn(b"XHello",q.read_bytes());self.assertEqual(self.p.read_bytes(),before)
-        ch.sendcontrol("q");ch.expect(r"Save changes\?");ch.send("o");ch.expect(pexpect.EOF);ch.close()
+        ch.send("\x1bq");ch.expect(r"Save changes\?");ch.send("o");ch.expect(pexpect.EOF);ch.close()
         self.assertEqual(self.p.read_bytes(),before)
 
     def test_browser_text_and_external_change(self):
@@ -3848,7 +3853,7 @@ class Oddtext(unittest.TestCase):
         ch.send("notes.txt\r");ch.expect("Opened text")
         ch.send("X");p.write_bytes(b"Externally replaced")
         ch.sendcontrol("s");ch.expect("Original changed on disk")
-        ch.sendcontrol("q");ch.expect(r"Save changes\?");ch.send("o");ch.expect(pexpect.EOF);ch.close()
+        ch.send("\x1bq");ch.expect(r"Save changes\?");ch.send("o");ch.expect(pexpect.EOF);ch.close()
         self.assertEqual(p.read_bytes(),b"Externally replaced")
 
     def test_new_text_and_undo_formatting(self):

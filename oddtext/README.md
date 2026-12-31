@@ -69,3 +69,9 @@ Oddtext is now part of the Oddoffice source tree. Build from this directory
 with `make`, or from the parent with `make oddtext`. Shared ODF primitives
 are in `../common`. Oddsheet is independently buildable and is not a runtime
 dependency.
+
+### Property dialogs
+
+Table alignment and cell vertical alignment use the standard choice dialog.
+Existing pictures offer Resize, Replace, Remove and Caption in a choice dialog;
+removal defaults to Cancel. Alt-Q is the default quit shortcut across Oddoffice.

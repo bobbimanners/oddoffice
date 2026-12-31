@@ -203,7 +203,7 @@ selected result; Esc returns to the filters.
 Menu letters are underlined accelerators; Alt-F/E/V/O/H opens a menu (Alt-; or F10 opens File) and
 its underlined letter selects an item. Shortcuts are right-aligned, and
 related commands are separated by line-drawing rules when space permits.
-Alt-Q and Ctrl-Q both quit (with confirmation). In the classic theme, the focused menu item is bold white on blue, with dark borders on cyan;
+Alt-Q quits (with confirmation). In the classic theme, the focused menu item is bold white on blue, with dark borders on cyan;
 the focused dialog button is yellow, dialogs have a cyan background with a
 dark outline, contrasting buttons and a title row inside a continuous
 line-drawing border, and weekends have a dark background. Monochrome and amber themes
@@ -663,7 +663,7 @@ reordered list from silently editing an adjacent event.
 
 ## Oddoffice integration
 
-Ctrl-N, Alt-Q/Ctrl-Q, Ctrl-F, Alt-;, F1 and Ctrl-Z follow the suite defaults.
+Ctrl-N, Alt-Q, Ctrl-F, Alt-;, F1 and Ctrl-Z follow the suite defaults.
 Existing single-letter commands remain available. `--keybindings` lists
 effective bindings; `--default-config` prints a template. See
 [suite configuration](../README.md#shared-appearance-and-keyboard-configuration).

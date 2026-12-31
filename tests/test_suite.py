@@ -20,6 +20,8 @@ with tempfile.TemporaryDirectory() as tmp:
     for name in APPS:
         exe = str(ROOT / name / name)
         local = home / ("." + name + "rc")
+        defaults = subprocess.check_output([exe, "--default-config"], env=env, text=True)
+        assert "bind.quit = Alt-Q\n" in defaults, (name, defaults)
         out = subprocess.check_output([exe, "--keybindings"], env=env, text=True)
         assert "theme = amber" in out, (name, out)
         assert "borders = ascii" in out and "mouse = off" in out, name

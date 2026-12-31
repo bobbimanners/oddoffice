@@ -34,7 +34,7 @@
 /* Application bindings and UI state. The shared suite code loads user overrides. */
 static SuiteBinding bindings[] = {
     { "new", 'n', "Ctrl-N, n, N", { 0 } },
-    { "quit", 'q', "Alt-Q, Ctrl-Q", { 0 } },
+    { "quit", 'q', "Alt-Q", { 0 } },
     { "menu", F10, "Alt-;, F10", { 0 } },
     { "help", F1, "F1, Alt-?, ?", { 0 } },
     { "find", '/', "Ctrl-F, F3, /", { 0 } },

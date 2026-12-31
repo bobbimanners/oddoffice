@@ -5,7 +5,7 @@ mouse = auto
 
 # Common defaults are already built in; uncomment to REPLACE all aliases.
 # bind.new = Ctrl-N
-# bind.quit = Alt-Q, Ctrl-Q
+# bind.quit = Alt-Q
 # bind.menu = Alt-;
 # bind.find = Ctrl-F, F3
 # bind.help = F1

@@ -25,7 +25,7 @@ static int count, sel, top, rows = 24, cols = 80, theme, raw, offset, focus, cur
 static int borders = BORDER_AUTO, mouse_pref = 0, mx, my, mb, drag;
 static SuiteBinding bindings[] = {
     {"new", 'n', "Ctrl-N, n", {0}},
-    {"quit", 'q', "Alt-Q, Ctrl-Q, q, Q", {0}},
+    {"quit", 'q', "Alt-Q", {0}},
     {"menu", K_F10, "Alt-;, F10", {0}},
     {"help", K_F1, "F1, Alt-?, ?", {0}},
     {"find", '/', "Ctrl-F, F3, /", {0}},

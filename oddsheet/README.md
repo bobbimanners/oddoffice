@@ -94,7 +94,7 @@ single apostrophe to preserve leading zeros.
 | Ctrl-G | Go to cell |
 | Alt-P / Alt-D | Cell properties / Cell Style |
 | Ctrl-P | Export PostScript |
-| Ctrl-L / Ctrl-Q | Refresh / Quit |
+| Ctrl-L / Alt-Q | Refresh / Quit |
 
 Menu mnemonics and shortcuts are shown on screen. To customise them, generate
 a preferences file (back up an existing file first):
