@@ -114,7 +114,17 @@ at the top. Number format offers General (automatic precision), Number, Currency
 examples; Colour offers a text/background palette with approximate terminal
 swatches, custom RGB and transparent background. Alignment is a picker.
 Cell Properties and named-style properties show available effective values
-alongside pending changes; selecting OK commits the staged changes together.
+with their sources: override (local automatic cell style), local (named-style
+editor), inherited (another style), or default. Select a property to set an
+explicit value, inherit (remove the local attribute), or leave it unchanged.
+Selecting OK commits the staged changes together; Cancel changes nothing.
+The values describe the active cell, even when a range is selected; changes
+apply to the entire selection. Number format shows the category and precision
+where available. The CLI also accepts `inherit=font`, `inherit=size`,
+`inherit=weight`, `inherit=slant`, `inherit=underline`, `inherit=align`,
+`inherit=vertical`, `inherit=wrap`, `inherit=border`, `inherit=fg`, `inherit=bg`
+and `inherit=number` with `--format` or `--edit-style`. Inherit removes the
+local property rather than imposing a default or opposite value.
 Format text span highlights a character range. Move with arrows, extend with Shift-arrows or Space mark mode, Ctrl-A selects all, Enter chooses emphasis, font family, size or text colour. Escape cancels. Font family and size are stored natively in ODF; a terminal
 cannot render arbitrary fonts or sizes within a cell. Number formats are
 limited to General, number, CAD currency, percentage and ISO date styles. General resets number display without changing the value or other formatting; it can override an inherited number format. The CLI accepts --format A1 general.

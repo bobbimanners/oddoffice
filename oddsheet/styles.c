@@ -93,6 +93,38 @@ const char *style_property(Book *b, const char *name, const char *group, const c
     return property(b, "table-cell", name, group, key);
 }
 
+/* Resolve a property and identify the definition which actually supplies it.
+ * A NULL group denotes an attribute of the style itself (number format). */
+const char *style_property_source(Book *b, const char *name, const char *group,
+                                  const char *key, const char **source)
+{
+    XmlTree *t;
+    XmlNode *n;
+    size_t k;
+    const char *value;
+    int depth, defaults = 0;
+    *source = NULL;
+    for (depth = 0; depth < 32; depth++) {
+        if (!name && defaults++) break;
+        n = find_style(b, "table-cell", name, &t);
+        if (!n) { name = NULL; continue; }
+        if (!group) {
+            value = xml_attr(n, key);
+            if (value) { *source = name; return value; }
+        } else {
+            for (k = n->first; k != NO_NODE; k = t->n[k].next) {
+                if (!is(&t->n[k], group)) continue;
+                value = xml_attr(&t->n[k], key);
+                if (!value && !strcmp(key, F("font-family")))
+                    value = xml_attr(&t->n[k], S("font-name"));
+                if (value) { *source = name; return value; }
+            }
+        }
+        name = xml_attr(n, S("parent-style-name"));
+    }
+    return NULL;
+}
+
 int column_width(Book *b, int sh, int col)
 {
     Column *c = column(b, sh, col);
@@ -380,6 +412,43 @@ static int calendar_display(Book *b, XmlTree *t, XmlNode *n, double value, Buf *
 fail:
     free(tmp.s);
     return 0;
+}
+
+/* Human-readable summary of a data-style reference, without attempting to
+ * interpret arbitrary custom ODF formatting patterns. */
+void number_style_summary(Book *b, const char *name, char *out, size_t cap)
+{
+    XmlTree *t;
+    XmlNode *n, *q;
+    const char *v, *kind, *dec;
+    int part;
+    size_t i, k;
+    if (!name) { snprintf(out, cap, "General"); return; }
+    for (part = 0; part < 2; part++) {
+        t = part ? &b->styles : &b->tree;
+        for (i = 0; i < t->count; i++) {
+            n = &t->n[i];
+            v = xml_attr(n, S("name"));
+            if (!v || strcmp(v, name) || n->kind != XN_ELEMENT) continue;
+            if (is(n, N("number-style"))) kind = "Number";
+            else if (is(n, N("currency-style"))) kind = "Currency";
+            else if (is(n, N("percentage-style"))) kind = "Percentage";
+            else if (is(n, N("date-style"))) kind = "Date";
+            else if (is(n, N("time-style"))) kind = "Time";
+            else continue;
+            for (k = n->first; k != NO_NODE; k = t->n[k].next) {
+                q = &t->n[k];
+                if (!is(q, N("number"))) continue;
+                dec = xml_attr(q, N("decimal-places"));
+                if (dec) snprintf(out, cap, "%s (%s dp)", kind, dec);
+                else snprintf(out, cap, "%s (automatic precision)", kind);
+                return;
+            }
+            snprintf(out, cap, "%s (%s)", kind, name);
+            return;
+        }
+    }
+    snprintf(out, cap, "%s (custom/unresolved)", name);
 }
 
 int number_display(Book *b, int sh, int row, int col, double value, Buf *out)

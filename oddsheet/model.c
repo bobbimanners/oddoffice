@@ -1934,12 +1934,31 @@ done:
     return ok;
 }
 
+/* Reset specifications reuse the same property mapping as explicit edits.
+ * Unlike setting an opposite value, reset removes the local attribute. */
+static const char *reset_example(const char *spec)
+{
+    static const char *const fields[][2] = {
+        {"font", "font=Sans"}, {"size", "size=12pt"}, {"weight", "bold"},
+        {"slant", "italic"}, {"underline", "underline"}, {"align", "left"},
+        {"vertical", "top"}, {"wrap", "wrap"}, {"border", "border"},
+        {"fg", "fg=#000000"}, {"bg", "bg=transparent"}, {"number", "general"}
+    };
+    size_t i;
+    if (strncmp(spec, "inherit=", 8)) return NULL;
+    for (i = 0; i < sizeof fields / sizeof fields[0]; i++)
+        if (!strcmp(spec + 8, fields[i][0])) return fields[i][1];
+    return NULL;
+}
+
 static int parse_format(const char *spec, Format *f)
 {
     const char *group = NULL, *key = NULL, *val = NULL, *local = NULL, *num = NULL, *arg;
     char *end;
     long d;
     int dec = 2;
+    const char *example = reset_example(spec);
+    if (example) spec = example;
     if (!strncmp(spec, "font=", 5) && spec[5] && !strpbrk(spec + 5, "<>&\"'\r\n\t")) {
         group = "text-properties"; key = F("font-family"); local = "font-family"; val = spec + 5;
     } else if (!strncmp(spec, "size=", 5)) {
@@ -2051,7 +2070,7 @@ static int format_definition(Book *b, const char *base, const char *spec, char *
     const char *group, *key, *val, *local, *num;
     Format f;
     char name[64], data[64], prefix[40];
-    int dec, ok = 0, found = 0;
+    int dec, ok = 0, found = 0, reset = reset_example(spec) != NULL;
     XmlTree *t = NULL;
     XmlNode *old = NULL, *q;
     size_t i, p;
@@ -2076,9 +2095,9 @@ static int format_definition(Book *b, const char *base, const char *spec, char *
         sprintf(data, "Oddsheet_Data_%d", *serial);
         sprintf(prefix, "osfmt%d", *serial);
     } while (!unique_style(b, name) || !unique_style(b, data) || strstr(RAW(b), prefix));
-    if (num)
+    if (num && !reset)
         number_style(&def, num, data, dec);
-    if (group)
+    if (group && !reset)
         fmt(&prop, " xmlns:%s=\"%s\" %s:%s=\"%s\"", prefix, !strncmp(key, NS_STY "|", strlen(NS_STY) + 1) ? NS_STY : NS_FO,
             prefix, local, val);
     if (base)
@@ -2087,7 +2106,7 @@ static int format_definition(Book *b, const char *base, const char *spec, char *
        definition and change only the requested attribute; named styles can be parents. */
     if (old && t == &b->tree && old->parent != NO_NODE && is(&t->n[old->parent], O("automatic-styles"))) {
         fmt(&extra, " xmlns:%s=\"%s\" %s:name=\"%s\"", prefix, NS_STY, prefix, name);
-        if (num)
+        if (num && !reset)
             fmt(&extra, " %s:data-style-name=\"%s\"", prefix, data);
         replace_open(b, old, &def, S("name"), num ? S("data-style-name") : NULL, extra.s);
         p = old->open_end;
@@ -2106,7 +2125,7 @@ static int format_definition(Book *b, const char *base, const char *spec, char *
         }
         if (old->close_start >= p)
             slice(b, &def, p, old->close_start);
-        if (group && !found)
+        if (group && !found && !reset)
             fmt(&def, "<%s:%s xmlns:f=\"%s\" f:%s=\"%s\"/>", prefix, group, !strncmp(key, NS_STY "|",
                     strlen(NS_STY) + 1) ? NS_STY : NS_FO, local, val);
         closing(b, old, &def);
@@ -2219,6 +2238,15 @@ static const char *range_style(RangeFmt *f, const char *base)
         return clear_style(f->b, base);
     if (!strncmp(f->spec, "style=", 6))
         return f->spec + 6;
+    if (reset_example(f->spec)) {
+        XmlTree *tree = NULL;
+        XmlNode *node;
+        if (!base || !*base) return "";
+        node = lookup_cell_style(f->b, base, &tree);
+        if (!node || node->parent == NO_NODE) { err("Unresolved cell style"); return NULL; }
+        if (!is(&tree->n[node->parent], O("automatic-styles"))) return base;
+        if (tree != &f->b->tree) { err("Non-local automatic style: formatting protected"); return NULL; }
+    }
     if (!base)
         base = "";
     for (i = 0; i < f->n; i++)
@@ -2274,10 +2302,10 @@ static int formatted_run(RangeFmt *f, Buf *out, Cell *cell, const char *rowbase,
     }
     while (c0 < c1) {
         base = cell_attr(b, cell, T("style-name"));
-        if (!base && strcmp(f->spec, "clear-direct"))
+        if (!base && strcmp(f->spec, "clear-direct") && !reset_example(f->spec))
             base = rowbase;
         end = c1;
-        if (!base && strncmp(f->spec, "style=", 6) && strcmp(f->spec, "clear-direct")) {
+        if (!base && strncmp(f->spec, "style=", 6) && strcmp(f->spec, "clear-direct") && !reset_example(f->spec)) {
             base = col_default(f, c0, &end);
             if (end > c1)
                 end = c1;
@@ -2487,7 +2515,7 @@ int cell_format_range(Book *b, int sh, int r0, int c0, int r1, int c1, const cha
         err("Invalid formatting range");
         return 0;
     }
-    if ((double)(r1 - r0 + 1)*(c1 - c0 + 1) > 256)
+    if (reset_example(spec) || (double)(r1 - r0 + 1)*(c1 - c0 + 1) > 256)
         return large_format(b, sh, r0, c0, r1, c1, spec);
     len = b->tree.len[0];
     original = xn(RAW(b), len);
@@ -2871,7 +2899,7 @@ int named_style_change(Book *b, const char *name, const char *parent, const char
     Buf def = {0}, out = {0}, prop = {0}, extra = {0}, dataxml = {0};
     Format f;
     size_t i, p;
-    int ok = 0, found = 0, serial = 0;
+    int ok = 0, found = 0, serial = 0, reset = spec && reset_example(spec);
     char prefix[40], data[64];
     if (!t->count || !t->raw[0]) {
         err("No editable styles.xml");
@@ -2934,11 +2962,11 @@ int named_style_change(Book *b, const char *name, const char *parent, const char
             sprintf(prefix, "osnamed%d", ++serial);
             sprintf(data, "Oddsheet_NamedData_%d", serial);
         } while (strstr(t->raw[0], prefix) || !unique_style(b, data));
-        if (f.num) {
+        if (f.num && !reset) {
             number_style(&dataxml, f.num, data, f.dec);
             fmt(&extra, " xmlns:%s=\"%s\" %s:data-style-name=\"%s\"", prefix, NS_STY, prefix, data);
         }
-        if (f.group)
+        if (f.group && !reset)
             fmt(&prop, " xmlns:%s=\"%s\" %s:%s=\"%s\"", prefix, !strncmp(f.key, NS_STY "|",
                     strlen(NS_STY) + 1) ? NS_STY : NS_FO, prefix, f.local, f.val);
         replace_open(&view, old, &def, f.num ? S("data-style-name") : NULL, NULL, extra.s);
@@ -2958,7 +2986,7 @@ int named_style_change(Book *b, const char *name, const char *parent, const char
         }
         if (old->close_start >= p)
             slice(&view, &def, p, old->close_start);
-        if (f.group && !found)
+        if (f.group && !found && !reset)
             fmt(&def, "<%s:%s xmlns:%s=\"%s\" xmlns:f=\"%s\" f:%s=\"%s\"/>", prefix, f.group, prefix, NS_STY,
                 !strncmp(f.key, NS_STY "|", strlen(NS_STY) + 1) ? NS_STY : NS_FO, f.local, f.val);
         closing(&view, old, &def);
