@@ -1,4 +1,4 @@
-# Oddcal 0.9pl3
+# Oddcal 0.9pl4
 
 Oddcal is the local-first iCalendar client in Oddoffice. It runs in a real
 terminal, on old or new Linux, uses ANSI escape sequences and POSIX libc

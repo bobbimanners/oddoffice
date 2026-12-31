@@ -11,6 +11,9 @@ static Cell *surface,*shown_surface,*calendar_surface;
 static int sw,sh,screen_full=1,calendar_valid,cursor_y,cursor_x;
 static int sent_y,sent_x,sent_visible,sent_style=-1,sent_acs;
 static int role_style(int role){return theme*C_COUNT+role;}
+/* Bold the existing semantic colour, without changing the palette. */
+#define BOLD_ROLE_BASE 1024
+static int bold_role_style(int role){return BOLD_ROLE_BASE+role_style(role);}
 static int event_style(int colour,int selected){return theme_count*C_COUNT+colour*2+selected+(colour==4&&theme==0?16:0);}
 static void cellblank(Cell *p,int style){
     memset(p,0,sizeof *p);p->style=(unsigned short)style;p->width=p->len=1;p->text[0]=' ';
@@ -67,7 +70,8 @@ static void screen_art(int r,int c,int w,int style,const char *s,int acs){
 }
 static void screen_sgr(int style){
     int n=theme_count*C_COUNT,c,selected;if(style==sent_style)return;
-    if(style<n)fputs(themes[style/C_COUNT].sgr[style%C_COUNT],stdout);
+    if(style>=BOLD_ROLE_BASE){c=style-BOLD_ROLE_BASE;fputs(themes[c/C_COUNT].sgr[c%C_COUNT],stdout);fputs("\033[1m",stdout);}
+    else if(style<n)fputs(themes[style/C_COUNT].sgr[style%C_COUNT],stdout);
     else {c=style-n;selected=c&1;if(c>=16)printf("\033[0;34;47%sm",selected?";1":"");else{c/=2;printf("\033[0;%d;%d%sm",c==2||c==3||c==6||c==7?30:37,40+c,selected?";1":"");}}
     sent_style=style;
 }

@@ -7,10 +7,12 @@ class Screen:
         self.pending=""
         self.acs=False
         self.wrap=False
+        self.bold=False
         self.resize(rows,cols)
     def resize(self,rows,cols):
         self.rows,self.cols=rows,cols
         self.cells=[[" "]*cols for _ in range(rows)]
+        self.bold_cells=[[False]*cols for _ in range(rows)]
         self.y=self.x=0
     def feed(self,data):
         s=self.pending+self.decoder.decode(data);self.pending="";i=0
@@ -24,7 +26,13 @@ class Screen:
                     param,_,op=m.groups();i+=len(m.group())
                     if op in ("H","f"):
                         a=param.split(";");self.y=(int(a[0] or 1)-1);self.x=(int(a[1] or 1)-1) if len(a)>1 else 0
-                    elif op=="J" and param=="2":self.cells=[[" "]*self.cols for _ in range(self.rows)]
+                    elif op=="m":
+                        for code in (param or "0").split(";"):
+                            if code in ("0","22"):self.bold=False
+                            elif code=="1":self.bold=True
+                    elif op=="J" and param=="2":
+                        self.cells=[[" "]*self.cols for _ in range(self.rows)]
+                        self.bold_cells=[[False]*self.cols for _ in range(self.rows)]
                     elif op=="K" and param=="2" and 0<=self.y<self.rows:self.cells[self.y]=[" "]*self.cols
                     elif op in ("h","l") and param=="?7":self.wrap=op=="h"
                     elif op in ("h","l") and param=="?1049":self.cells=[[" "]*self.cols for _ in range(self.rows)];self.y=self.x=0
@@ -44,7 +52,10 @@ class Screen:
             w=2 if unicodedata.east_asian_width(ch) in ("W","F") else 1
             if 0<=self.y<self.rows and 0<=self.x<self.cols:
                 self.cells[self.y][self.x]=ch
-                if w==2 and self.x+1<self.cols:self.cells[self.y][self.x+1]=""
+                self.bold_cells[self.y][self.x]=self.bold
+                if w==2 and self.x+1<self.cols:
+                    self.cells[self.y][self.x+1]=""
+                    self.bold_cells[self.y][self.x+1]=self.bold
             self.x+=w
             if self.x>=self.cols and self.wrap:self.x=0;self.y+=1
         self.pending=s[i:]
