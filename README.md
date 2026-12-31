@@ -87,7 +87,9 @@ An 80×25 ANSI terminal is a good starting point.
 The four programs compile a common palette, line-drawing chooser, mouse
 policy and suite preference helper directly into their independent binaries.
 The Classic theme uses a yellow application identifier and yellow selected
-confirmation buttons. Oddtext and Oddsheet retain mouse drag selection;
+confirmation buttons. Confirmation dialogs share centred buttons, an uninterrupted border and a
+yellow focused Cancel button in the Classic theme. Save/discard dialogs
+use explicit Cancel, Discard and Save actions. Oddtext and Oddsheet retain mouse drag selection;
 Oddcal and Oddjob use click-only reporting.
 
 Each program starts with built-in defaults, reads `~/.oddofficerc`, then reads

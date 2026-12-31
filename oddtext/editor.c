@@ -9132,55 +9132,66 @@ done:
     return result;
 }
 
-/* Explicit three-way choice: OK discards, Save preserves, Cancel stays. */
+/* Cancel is first and focused, with explicit Discard and Save actions. */
 static int confirm_changes(Editor *editor)
 {
-    const char *labels[] = {"[ Discard ]", "[ Save ]", "[ Cancel ]"};
-    int selected = 2, result = 2;
+    int selected = 0, result = 0;
     if (editor->rev == editor->saved)
         return 1;
-    for (; ;) {
+    for (;;) {
         Buf out = {0};
-        int w, x, y, i, k, bx;
+        ConfirmButtons buttons;
+        int w, x, y, i, k, h = 9, hit;
         dimensions(editor);
         w = editor->cols - 2;
-        if (w > 52)
-            w = 52;
+        if (w > 60)
+            w = 60;
+        if (editor->rows < h + 2)
+            h = editor->rows - 2;
+        if (h < 6 || !appearance_confirm_buttons(&buttons, 1, w, 1))
+            break;
         x = (editor->cols - w) / 2 + 1;
-        y = (editor->rows - 6) / 2 + 1;
+        y = (editor->rows - h) / 2 + 1;
+        appearance_confirm_buttons(&buttons, x, w, 1);
         str(&out, "\033[?25l");
-        color(editor, &out, C_MENU);
-        box_rule(editor, &out, x, y, w, 'l', 'k', " Save changes? ");
-        for (i = 1; i < 5; i++) {
+        color(editor, &out, C_DIALOG_BORDER);
+        box_rule(editor, &out, x, y, w, 'l', 'k', NULL);
+        for (i = 1; i < h - 1; i++) {
             fmt(&out, "\033[%d;%dH", y + i, x);
+            color(editor, &out, C_DIALOG_BORDER);
             line_art(editor, &out, 'x', 1);
+            color(editor, &out, C_DIALOG);
             pad(&out, w - 2);
+            color(editor, &out, C_DIALOG_BORDER);
             line_art(editor, &out, 'x', 1);
         }
         fmt(&out, "\033[%d;%dH", y + 1, x + 2);
-        safe_text(editor, &out, "Unsaved changes.", w - 4);
+        color(editor, &out, C_DIALOG_HEAD);
+        safe_text(editor, &out, "Save changes?", w - 4);
         fmt(&out, "\033[%d;%dH", y + 2, x + 2);
-        safe_text(editor, &out, "Discard changes or save them.", w - 4);
-        /* Compact buttons also fit the minimum supported terminal width. */
-        bx = x + 1;
-        for (i = 0; i < 3; i++) {
-            const char *label = w < 30 ? (i == 0 ? "[No]" : i == 1 ? "[Save]" : "[Cancel]") : labels[i];
-            fmt(&out, "\033[%d;%dH", y + 3, bx);
-            color(editor, &out, i == selected ? C_BUTTON_SEL : C_BUTTON);
-            str(&out, label);
-            bx += strlen(label) + 1;
+        color(editor, &out, C_DIALOG);
+        safe_text(editor, &out, "Unsaved changes.", w - 4);
+        if (h >= 7) {
+            fmt(&out, "\033[%d;%dH", y + 3, x + 2);
+            safe_text(editor, &out, "Discard changes or save them.", w - 4);
         }
-        color(editor, &out, C_MENU);
-        fmt(&out, "\033[%d;%dH", y + 4, x + 2);
-        safe_text(editor, &out, "Tab / Enter / Esc", w - 4);
-        box_rule(editor, &out, x, y + 5, w, 'm', 'j', NULL);
+        for (i = 0; i < buttons.count; i++) {
+            fmt(&out, "\033[%d;%dH", y + h - 2, buttons.x[i] - 1);
+            color(editor, &out, C_DIALOG_ACCENT);
+            str(&out, i == selected ? ">" : " ");
+            color(editor, &out, i == selected ? C_BUTTON_SEL : C_BUTTON);
+            str(&out, buttons.label[i]);
+        }
+        color(editor, &out, C_DIALOG_BORDER);
+        box_rule(editor, &out, x, y + h - 1, w, 'm', 'j', NULL);
         outall(out.s, out.n);
         free(out.s);
         k = key();
         if (k == K_ESC || k == K_EOF || k == CTRL('G') || k == 'c' || k == 'C')
             break;
         if (k == K_RESIZE) {
-            outall("\033[2J", 4);
+            screenfree(editor);
+            render(editor);
             continue;
         }
         if (k == '\t' || k == K_RIGHT || k == K_DOWN)
@@ -9188,35 +9199,29 @@ static int confirm_changes(Editor *editor)
         else if (k == K_BTAB || k == K_LEFT || k == K_UP)
             selected = (selected + 2) % 3;
         else if (k == 'd' || k == 'D' || k == 'o' || k == 'O' || k == 'n' || k == 'N') {
-            result = 0;
+            result = 1;
             break;
         } else if (k == 's' || k == 'S' || k == 'y' || k == 'Y') {
-            result = 1;
+            result = 2;
             break;
         } else if (k == '\r' || k == '\n' || k == ' ') {
             result = selected;
             break;
-        } else if (k == K_MOUSE && !mouse.release && !mouse.motion && !mouse.wheel && mouse.button == 0 &&
-            mouse.y == y + 3) {
-            bx = x + 1;
-            for (i = 0; i < 3; i++) {
-                int len = w < 30 ? (i == 0 ? 4 : i == 1 ? 6 : 8) : (int) strlen(labels[i]);
-                if (mouse.x >= bx && mouse.x < bx + len) {
-                    result = i;
-                    break;
-                }
-                bx += len + 1;
-            }
-            if (i < 3)
+        } else if (k == K_MOUSE && !mouse.release && !mouse.motion && !mouse.wheel &&
+            mouse.button == 0 && mouse.y == y + h - 2) {
+            hit = appearance_confirm_hit(&buttons, mouse.x);
+            if (hit >= 0) {
+                result = hit;
                 break;
+            }
         }
     }
     screenfree(editor);
-    if (result == 1) {
+    if (result == 2) {
         render(editor);
         return save(editor, 0);
     }
-    return result == 0;
+    return result == 1;
 }
 
 /* Create or open a document after checking unsaved changes. */

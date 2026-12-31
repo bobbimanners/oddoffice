@@ -111,18 +111,31 @@ done:free(out.s);free(s);}
 static void box(int y,int x,int w,int h,const char *title){int i;char b[256];if(w>250)w=250;memset(b,'-',w);b[w]=0;line(y,x,w,C_DIALOG_BORDER,b);for(i=1;i<h-1;i++){line(y+i,x,w,C_DIALOG," ");line(y+i,x,1,C_DIALOG_BORDER,"|");line(y+i,x+w-1,1,C_DIALOG_BORDER,"|");}line(y+h-1,x,w,C_DIALOG_BORDER,b);art(y,x,'l',1);art(y,x+1,'q',w-2);art(y,x+w-1,'k',1);art(y+h-1,x,'m',1);art(y+h-1,x+1,'q',w-2);art(y+h-1,x+w-1,'j',1);for(i=1;i<h-1;i++){art(y+i,x,'x',1);art(y+i,x+w-1,'x',1);}if(*title)line(y,x+2,w-4,C_DIALOG_HEAD,title);}
 static int confirm(const char *message)
 {
-    int w=cols>64?64:cols-2,x=(cols-w)/2+1,y=rows/2-3,k,at=0,bx=x+(w-17)/2;
+    ConfirmButtons buttons;
+    int w,x,y,h,k,at=0,i,hit;
     for(;;){
-        box(y,x,w,6,"");line(y+1,x+2,w-4,C_DIALOG_HEAD,"Confirm");
+        w=cols>62?60:cols-2;
+        h=rows<11?rows-2:9;
+        x=(cols-w)/2+1;
+        y=(rows-h)/2+1;
+        if(h<6||!appearance_confirm_buttons(&buttons,x,w,0))return 0;
+        box(y,x,w,h,"");
+        line(y+1,x+2,w-4,C_DIALOG_HEAD,"Confirm");
         line(y+2,x+2,w-4,C_DIALOG,message);
-        line(y+4,bx,10,at==0?C_BUTTON_SEL:C_BUTTON,"[ Cancel ]");
-        line(y+4,bx+11,6,at==1?C_BUTTON_SEL:C_BUTTON,"[ OK ]");fflush(stdout);
+        for(i=0;i<buttons.count;i++){
+            line(y+h-2,buttons.x[i]-1,1,C_DIALOG_ACCENT,i==at?">":" ");
+            line(y+h-2,buttons.x[i],buttons.width[i],i==at?C_BUTTON_SEL:C_BUTTON,buttons.label[i]);
+        }
+        fflush(stdout);
         k=key();
         if(k==K_ESC||k==K_EOF||k=='c'||k=='C'||k=='n'||k=='N')return 0;
         if(k=='o'||k=='O'||k=='y'||k=='Y')return 1;
-        if(k==9||k==K_BTAB||k==K_LEFT||k==K_RIGHT)at=!at;
+        if(k==9||k==K_BTAB||k==K_LEFT||k==K_RIGHT||k==K_UP||k==K_DOWN)at=!at;
         if(k==13||k==10||k==' ')return at;
-        if(k==K_MOUSE&&my==y+4&&!(mb&96)){if(mx>=bx&&mx<bx+10)return 0;if(mx>=bx+11&&mx<bx+17)return 1;}
+        if(k==K_MOUSE&&my==y+h-2&&!(mb&96)){
+            hit=appearance_confirm_hit(&buttons,mx);
+            if(hit>=0)return hit;
+        }
     }
 }
 static int prompt(const char *label,char *out,size_t cap){size_t n;int k,w=cols>64?64:cols-2,x=(cols-w)/2+1,y=rows/2-3;for(;;){box(y,x,w,6,label);n=strlen(out);line(y+2,x+2,w-4,C_DIALOG_SEL,out+(n>(size_t)(w-5)?n-w+5:0));line(y+4,x+2,w-4,C_DIALOG,"Enter OK     Esc Cancel");fflush(stdout);k=key();if(k==K_ESC||k==K_EOF)return 0;if(k==13||k==10)return 1;if((k==127||k==8)&&n)out[n-1]=0;else if(k>=32&&k<256&&n+1<cap){out[n]=k;out[n+1]=0;}}}

@@ -397,3 +397,43 @@ int appearance_key(Appearance *a, int k, int click_row)
     }
     return 0;
 }
+
+
+int appearance_confirm_buttons(ConfirmButtons *b, int x, int w, int save)
+{
+    int i, total = 0;
+    b->count = save ? 3 : 2;
+    b->label[0] = "[ Cancel ]";
+    b->label[1] = save ? "[ Discard ]" : "[ OK ]";
+    b->label[2] = "[ Save ]";
+    if (save && w < 35) {
+        b->label[0] = "[Cancel]";
+        b->label[1] = w >= 29 ? "[Discard]" : "[No]";
+        b->label[2] = "[Save]";
+    } else if (!save && w < 21) {
+        b->label[0] = "[Cancel]";
+        b->label[1] = "[OK]";
+    }
+    for (i = 0; i < b->count; i++) {
+        b->width[i] = (int)strlen(b->label[i]);
+        total += b->width[i];
+    }
+    total += b->count - 1;
+    if (total + 4 > w)
+        return 0;
+    x += (w - total) / 2;
+    for (i = 0; i < b->count; i++) {
+        b->x[i] = x;
+        x += b->width[i] + 1;
+    }
+    return 1;
+}
+
+int appearance_confirm_hit(const ConfirmButtons *b, int x)
+{
+    int i;
+    for (i = 0; i < b->count; i++)
+        if (x >= b->x[i] && x < b->x[i] + b->width[i])
+            return i;
+    return -1;
+}

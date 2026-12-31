@@ -1,4 +1,4 @@
-# Oddcal 0.9pl4
+# Oddcal 0.9pl5
 
 Oddcal is the local-first iCalendar client in Oddoffice. It runs in a real
 terminal, on old or new Linux, uses ANSI escape sequences and POSIX libc
@@ -668,3 +668,6 @@ Ctrl-N, Alt-Q/Ctrl-Q, Ctrl-F, Alt-;, F1 and Ctrl-Z follow the suite defaults.
 Existing single-letter commands remain available. `--keybindings` lists
 effective bindings; `--default-config` prints a template. See
 [suite configuration](../README.md#shared-appearance-and-keyboard-configuration).
+
+Help > Using Oddcal (F1), Key bindings and About Oddcal open scrollable
+read-only full-screen pages. Key bindings shows the actual configured shortcuts.

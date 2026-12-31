@@ -30,4 +30,12 @@ void appearance_start(Appearance *a, int is_border, int selected);
 void appearance_draw(Appearance *a, Buf *out, int rows, int cols, int theme, int border, int unicode_ok);
 /* 1 apply, -1 cancel, 0 continue. A click selects; Enter applies. */
 int appearance_key(Appearance *a, int k, int click_row);
+/* Shared confirmation button layout: Cancel first, then affirmative, then Save.
+ * Coordinates use the callers' 1-based terminal convention. */
+typedef struct {
+    int count, x[3], width[3];
+    const char *label[3];
+} ConfirmButtons;
+int appearance_confirm_buttons(ConfirmButtons *b, int x, int w, int save);
+int appearance_confirm_hit(const ConfirmButtons *b, int x);
 #endif

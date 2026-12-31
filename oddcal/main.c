@@ -1000,9 +1000,9 @@ static void header(void)
     daystr(focus, d);
     daystr(hi - 1, e);
     clearrow(1, C_BAR);
-    snprintf(b, sizeof b, " Oddcal 0.9pl4  |  %s  |  %s", views[view], d);
+    snprintf(b, sizeof b, " Oddcal 0.9pl5  |  %s  |  %s", views[view], d);
     put(1, 1, cols - 1, C_BAR, b);
-    put(1, 2, 13, C_APP_NAME, "Oddcal 0.9pl4");
+    put(1, 2, 13, C_APP_NAME, "Oddcal 0.9pl5");
     clearrow(2, C_MENU);
     put(2, 1, cols - 1, C_MENU, " File  Event  View  Options  Help ");
     put(2, 2, 1, C_PULL_HOT, "F");
@@ -1937,12 +1937,13 @@ static int choose_calendar(const char *title, int selected)
  * exactly the same two buttons. Body text wraps on narrow terminals. */
 static int confirm_detail(const char *s, const char *detail)
 {
-    int y, x, w, h, k, selected = 0, bx, ox, r, n;
+    int y, x, w, h, k, selected = 0, i, hit, r, n;
+    ConfirmButtons buttons;
     const char *p;
     char line[512];
     while (!stopflag) {
         box(&y, &x, &w, &h, "Confirm", 60, 8);
-        if (w < 18 || h < 5)
+        if (h < 5 || !appearance_confirm_buttons(&buttons, x, w, 0))
             return 0;
         p = s;
         for (r = y + 1; r < y + h - 2 && *p; r++) {
@@ -1967,11 +1968,11 @@ static int confirm_detail(const char *s, const char *detail)
             if (r < y + h - 2)
                 titlepaint(detail, r, x + 2, w - 4, y + h - 2 - r, 0, C_NORMAL, 0, -1);
         }
-        bx = x + (w - 17) / 2;
-        ox = bx + 11;
-        put(y + h - 2, bx, 10, selected == 0 ? C_BUTTON_SEL : C_BUTTON, "[ Cancel ]");
-        put(y + h - 2, ox, 6, selected == 1 ? C_BUTTON_SEL : C_BUTTON, "[ OK ]");
-        put(y + h - 2, selected == 0 ? bx - 1 : ox - 1, 1, C_DIALOG_ACCENT, ">");
+        for (i = 0; i < buttons.count; i++) {
+            put(y + h - 2, buttons.x[i] - 1, 1, C_DIALOG_ACCENT, i == selected ? ">" : " ");
+            put(y + h - 2, buttons.x[i], buttons.width[i],
+                i == selected ? C_BUTTON_SEL : C_BUTTON, buttons.label[i]);
+        }
         k = key();
         if (k == 27 || k == 3 || k == 'c' || k == 'C' || k == '1')
             return 0;
@@ -1982,10 +1983,9 @@ static int confirm_detail(const char *s, const char *detail)
         if (k == LEFT || k == RIGHT || k == UP || k == DOWN || k == 9 || k == BTAB)
             selected = !selected;
         if (k == MOUSE && leftclick() && my == y + h - 2) {
-            if (mx >= bx && mx < bx + 10)
-                return 0;
-            if (mx >= ox && mx < ox + 6)
-                return 1;
+            hit = appearance_confirm_hit(&buttons, mx);
+            if (hit >= 0)
+                return hit;
         }
     }
     return 0;
@@ -2455,36 +2455,165 @@ static void info(void)
     }
 }
 
+/* Full-screen, read-only pages in the suite style. Compose into the retained
+ * surface so scrolling and resize never flash the underlying calendar. */
+static void text_view(const char *title, const char *const *lines, int count)
+{
+    int top = 0, height, width, k, i, y, n, total, section;
+    const char *p;
+    char part[512];
+    while (!stopflag) {
+        size();
+        physcols = cols;
+        xoff = 0;
+        dialog_mode = 0;
+        screen_hide();
+        if (rows < 5 || cols < 12)
+            return;
+        height = rows - 3;
+        width = cols - 4;
+        /* Count wrapped rows first, then paint only the visible slice. */
+        total = 0;
+        for (i = 0; i < count; i++) {
+            p = lines[i];
+            if (p[0] == '#' && p[1] == ' ')
+                p += 2;
+            do {
+                n = (int)strlen(p);
+                if (n > width) {
+                    n = width;
+                    while (n && p[n] != ' ')
+                        n--;
+                    if (!n)
+                        n = width;
+                }
+                total++;
+                p += n;
+                while (*p == ' ')
+                    p++;
+            } while (*p);
+        }
+        if (top > total - height)
+            top = total > height ? total - height : 0;
+        for (y = 1; y <= rows; y++)
+            clearrow(y, y == 1 || y == rows ? C_BAR : C_NORMAL);
+        put(1, 2, cols - 2, C_BAR, title);
+        total = 0;
+        for (i = 0; i < count; i++) {
+            p = lines[i];
+            section = p[0] == '#' && p[1] == ' ';
+            if (section)
+                p += 2;
+            do {
+                n = (int)strlen(p);
+                if (n > width) {
+                    n = width;
+                    while (n && p[n] != ' ')
+                        n--;
+                    if (!n)
+                        n = width;
+                }
+                if (total >= top && total < top + height) {
+                    memcpy(part, p, (size_t)n);
+                    part[n] = 0;
+                    put(total - top + 2, 2, cols - 2, section ? C_ACCENT : C_NORMAL, part);
+                }
+                total++;
+                p += n;
+                while (*p == ' ')
+                    p++;
+            } while (*p);
+        }
+        put(rows, 2, cols - 2, C_BAR, cols < 56 ?
+            "Arrows/PgUp/PgDn  Esc/Enter return" :
+            "Arrows / PgUp / PgDn / wheel   Esc or Enter return");
+        k = key();
+        if (k == 27 || k == K_EOF || k == 13 || k == 10 || k == 3)
+            return;
+        if (k == UP && top)
+            top--;
+        else if (k == DOWN)
+            top++;
+        else if (k == PGUP)
+            top = top > height ? top - height : 0;
+        else if (k == PGDN)
+            top += height;
+        else if (k == HOME)
+            top = 0;
+        else if (k == END)
+            top = total;
+        else if (k == MOUSE && wheel())
+            top += wheel() > 0 ? 3 : -3;
+        if (top < 0)
+            top = 0;
+    }
+}
+
 static void help(void)
 {
     const char *lines[] = {
-        "1 Agenda  2 Day  3 Three day",
-        "4 Week    5 Two week  6 Month  7 Year",
-        "Left/Right: previous/next day",
-        "Up/Down: event (agenda/day), week (grids)",
-        "PgUp/PgDn: previous/next view period",
-        "Tab: select next event   I: details",
-        "N: new   Enter: edit event   Del: delete",
-        "T: today   G: go to date  /: search  A: advanced search",
-        "C: select calendars   R: reload from disk",
-        "Ctrl-X/C/V: cut/copy/paste events",
-        "B: duplicate  J: recurrence inspector",
-        "Ctrl-Z undo  H history  M templates",
-        "Alt-F/E/V/O/H, Alt-; or F10: menus",
-        "Ctrl-L: redraw   Q / Alt-Q: quit",
-        "Mouse: click date to select; click event to edit",
-        "Repeats use RFC 5545 RRULE syntax.",
-        "All-day end dates are exclusive.",
-        "Run vdirsyncer separately to sync."
+        "Oddcal is the local iCalendar client in Oddoffice.",
+        "",
+        "# Getting around",
+        "Alt and the underlined menu letter opens a menu. Arrows and Enter select; Esc closes it. Help > Key bindings shows the effective shortcuts.",
+        "Use Agenda, Day, Three day, Week, Two week, Month or Year. Left/Right changes dates; Up/Down selects events or moves by a week; Tab selects the next event. PageUp/PageDown moves by the view period.",
+        "Mouse: click dates to navigate, events to edit, empty time cells to create. There is no drag and drop.",
+        "",
+        "# Events and recurrence",
+        "New and Edit use the same form. Tab/Shift-Tab changes fields; Ctrl-S saves; Esc cancels. Enter opens pickers or inserts a newline in Location/Description.",
+        "For repeating appointments choose this occurrence, this and following, or the entire series. The Recurrence inspector shows the RRULE and exceptions; E manages exceptions.",
+        "All-day end dates in the editor are inclusive. The stored iCalendar end is exclusive.",
+        "",
+        "# Search and productivity",
+        "Search finds all keywords in any order; quotes match a phrase. Advanced search supports dates, calendar selection, fields and F2 for regular expressions.",
+        "Ctrl-F in Title, Location or timezone fields opens history. Copy and paste work on events or on text depending on context. Templates and Duplicate create new events.",
+        "Undo reverses the latest local transaction. Event history shows exact before/after resources.",
+        "",
+        "# Local files and synchronization",
+        "Run vdirsyncer separately, then reload calendars. Avoid editing while syncing. Options controls themes, line drawing, mouse and calendar colours.",
+        "Preferences: oddcal --default-config and oddcal --keybindings. See ~/.oddofficerc and ~/.oddcalrc."
     };
-    int i, k;
-    do {
-        draw();
-        for (i = 0; i < (int)(sizeof lines / sizeof *lines) && i + 4 < rows; i++)
-            put(i + 4, 1, cols - 1, C_MENU, lines[i]);
-        k = key();
+    text_view("Using Oddcal", lines, sizeof lines / sizeof *lines);
+}
+
+static void about_page(void)
+{
+    const char *lines[] = {
+        "Oddcal 0.9pl5",
+        "Won't be big and professional like GNU",
+        "Bobbi + GPT6.2",
+        "Local-first iCalendar calendar client",
+        "Portable C / POSIX / ANSI terminals",
+        "No linked dependencies other than libc.",
+        "Local calendars, no network services",
+        "Optional vdirsyncer synchronization with Google Calendar and CalDAV."
+    };
+    text_view("About Oddcal", lines, sizeof lines / sizeof *lines);
+}
+
+static void keys_page(void)
+{
+    char *lines[NB + 1], keyname[32], label[64], line[512];
+    int i, j, used;
+    lines[0] = dupstr("Esc always cancels. Dialog navigation is fixed.");
+    for (i = 0; i < NB; i++) {
+        snprintf(label, sizeof label, "%s", bindings[i].name);
+        for (j = 0; label[j]; j++)
+            if (label[j] == '-' || label[j] == '.')
+                label[j] = ' ';
+        label[0] = (char)toupper((unsigned char)label[0]);
+        used = snprintf(line, sizeof line, "%-26s ", label);
+        for (j = 0; j < 12 && bindings[i].keys[j] >= 0; j++) {
+            suite_keyname(bindings[i].keys[j], keyname, sizeof keyname);
+            used += snprintf(line + used, sizeof line - used, "%s%s", j ? ", " : "", keyname);
+        }
+        if (!j)
+            snprintf(line + used, sizeof line - used, "(menu only / unbound)");
+        lines[i + 1] = dupstr(line);
     }
-    while (k == RESIZE);
+    text_view("Current key bindings", (const char *const *)lines, NB + 1);
+    for (i = 0; i <= NB; i++)
+        free(lines[i]);
 }
 
 static int calendar_checklist(unsigned char *, const char *);
@@ -2527,7 +2656,7 @@ static int pull(int group, const char **items, const char *acc, int n)
         { 'n', 13, 'i', DEL, 24, 3, 22, 'b', 'j', 26, 'h', 0, 'm' },
         { '1', '2', '3', '4', '5', '6', '7', 't', 'g', 'c', '/', 'a' },
         { 0 },
-        { F1, 0 }
+        { F1, 0, 0 }
     };
     static const int xs[] = { 1, 7, 14, 20, 29 }, masks[] = { 2, 16, (1 << 7) | (1 << 9) | (1 << 10), 8, 0 };
     static const char *tabs[] = { " File ", " Event ", " View ", " Options ", " Help " };
@@ -2755,7 +2884,8 @@ static void menu(int group)
         "Line drawing...",
         "Mouse support",
         "Calendar colour...",
-        "Toggle calendar colours" }, *h[] = { "Keyboard help   F1",
+        "Toggle calendar colours" }, *h[] = { "Using Oddcal   F1",
+        "Key bindings",
         "About Oddcal"
     };
     const char **items, *acc;
@@ -2786,8 +2916,8 @@ again:
         break;
     default:
         items = h;
-        acc = "ka";
-        n = 2;
+        acc = "uka";
+        n = 3;
         break;
     }
     k = pull(group, items, acc, n);
@@ -2893,10 +3023,10 @@ again:
         appearance_picker(0);
     } else if (k == 0)
         help();
-    else {
-        const char *about[] = { "Oddcal 0.9pl4 - Oddoffice", "Local iCalendar client / C89" };
-        choose("About", about, 2, 0);
-    }
+    else if (k == 1)
+        keys_page();
+    else
+        about_page();
 }
 
 static void open_event(int ei)
@@ -3142,7 +3272,7 @@ int main(int argc, char **argv)
                 );
             return 0;
         } else if (!strcmp(argv[i], "--version")) {
-            puts("Oddcal 0.9pl4");
+            puts("Oddcal 0.9pl5");
             return 0;
         } else if (!strcmp(argv[i], "--default-config")) {
             puts("# Oddcal preferences\npath = ~/.local/share/calendars\n# timezone = America/Toronto\ntheme = classic\nview = Agenda\nascii = 0\nborders = auto\nmouse = auto\ndefault_duration = 0\n# default_calendar = Personal\ncalendar_colours = 1\nreminders = on\nremember_view = on\n# read_only_calendar = Holidays\n# colour.Calendar Name = cyan"

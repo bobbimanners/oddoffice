@@ -3127,16 +3127,12 @@ static int menu(View *v, int group)
     }
 }
 
-/* Cancel is always the default. Return 0=OK/discard, 1=save, 2=cancel. */
+/* Return 0=OK/discard, 1=save, 2=cancel. Cancel is first and focused. */
 static int confirm(View *v, const char *title, const char *message, int save)
 {
-    int at = save ? 2 : 1, n = save ? 3 : 2, w, x, y, i, k, bx, starts[3], ends[3], oldrows = 0, oldcols = 0,
-        fresh;
-    const char *labels[3];
-    labels[0] = save ? "[ Discard ]" : "[ OK ]";
-    labels[1] = save ? "[ Save ]" : "[ Cancel ]";
-    labels[2] = "[ Cancel ]";
-    for (; ;) {
+    ConfirmButtons buttons;
+    int at = 0, w, x, y, h, i, k, hit, oldrows = 0, oldcols = 0, fresh;
+    for (;;) {
         dimensions(v);
         fresh = v->rows != oldrows || v->cols != oldcols;
         if (fresh)
@@ -3144,61 +3140,65 @@ static int confirm(View *v, const char *title, const char *message, int save)
         oldrows = v->rows;
         oldcols = v->cols;
         w = v->cols - 2;
-        if (w > 52)
-            w = 52;
-        if (w < 30 || v->rows < 8)
+        if (w > 60)
+            w = 60;
+        h = v->rows < 11 ? v->rows - 2 : 9;
+        if (h < 6)
             return 2;
         x = (v->cols - w) / 2 + 1;
-        y = (v->rows - 6) / 2 + 1;
+        y = (v->rows - h) / 2 + 1;
+        if (!appearance_confirm_buttons(&buttons, x, w, save))
+            return 2;
         if (fresh) {
-            rule(x, y, w, 'l', 'k');
-            for (i = 1; i < 5; i++) {
+            printf("\033[%d;%dH", y, x);
+            colour(C_DIALOG_BORDER);
+            art('l', 1); art('q', w - 2); art('k', 1);
+            for (i = 1; i < h - 1; i++) {
                 printf("\033[%d;%dH", y + i, x);
-                colour(C_MENU);
+                colour(C_DIALOG_BORDER);
                 art('x', 1);
+                colour(C_DIALOG);
                 print_text("", w - 2, 1, 0);
+                colour(C_DIALOG_BORDER);
                 art('x', 1);
             }
             printf("\033[%d;%dH", y + 1, x + 2);
-            colour(C_MENU);
+            colour(C_DIALOG_HEAD);
             print_text(title, w - 4, 0, 0);
             printf("\033[%d;%dH", y + 2, x + 2);
+            colour(C_DIALOG);
             print_text(message, w - 4, 0, 0);
+            printf("\033[%d;%dH", y + h - 1, x);
+            colour(C_DIALOG_BORDER);
+            art('m', 1); art('q', w - 2); art('j', 1);
         }
-        bx = x + 2;
-        for (i = 0; i < n; i++) {
-            starts[i] = bx;
-            printf("\033[%d;%dH", y + 3, bx);
+        for (i = 0; i < buttons.count; i++) {
+            printf("\033[%d;%dH", y + h - 2, buttons.x[i] - 1);
+            colour(C_DIALOG_ACCENT);
+            fputs(i == at ? ">" : " ", stdout);
             colour(i == at ? C_BUTTON_SEL : C_BUTTON);
-            fputs(labels[i], stdout);
-            bx += strlen(labels[i]);
-            ends[i] = bx;
-            bx++;
-        }
-        if (fresh) {
-            colour(C_MENU);
-            printf("\033[%d;%dH", y + 4, x + 2);
-            print_text("Tab / Enter / Esc", w - 4, 0, 0);
-            rule(x, y + 5, w, 'm', 'j');
+            fputs(buttons.label[i], stdout);
         }
         fflush(stdout);
         k = key();
         if (k == K_ESC || k == K_EOF || k == 'c' || k == 'C')
             return 2;
         if (k == 9 || k == K_RIGHT || k == K_DOWN)
-            at = (at + 1) % n;
+            at = (at + 1) % buttons.count;
         else if (k == K_BTAB || k == K_LEFT || k == K_UP)
-            at = (at + n - 1) % n;
-        else if (k == 'o' || k == 'O' || (!save && (k == 'y' || k == 'Y')) || (save && (k == 'd' || k == 'D')))
+            at = (at + buttons.count - 1) % buttons.count;
+        else if (k == 'o' || k == 'O' || (!save && (k == 'y' || k == 'Y')) ||
+            (save && (k == 'd' || k == 'D')))
             return 0;
         else if (save && (k == 's' || k == 'S' || k == 'y' || k == 'Y'))
             return 1;
         else if (k == '\r' || k == '\n' || k == ' ')
-            return at == n - 1 ? 2 : at;
-        else if (k == K_MOUSE && !mrelease && !(mb&96) && my == y + 3)
-            for (i = 0; i < n; i++)
-                if (mx >= starts[i] && mx < ends[i])
-                    return i == n - 1 ? 2 : i;
+            return at == 0 ? 2 : at - 1;
+        else if (k == K_MOUSE && !mrelease && !(mb & 96) && my == y + h - 2) {
+            hit = appearance_confirm_hit(&buttons, mx);
+            if (hit >= 0)
+                return hit == 0 ? 2 : hit - 1;
+        }
     }
 }
 
