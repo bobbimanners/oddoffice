@@ -37,7 +37,8 @@ with tempfile.TemporaryDirectory() as td:
         assert "title\tSingle changed" in cli("show",uid)
         # mouse mini-month date Jan 4 and View menu
         click(1,16);assert b"View" in click(16,2)
-        send(b"\x1b");data=send(b"5");assert b"Week 1" in data and b"Week 2" in data
+        send(b"\x1b");data=send(b"5")
+        assert screen.snapshot().count(b"Week 1")==1 and screen.snapshot().count(b"Week 2")==1, screen.snapshot()
         send(b"1");assert b"New event" in send(b"n")
         send(b"Repeat form test",.4)
         send(b"\t"*9,.5)

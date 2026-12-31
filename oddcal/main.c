@@ -1000,9 +1000,9 @@ static void header(void)
     daystr(focus, d);
     daystr(hi - 1, e);
     clearrow(1, C_BAR);
-    snprintf(b, sizeof b, " Oddcal 0.9pl5  |  %s  |  %s", views[view], d);
+    snprintf(b, sizeof b, " Oddcal 0.9pl6  |  %s  |  %s", views[view], d);
     put(1, 1, cols - 1, C_BAR, b);
-    put(1, 2, 13, C_APP_NAME, "Oddcal 0.9pl5");
+    put(1, 2, 13, C_APP_NAME, "Oddcal 0.9pl6");
     clearrow(2, C_MENU);
     put(2, 1, cols - 1, C_MENU, " File  Event  View  Options  Help ");
     put(2, 2, 1, C_PULL_HOT, "F");
@@ -1338,10 +1338,9 @@ static void schedule(int start, int end)
     for (g = 0; g < groups; g++) {
         r = start + g * h + (view == 4 ? g : 0);
         maxall = 0;
-        if (view == 4 && g) {
+        /* The axis header already names each week; keep the divider plain. */
+        if (view == 4 && g)
             horizontal(r - 1, 1, cols - 1);
-            put(r - 1, 1, 8, C_BAR, " Week 2 ");
-        }
         for (k = 0; k < shown; k++) {
             d = lo + g * ncol + firstcol + k;
             alldays = 0;
@@ -2579,7 +2578,7 @@ static void help(void)
 static void about_page(void)
 {
     const char *lines[] = {
-        "Oddcal 0.9pl5",
+        "Oddcal 0.9pl6",
         "Won't be big and professional like GNU",
         "Bobbi + GPT6.2",
         "Local-first iCalendar calendar client",
@@ -3272,7 +3271,7 @@ int main(int argc, char **argv)
                 );
             return 0;
         } else if (!strcmp(argv[i], "--version")) {
-            puts("Oddcal 0.9pl5");
+            puts("Oddcal 0.9pl6");
             return 0;
         } else if (!strcmp(argv[i], "--default-config")) {
             puts("# Oddcal preferences\npath = ~/.local/share/calendars\n# timezone = America/Toronto\ntheme = classic\nview = Agenda\nascii = 0\nborders = auto\nmouse = auto\ndefault_duration = 0\n# default_calendar = Personal\ncalendar_colours = 1\nreminders = on\nremember_view = on\n# read_only_calendar = Holidays\n# colour.Calendar Name = cyan"

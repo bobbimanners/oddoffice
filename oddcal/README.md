@@ -1,4 +1,4 @@
-# Oddcal 0.9pl5
+# Oddcal 0.9pl6
 
 Oddcal is the local-first iCalendar client in Oddoffice. It runs in a real
 terminal, on old or new Linux, uses ANSI escape sequences and POSIX libc
@@ -158,7 +158,7 @@ terminals it shows a horizontally paged subset of days; arrow navigation
 moves the visible subset. Month uses a mini timeline if each cell is large
 enough, otherwise a compact event grid. Year shows as many month grids as
 fit, paging to the months containing the focused date. The surrounding
-previous/current/next months occupy a left-hand navigation rail when there is room, except in Year view, where the year grid uses the full width. On shorter screens the focused month is prioritised. Two-week view separates week one and week two with a labelled horizontal rule.
+previous/current/next months occupy a left-hand navigation rail when there is room, except in Year view, where the year grid uses the full width. On shorter screens the focused month is prioritised. Two-week view labels each timeline header and separates the weeks with a horizontal rule. The compact grid labels the divider instead.
 
 The read-only event inspector uses the editor's fields. In Agenda and Day,
 the mini calendars stay on the left, schedule/agenda in the middle, and
