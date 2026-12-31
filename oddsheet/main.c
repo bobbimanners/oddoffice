@@ -879,6 +879,23 @@ static int vertical_anchor(View *v, int r, int c)
     return r;
 }
 
+/* Follow automatic styles to the common named ancestor. */
+static const char *named_ancestor(Book *b, const char *name, int *direct)
+{
+    XmlTree *tree;
+    XmlNode *node;
+    int depth;
+    *direct = 0;
+    for (depth = 0; name && *name && depth < 32; depth++) {
+        node = lookup_cell_style(b, name, &tree);
+        if (!node || node->parent == NO_NODE) break;
+        if (!strcmp(tree->n[node->parent].name, O("styles"))) return name;
+        *direct = 1;
+        name = xml_attr(node, NS_STY "|parent-style-name");
+    }
+    return NULL;
+}
+
 static void redraw_active(View *v, int active)
 {
     int i, j, nr, nc, r, c, w[MAX_VISIBLE], k, span, align, formula, sel, sub, h, total, vr, vc, offset, lines_n, msr, msc,
@@ -1188,8 +1205,14 @@ static void redraw_active(View *v, int active)
     }
     printf("\033[0m");
     line(v->rows);
-    print_text(*v->msg ? v->msg : "File/Edit/Insert/Format/View/Sheet/Options/Help — use menus for current shortcuts",
-        v->cols, 0, 0);
+    {
+        int direct;
+        const char *named = named_ancestor(v->b, cell_style_name(v->b, v->sh, v->row, v->col), &direct);
+        fmt(&text, "%s%sStyle: %s%s", v->msg, *v->msg ? " | " : "",
+            named ? named : "(default)", direct ? " + direct" : "");
+        print_text(text.s, v->cols, 0, 0);
+        free(text.s);
+    }
     fflush(stdout);
 }
 
@@ -2385,24 +2408,21 @@ static const Item insert_items[] = {
 #define K_FONT_FAMILY 4088
 #define K_FONT_SIZE 4089
 #define K_WRAP_TOGGLE 4090
+#define K_MANAGE_STYLES 4091
+#define K_DUP_STYLE 4092
 static const Item format_items[] = {
     {"Bold", K_FORMAT_BOLD, 'b'},
     {"Italic", K_FORMAT_ITALIC, 'i'},
     {"Underline", K_UNDERLINE, 'u'},
     {"Clear direct formatting", K_CLEAR_DIRECT, 'c'},
     {"Alignment...", K_FORMAT_ALIGN, 'a'},
-    {"Cell style...", K_FORMAT_STYLE, 's'},
-    {"Properties...", K_FORMAT_CELL, 'p'},
-    {"Named styles...", K_PICK_STYLE, 'n'},
+    {"Cell Style...", K_PICK_STYLE, 's'},
+    {"Cell Properties...", K_FORMAT_CELL, 'p'},
+    {"Manage Styles...", K_MANAGE_STYLES, 'n'},
     {"Number format...", K_FORMAT_NUMBER, 'f'},
     {"Colour...", K_FORMAT_COLOUR, 'o'},
     {"Column width", CTRL('w'), 'w'},
     {"Row height", K_ROW_HEIGHT, 'h'},
-    {"New named style", K_NEW_STYLE, 'e'},
-    {"Edit named style", K_EDIT_STYLE, 'd'},
-    {"Reparent named style", K_REPARENT_STYLE, 'r'},
-    {"Rename named style", K_RENAME_STYLE, 'y'},
-    {"Delete unused style", K_DELETE_STYLE, 'l'},
     {"Merge cells", K_MERGE, 'm'},
     {"Unmerge cells", K_UNMERGE, 'g'},
     {"Format text span...", K_RICH_FORMAT, 't'},
@@ -2564,6 +2584,8 @@ static Binding bindings[] = {
     B("move-sheet", "", K_MOVE_SHEET),
     B("properties", "Alt-P, F11", K_FORMAT_CELL),
     B("style", "", K_FORMAT_STYLE),
+    B("manage-styles", "", K_MANAGE_STYLES),
+    B("duplicate-style", "", K_DUP_STYLE),
     B("alignment", "", K_FORMAT_ALIGN),
     B("colour", "", K_FORMAT_COLOUR),
     B("new-named-style", "", K_NEW_STYLE),
@@ -2842,22 +2864,23 @@ static const char *named_style_at(XmlTree *t, size_t i)
     return xml_attr(n, NS_STY "|name");
 }
 
-static int pick_style(View *v, char *out, size_t cap)
+static int pick_style_for(View *v, char *out, size_t cap, const char *title, int allow_default)
 {
     XmlTree *t = &v->b->styles;
     const char **names, *name, *current;
     size_t i, n = 0;
-    int at = 0, top = 0, k, h, j, ok = 0, oldat = -1, oldtop = -1, oldrows = 0, oldcols = 0, full;
+    int direct, at = 0, top = 0, k, h, j, ok = 0, oldat = -1, oldtop = -1, oldrows = 0, oldcols = 0, full;
     for (i = 0; i < t->count; i++)
         if (named_style_at(t, i))
             n++;
-    if (!n) {
+    if (!n && !allow_default) {
         strcpy(v->msg, "No named cell styles; create one first");
         return 0;
     }
-    names = xmalloc(n*sizeof *names);
+    names = xmalloc((n+1)*sizeof *names);
     n = 0;
-    current = cell_style_name(v->b, v->sh, v->row, v->col);
+    if (allow_default) names[n++] = "";
+    current = named_ancestor(v->b, cell_style_name(v->b, v->sh, v->row, v->col), &direct);
     for (i = 0; i < t->count; i++)
         if ((name = named_style_at(t, i)) != NULL) {
             if (current && !strcmp(current, name))
@@ -2881,18 +2904,21 @@ static int pick_style(View *v, char *out, size_t cap)
             fputs("\033[2J\033[H\033[?25l", stdout);
             colour(C_BAR);
             fputs("\033[2K ", stdout);
-            print_text("Named cell styles", v->cols - 2, 0, 0);
+            print_text(title, v->cols - 2, 0, 0);
+            printf("\033[2;1H");
+            colour(C_NORMAL);
+            print_text(current ? current : "(default)", v->cols, 1, 0);
             printf("\033[%d;1H", v->rows);
             colour(C_BAR);
             fputs("\033[2K ", stdout);
-            print_text("Up/Down or click   Enter apply   Esc cancel", v->cols - 2, 0, 0);
+            print_text("Up/Down or click   Enter choose   Esc cancel", v->cols - 2, 0, 0);
         }
         for (j = 0; j < h && top + j < (int) n; j++) {
             if (!full && top + j != at && top + j != oldat)
                 continue;
             printf("\033[%d;2H", j + 3);
             colour(top + j == at ? C_SELECT : C_NORMAL);
-            print_text(names[top + j], v->cols - 2, 1, 0);
+            print_text(*names[top + j] ? names[top + j] : "(default parent)", v->cols - 2, 1, 0);
         }
         colour(C_NORMAL);
         fflush(stdout);
@@ -2929,6 +2955,11 @@ static int pick_style(View *v, char *out, size_t cap)
     }
     free(names);
     return ok;
+}
+
+static int pick_style(View *v, char *out, size_t cap)
+{
+    return pick_style_for(v, out, cap, "Cell Style - choose named style", 0);
 }
 
 /* Pick a value without asking the user to remember formatting syntax. */
@@ -2972,6 +3003,14 @@ static int choose_value(View *v, const char *title, const char *const *labels, i
             at = top + my - 2;
         else if (k == 13 || k == 10) return at;
     }
+}
+
+static int manage_styles(View *v)
+{
+    static const char *const labels[] = {"New style...", "Edit properties...", "Rename...", "Duplicate...", "Change parent...", "Delete unused style...", "Close"};
+    static const int actions[] = {K_NEW_STYLE, K_EDIT_STYLE, K_RENAME_STYLE, K_DUP_STYLE, K_REPARENT_STYLE, K_DELETE_STYLE, K_ESC};
+    int n = choose_value(v, "Manage named cell styles", labels, 7, 0);
+    return n < 0 ? K_ESC : actions[n];
 }
 
 /* Common font presets are identical to the ones in Oddtext. Arbitrary font
@@ -3120,7 +3159,7 @@ static int menu_gap(int group, int i)
 {
     return (group == 0 && (i == 4 || i == 6 || i == 8 || i == 12)) || (group == 1 && (i == 3 || i == 5 || i == 10 ||
             i == 14 || i == 17 || i == 21 || i == 24)) ||
-        (group == 3 && (i == 4 || i == 8 || i == 12 || i == 17 || i == 19 || i == 21)) || (group == 4 && (i == 2 || i == 4 ||
+        (group == 3 && (i == 4 || i == 8 || i == 12 || i == 14 || i == 16)) || (group == 4 && (i == 2 || i == 4 ||
                 i == 7)) ||
         (group == 5 && (i == 3 || i == 4)) || (group == 6 && i == 3);
 }
@@ -4699,7 +4738,7 @@ static void help_page(View *v)
         "# Editing and formatting",
         "Ctrl-C copies values, Ctrl-V pastes. Ctrl-X marks a pending Cut (same sheet, up to 256 cells); Paste commits the move. Delete clears selected contents, retaining styles. Ctrl-Z/Y undo/redo.",
         "Ctrl-F or F3 finds text; Alt-J or F6 repeats; Edit > Find previous searches backwards. Edit > Replace changes text in a cell.",
-        "Format > Properties (Alt-P/F11) opens a multi-property editor; select each field then OK to commit together; Font family and Font size offer presets and custom values; Named styles (Alt-=, Alt-D/F9) picks a named style; Cell style accepts a style name. Alt-B/I and Ctrl-U toggle bold/italic/underline. Menu * marks the active cell state. Wrap text toggles wrapping. Clear direct formatting retains named styles. Format text span styles selected characters across flat runs; F2 edits runs.",
+        "Format > Properties (Alt-P/F11) opens a multi-property editor; select each field then OK to commit together; Font family and Font size offer presets and custom values; Cell Style (Alt-=, Alt-D/F9) picks a named style. Manage Styles creates, edits, renames, duplicates, reparents or deletes unused definitions. Alt-B/I and Ctrl-U toggle bold/italic/underline. Menu * marks the active cell state. Wrap text toggles wrapping. Clear direct formatting retains named styles. Format text span styles selected characters across flat runs; F2 edits runs.",
         "",
         "# Data",
         "Select a rectangular range then use Edit > Sort range. View filters hide rows locally; Filter by values offers a checkbox list for the current column. Native ODF filter saves a criterion and visibility; Reapply recalculates it. Clear filters before structural edits.",
@@ -4799,6 +4838,10 @@ static int interactive(Book *b)
                 v.anchor_c = v.col;
             }
             k = k == K_SL ? K_LEFT : k == K_SR ? K_RIGHT : k == K_SU ? K_UP : K_DOWN;
+        }
+        if (k == K_MANAGE_STYLES) {
+            k = manage_styles(&v);
+            if (k == K_ESC) continue;
         }
         switch (k) {
         case K_OPEN_BOOK:
@@ -5204,8 +5247,6 @@ static int interactive(Book *b)
                     strcpy(v.msg, "Unknown worksheet");
             }
             break;
-        case K_UNDERLINE:
-        case K_CLEAR_DIRECT:
         case K_FORMAT_CELL:
             {
                 int r0, c0, r1, c1;
@@ -5226,6 +5267,8 @@ static int interactive(Book *b)
                 free(draft);
                 break;
             }
+        case K_UNDERLINE:
+        case K_CLEAR_DIRECT:
         case K_FONT_FAMILY:
         case K_FONT_SIZE:
         case K_WRAP_TOGGLE:
@@ -5256,18 +5299,15 @@ static int interactive(Book *b)
                     strcpy(spec, st.wrap ? "nowrap" : "wrap");
                 else if (k == K_FONT_FAMILY || k == K_FONT_SIZE) {
                     if (!choose_font(&v, k == K_FONT_SIZE, spec, sizeof spec)) break;
-                } else if (k == K_PICK_STYLE) {
+                } else if (k == K_PICK_STYLE || k == K_FORMAT_STYLE) {
                     if (!pick_style(&v, buf, sizeof buf))
                         break;
                     sprintf(spec, "style=%s", buf);
                 } else {
-                    label = k == K_FORMAT_STYLE ? "Style name: " : k == K_FORMAT_ALIGN ? "Alignment (left/right/center): " : k == K_FORMAT_NUMBER ? "Format (number=2/currency=2/percent=1/date): " : k == K_FORMAT_COLOUR ? "Colour (fg=#RRGGBB or bg=#RRGGBB): " : "Format (wrap/nowrap/border/no-border/top/middle/bottom): ";
+                    label = k == K_FORMAT_ALIGN ? "Alignment (left/right/center): " : k == K_FORMAT_NUMBER ? "Format (number=2/currency=2/percent=1/date): " : k == K_FORMAT_COLOUR ? "Colour (fg=#RRGGBB or bg=#RRGGBB): " : "Format (wrap/nowrap/border/no-border/top/middle/bottom): ";
                     if (!prompt(&v, label, buf, sizeof buf))
                         break;
-                    if (k == K_FORMAT_STYLE)
-                        sprintf(spec, "style=%s", buf);
-                    else
-                        strcpy(spec, buf);
+                    strcpy(spec, buf);
                 }
                 bounds(&v, &r0, &c0, &r1, &c1);
                 if (filtered(&v) && r0 != r1) {
@@ -5294,7 +5334,7 @@ static int interactive(Book *b)
                 char name[EDIT_MAX];
                 Snap snap;
                 FormatDraft *draft;
-                if (!pick_style(&v, name, sizeof name)) break;
+                if (!pick_style_for(&v, name, sizeof name, "Edit named style", 0)) break;
                 if (book_bytes(b) > HISTORY_BYTES) { strcpy(v.msg, "Workbook too large for undoable style editing"); break; }
                 draft = calloc(1, sizeof *draft);
                 if (!draft) { strcpy(v.msg, "Not enough memory"); break; }
@@ -5313,23 +5353,19 @@ static int interactive(Book *b)
                 char name[EDIT_MAX], value[EDIT_MAX];
                 Snap snap;
                 name[0] = value[0] = 0;
-                if (k == K_EDIT_STYLE) {
-                    if (!pick_style(&v, name, sizeof name))
-                        break;
-                } else if (!prompt(&v, "New style name: ", name, sizeof name))
+                if (!prompt(&v, "New style name: ", name, sizeof name))
                     break;
-                if (!prompt(&v, "Parent style (empty for default): ", value, sizeof value))
+                if (!pick_style_for(&v, value, sizeof value, "Choose parent for new style", 1))
                     break;
                 if (book_bytes(b) > HISTORY_BYTES) {
                     strcpy(v.msg, "Workbook too large for undoable style editing");
                     break;
                 }
                 snap_make(&snap, &v);
-                if (named_style_change(b, name, k == K_NEW_STYLE ? value : NULL,
-                        k == K_EDIT_STYLE ? value : NULL)) {
+                if (named_style_change(b, name, value, NULL)) {
                     hist_commit(&v.undo, &snap);
                     hist_clear(&v.redo);
-                    strcpy(v.msg, k == K_NEW_STYLE ? "Named style created; use Apply existing style" : "Named style updated");
+                    strcpy(v.msg, "Named style created; use Cell Style to apply it");
                 } else {
                     snap_free(&snap);
                     snprintf(v.msg, sizeof v.msg, "%s", error_msg);
@@ -5339,18 +5375,20 @@ static int interactive(Book *b)
         case K_REPARENT_STYLE:
         case K_RENAME_STYLE:
         case K_DELETE_STYLE:
+        case K_DUP_STYLE:
             {
                 char name[EDIT_MAX], value[EDIT_MAX];
                 Snap snap;
-                int mode = k == K_REPARENT_STYLE ? 0 : k == K_RENAME_STYLE ? 1 : 2;
-                if (!pick_style(&v, name, sizeof name))
+                int mode = k == K_REPARENT_STYLE ? 0 : k == K_RENAME_STYLE ? 1 : k == K_DUP_STYLE ? 3 : 2;
+                if (!pick_style_for(&v, name, sizeof name, mode == 0 ? "Reparent style" : mode == 1 ? "Rename style" : mode == 3 ? "Duplicate style" : "Delete unused style", 0))
                     break;
                 value[0] = 0;
                 if (mode == 2) {
                     if (confirm(&v, "Delete named style?", name, 0) != 0)
                         break;
-                } else if (!prompt(&v, mode == 0 ? "New parent (empty for default): " : "New style name: ", value,
-                        sizeof value))
+                } else if (mode == 0) {
+                    if (!pick_style_for(&v, value, sizeof value, "Choose new parent", 1)) break;
+                } else if (!prompt(&v, "New style name: ", value, sizeof value))
                     break;
                 if (book_bytes(b) > HISTORY_BYTES) {
                     strcpy(v.msg, "Workbook too large for undoable style editing");

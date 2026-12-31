@@ -3025,7 +3025,27 @@ int named_style_manage(Book *b, const char *name, const char *arg, int mode)
         err("Not a named cell style");
         return 0;
     }
-    if (mode == 0) {
+    if (mode == 3) {
+        /* Copy the definition, retaining properties, parent and data style. */
+        char prefix[40];
+        int serial = 0;
+        if (!valid_style_name(arg) || !unique_style(b, arg)) {
+            err("Invalid or duplicate new style name");
+            goto done;
+        }
+        view.tree = b->styles;
+        t = &view.tree;
+        do { sprintf(prefix, "oscopy%d", ++serial); } while (strstr(t->raw[0], prefix));
+        fmt(&extra, " xmlns:%s=\"%s\" %s:name=\"", prefix, NS_STY, prefix);
+        escxml(&extra, arg);
+        str(&extra, "\"");
+        slice(&view, &parts[1], 0, old->end);
+        replace_open(&view, old, &parts[1], S("name"), S("display-name"), extra.s);
+        if (old->close_start >= old->open_end)
+            slice(&view, &parts[1], old->open_end, old->close_start);
+        closing(&view, old, &parts[1]);
+        slice(&view, &parts[1], old->end, t->len[0]);
+    } else if (mode == 0) {
         /* reparent */
         parent = arg;
         while (*parent) {

@@ -92,7 +92,7 @@ single apostrophe to preserve leading zeros.
 | Ctrl-F / Alt-J | Find / Find next |
 | PgUp / PgDn / Alt-Y | Previous, next or choose worksheet |
 | Ctrl-G | Go to cell |
-| Alt-P / Alt-D | Cell properties / Named styles |
+| Alt-P / Alt-D | Cell properties / Cell Style |
 | Ctrl-P | Export PostScript |
 | Ctrl-L / Ctrl-Q | Refresh / Quit |
 
@@ -186,13 +186,15 @@ the shared XML parser.
 
 ### Formatting properties
 
-Format > Properties opens a multi-property editor for the current cell or selected range.
+Format > Cell Properties opens a multi-property editor for the current cell or selected range.
 Select fields, stage changes and choose OK to apply them together in one undo
 step. Cancel leaves the workbook untouched. Unchanged fields retain their
 existing formatting and inheritance. Font family and Font size use the same common presets
-as Oddtext and accept custom values. Format > Edit named style uses the same
+as Oddtext and accept custom values. Format > Manage Styles > Edit properties uses the same
 chooser for shared style definitions. An asterisk beside Bold, Italic,
 Underline or Wrap text reflects the active cell. Font family and size are
 stored in ODS; the terminal itself remains monospaced. The native printing
 engine maps families to standard PostScript fonts. The CLI accepts `font=Courier New`
 and `size=12pt` (quote arguments containing spaces).
+
+Format > Cell Style selects an existing named style, highlighting the active cell’s named ancestor. Applying replaces the explicit style and local overrides. Manage Styles offers New, Edit properties, Rename, Duplicate, Change parent and Delete unused style. Parent selection offers a default-parent option. The status line shows the named ancestor and whether an automatic style is present.
