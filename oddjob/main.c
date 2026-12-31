@@ -61,6 +61,8 @@ static SuiteBinding bindings[] = {
     {"right", K_RIGHT, "Right", {0}},
     {"up", K_UP, "Up", {0}},
     {"down", K_DOWN, "Down", {0}},
+    {"home", K_HOME, "Home", {0}},
+    {"end", K_END, "End", {0}},
     {"page-up", K_PGUP, "PageUp", {0}},
     {"page-down", K_PGDN, "PageDown", {0}},
     {"menu.file", ALT('f'), "Alt-F", {0}},
@@ -115,6 +117,7 @@ typedef struct {
 } Meta;
 static Meta *meta;
 static char query[256], tag[256];
+static int search_scope, search_case;
 static int archived, hide_done, progress = 1, pane_percent = 33;
 static char **closed_groups;
 static int nclosed;
@@ -160,6 +163,10 @@ static int contains(const char *s, const char *q) {
         if (!* b) return 1;
     }
     return !* q;
+}
+
+static int search_contains(const char *s, const char *q) {
+    return search_case ? strstr(s, q) != NULL : contains(s, q);
 }
 
 static void value(char *out, size_t cap, const char *s, size_t n) {
@@ -369,7 +376,7 @@ static void scan(void) {
         if (!s) continue;
         m = parse(s, e->d_name);
         tally( &m, s);
-        if (m.archived != archived || !tagmatch(m.tags, tag) || ( !contains(s, query) && !contains(m.title, query))) {
+        if (m.archived != archived || !tagmatch(m.tags, tag) || (*query && !((search_scope != 1 && search_contains(m.title, query)) || (search_scope != 2 && search_contains(s + m.body, query))))) {
             free(s);
             continue;
         }
@@ -446,6 +453,30 @@ static void art(int y, int x, char ch, int n) {
 }
 
 /* Main screen rendering. The preview omits the metadata header. */
+/* Return the end of a visual segment, without consuming a physical newline. */
+static size_t wrap_end(const char *s, size_t a, int width) {
+    size_t b = a, space = a;
+    if (width < 1) width = 1;
+    if (width > 4095) width = 4095;
+    while (s[b] && s[b] != '\n' && b - a < (size_t)width) {
+        if (s[b] == ' ' || s[b] == '\t') space = b + 1;
+        b++;
+    }
+    if (s[b] && s[b] != '\n' && space > a) return space;
+    return b;
+}
+
+static size_t wrap_next(const char *s, size_t a, int width) {
+    size_t b = wrap_end(s, a, width);
+    return b + (s[b] == '\n');
+}
+
+/* Preview cursor and offset count visual rows, not Markdown lines. */
+static size_t preview_next(const char *s, size_t a) {
+    size_t b = wrap_end(s, a, cols - pane_width() - 1);
+    return s[b] == '\n' ? visible(s, b + 1) : b;
+}
+
 static void draw(void) {
     struct winsize ws;
     int i, w, h, j;
@@ -464,8 +495,8 @@ static void draw(void) {
     h = rows - 5;
     if (treepos < top) top = treepos;
     if (treepos >= top + h) top = treepos - h + 1;
-    line(1, 1, cols, C_BAR, " Oddjob 1.0pl1");
-    line(1, 2, 14, C_APP_NAME, "Oddjob 1.0pl1");
+    line(1, 1, cols, C_BAR, " Oddjob 1.0pl2");
+    line(1, 2, 14, C_APP_NAME, "Oddjob 1.0pl2");
     line(2, 1, cols, C_MENU, " File   Edit   View   Options   Help");
     line(2, 2, 1, C_PULL_HOT, "F");
     line(2, 9, 1, C_PULL_HOT, "E");
@@ -518,18 +549,16 @@ static void draw(void) {
         if (s) {
             a = visible(s, parse(s, names[sel]).body);
             for (i = 0; i < offset && a < n; i++) {
-                a = endline(s, a);
-                if (s[a]) a++;
-                a = visible(s, a);
+                a = preview_next(s, a);
             }
             for (i = 0; i < h && a < n; i++) {
-                b = endline(s, a);
+                b = wrap_end(s, a, cols - w - 1);
                 z = b - a;
                 if (z >= sizeof buf) z = sizeof buf - 1;
                 memcpy(buf, s + a, z);
                 buf[z] = 0;
                 line(i + 4, w + 2, cols - w - 1, focus && offset + i == cursor ? C_SELECT: C_NORMAL, buf);
-                a = visible(s, b + (s[b] != 0));
+                a = preview_next(s, a);
             }
             free(s);
         }
@@ -689,7 +718,7 @@ static int confirm(const char *message);
 /* Built-in byte-oriented Markdown editor. */
 static void builtin(const char *name) {
     char p[4096], *s, *v, b[4096];
-    size_t n, pos = 0, first = 0, i, j, a, z, col, skip;
+    size_t n, pos = 0, first = 0, i, j, a, z, col;
     int k, y, dirty = 0;
     path(p, name);
     s = load(p, &n);
@@ -698,40 +727,58 @@ static void builtin(const char *name) {
         return;
     }
     while (!stop) {
-        a = startline(s, pos);
-        col = pos - a;
-        if (a < first) first = a;
-        for (i = first, y = 0; i < a && s[i]; i++) if (s[i] == '\n') y++;
-        while (y >= rows - 3) {
-            first = endline(s, first);
-            if (s[first]) first++;
-            y--;
+        struct winsize ws;
+        size_t visual, prev, next, physical;
+        int height;
+        if (!ioctl(1, TIOCGWINSZ, &ws)) {
+            if (ws.ws_row) rows = ws.ws_row;
+            if (ws.ws_col) cols = ws.ws_col;
         }
-        skip = col >= (size_t)(cols - 1) ? col - cols + 2: 0;
+        if (cols < 2 || rows < 5) break;
+        height = rows - 3;
+        a = startline(s, pos);
+        physical = a;
+        visual = a;
+        prev = a;
+        while (visual < pos) {
+            next = wrap_next(s, visual, cols - 1);
+            if (next <= visual || next > pos || (next == n && s[n-1] != '\n')) break;
+            prev = visual;
+            visual = next;
+        }
+        col = pos - visual;
+        if (visual == physical && physical) {
+            prev = startline(s, physical - 1);
+            while ((next = wrap_next(s, prev, cols - 1)) < physical && next > prev) prev = next;
+        }
+        /* Re-anchor after edits or terminal resizing. */
+        first = startline(s, first > n ? n : first);
+        if (first > visual) first = physical;
+        for (i = first, y = 0; i < visual; y++) {
+            next = wrap_next(s, i, cols - 1);
+            if (next <= i || next > visual) { first = visual; y = 0; break; }
+            i = next;
+        }
+        while (y >= height) { first = wrap_next(s, first, cols - 1); y--; }
         line(1, 1, cols, C_BAR, name);
         i = first;
         for (y = 2; y < rows - 1; y++) {
-            z = endline(s, i);
+            z = wrap_end(s, i, cols - 1);
             j = z - i;
-            if (j > skip) {
-                j -= skip;
-                if (j >= sizeof b) j = sizeof b - 1;
-                memcpy(b, s + i + skip, j);
-                b[j] = 0;
-            } else b[0] = 0;
+            if (j >= sizeof b) j = sizeof b - 1;
+            memcpy(b, s + i, j); b[j] = 0;
             line(y, 1, cols, C_NORMAL, b);
-            if (i == a) printf("\033[%d;%luH", y, (unsigned long)(col - skip + 1));
-            i = z;
-            if (s[i]) i++;
-            else {
+            if (i == n) {
                 for (y++; y < rows - 1; y++) line(y, 1, cols, C_NORMAL, "");
                 break;
             }
+            i = wrap_next(s, i, cols - 1);
         }
         line(rows - 1, 1, cols, C_BAR, " Ctrl-S Save and close   Esc Cancel   Arrows Move");
-        line(rows, 1, cols, C_NORMAL, dirty ? " Modified": "");
-        for (i = first, y = 2; i < a; i++) if (s[i] == '\n') y++;
-        printf("\033[%d;%luH\033[?25h", y, (unsigned long)(col - skip + 1));
+        snprintf(b, sizeof b, " Byte %lu/%lu | Column %lu%s", (unsigned long)pos, (unsigned long)n, (unsigned long)(pos-a+1), dirty ? " | Modified" : "");
+        line(rows, 1, cols, C_NORMAL, b);
+        for (i = first, y = 2; i < visual; y++) i = wrap_next(s, i, cols - 1);
+        printf("\033[%d;%luH\033[?25h", y, (unsigned long)(col + 1));
         fflush(stdout);
         k = key();
         fputs("\033[?25l", stdout);
@@ -750,16 +797,16 @@ static void builtin(const char *name) {
         else if (k == K_RIGHT && pos < n) pos++;
         else if (k == K_HOME) pos = a;
         else if (k == K_END) pos = endline(s, pos);
-        else if (k == K_UP && a) {
-            i = startline(s, a - 1);
-            z = endline(s, i);
-            pos = i + ((z - i < col) ? z - i: col);
+        else if (k == K_UP && visual) {
+            z = wrap_end(s, prev, cols - 1);
+            pos = prev + (z - prev < col ? z - prev : col);
+            if (pos == z && s[z] && s[z] != '\n' && pos > prev) pos--;
         } else if (k == K_DOWN) {
-            i = endline(s, pos);
-            if (i < n) {
-                i++;
-                z = endline(s, i);
-                pos = i + ((z - i < col) ? z - i: col);
+            i = wrap_next(s, visual, cols - 1);
+            if (i < n || (i == n && n && s[n-1] == '\n' && i > visual)) {
+                z = wrap_end(s, i, cols - 1);
+                pos = i + (z - i < col ? z - i : col);
+                if (pos == z && s[z] && s[z] != '\n' && pos > i) pos--;
             }
         } else if ((k == 127 || k == 8) && pos) {
             memmove(s + pos - 1, s + pos, n - pos + 1);
@@ -813,8 +860,7 @@ static int lines(void) {
     a = visible(s, parse(s, names[sel]).body);
     while (a < n) {
         c++;
-        a = endline(s, a);
-        a = visible(s, a + (s[a] != 0));
+        a = preview_next(s, a);
     }
     free(s);
     return c ? c: 1;
@@ -866,7 +912,9 @@ static void change(int k) {
     if (!s) return;
     body = parse(s, names[sel]).body;
     a = visible(s, body);
-    for (j = 0; j < cursor && a < n; j++) a = visible(s, nextline(s, a));
+    for (j = 0; j < cursor && a < n; j++) a = preview_next(s, a);
+    if (a < n) a = startline(s, a);
+    j = linecount(s, body, a);
     if (a >= n && k != 'z') {
         free(s);
         return;
@@ -940,7 +988,14 @@ static void change(int k) {
     }
     if (!savefile(p, out.s ? out.s: s, out.s ? out.n: n)) msg("Save failed. Press key.");
     else {
-        cursor += delta;
+        if (k != 'z') {
+            const char *updated = out.s ? out.s : s;
+            size_t at = body;
+            int logical = j + delta;
+            while (logical-- > 0 && updated[at]) at = nextline(updated, at);
+            cursor = 0;
+            for (i = visible(updated, body); i < at && updated[i]; i = preview_next(updated, i)) cursor++;
+        }
         tally( &meta[sel], out.s ? out.s: s);
     }
     done: free(out.s);
@@ -1025,6 +1080,38 @@ static int prompt(const char *label, char *out, size_t cap) {
         else if (k >= 32 && k < 256 && n + 1 < cap) {
             out[n] = k;
             out[n + 1] = 0;
+        }
+    }
+}
+
+/* Search settings are session-local and staged until Apply. */
+static int search_dialog(void) {
+    char text[256], label[300];
+    int scope = search_scope, sensitive = search_case, at = 0, k, i;
+    const char *scopes[] = {"Title and content", "Content only", "Title only"};
+    strcpy(text, query);
+    for (;;) {
+        int w = cols > 64 ? 64 : cols - 2, x = (cols-w)/2+1, y = (rows-10)/2+1;
+        if (w < 30 || rows < 12) return 0;
+        box(y,x,w,10," Search notes ");
+        for (i=0;i<5;i++) {
+            if (i==0) snprintf(label,sizeof label,"Text: %s",text);
+            else if(i==1) snprintf(label,sizeof label,"Scope: %s",scopes[scope]);
+            else if(i==2) snprintf(label,sizeof label,"[%c] Case sensitive",sensitive?'x':' ');
+            else strcpy(label,i==3?"Apply search":"Clear search");
+            line(y+2+i,x+2,w-4,i==at?C_DIALOG_SEL:C_DIALOG,label);
+        }
+        line(y+8,x+2,w-4,C_DIALOG,"Enter Select   Esc Cancel");
+        fflush(stdout); k=key();
+        if(k==K_ESC || k==K_EOF) return 0;
+        if(k==K_UP || k==K_BTAB) at=(at+4)%5;
+        if(k==K_DOWN || k==9) at=(at+1)%5;
+        if(k==K_MOUSE && !(mb&96) && mx>=x+2 && mx<x+w-2 && my>=y+2 && my<y+7) { at=my-y-2; k=13; }
+        if(k==13 || k==10 || k==' ') {
+            if(at==0) { char temp[256]; strcpy(temp,text); if(prompt("Search text",temp,sizeof temp)) strcpy(text,temp); }
+            else if(at==1) scope=(scope+1)%3;
+            else if(at==2) sensitive=!sensitive;
+            else { strcpy(query,at==4?"":text); search_scope=at==4?0:scope; search_case=at==4?0:sensitive; return 1; }
         }
     }
 }
@@ -1196,15 +1283,15 @@ static void help_page(void)
         "Oddjob is the local Markdown notebook in Oddoffice.", "",
         "# Getting around",
         "Alt and the underlined menu letter opens a menu. Arrows and Enter select; Esc closes it. Help > Key bindings lists the effective shortcuts.",
-        "Tab switches panes. Up/Down selects notes, categories or checklist lines. Enter or Space on a category expands or collapses it. Click the category marker to toggle it.",
+        "Tab switches panes. Up/Down selects notes, categories or checklist lines. Home/End and Page Up/Down navigate the tree. Enter or Space on a category expands or collapses it. Click the category marker to toggle it.",
         "M or F2 on a category opens Rename/Merge. Right-click a category for the same action. Drag the divider or use [ and ] to resize the panes.", "",
         "# Notes and checklists",
-        "New opens a title dialog. Enter on a note opens the built-in Markdown editor. Ctrl-S saves and closes; Esc cancels. E opens the external editor.",
+        "New opens a title dialog. Enter on a note opens the built-in Markdown editor. Ctrl-S saves and closes; Esc cancels. Long lines soft-wrap in the editor and preview. E opens the external editor.",
         "Space in the right pane toggles a checkbox. J/K move sibling checklist subtrees; </> outdent or indent. Z resets checkboxes after confirmation. Show completed items before moving or indenting.", "",
         "# Properties and organisation",
         "M on a note opens Note Properties: title, labels, colour, pin and archive. A note with multiple labels appears in multiple categories but remains a single file.",
         "Manage Labels renames, merges or removes labels across all notes, including archived notes. Removing a label does not delete notes.",
-        "Search matches title or content; Filter tag opens a label picker. Select All labels to clear the filter. View switches between active and archived notes and controls checklist progress.", "",
+        "Search offers title/content scope and case sensitivity; Filter tag opens a label picker. Select All labels to clear the filter. View switches between active and archived notes and controls checklist progress.", "",
         "# Local files and preferences",
         "Notes are ordinary Markdown files with optional metadata. The default directory is ~/.oddjob. Run oddjob DIRECTORY to use another notebook. Avoid concurrent edits or synchronisation while editing.",
         "Options controls the theme, line drawing and mouse support. Preferences: ~/.oddofficerc and ~/.oddjobrc. Use --default-config or --keybindings to print settings."
@@ -1215,7 +1302,7 @@ static void help_page(void)
 static void about_page(void)
 {
     const char *lines[] = {
-        "Oddjob 1.0pl1", "Won't be big and professional like GNU",
+        "Oddjob 1.0pl2", "Won't be big and professional like GNU",
         "Bobbi + GPT6.2", "Local-first Markdown notebook and checklist manager",
         "Portable C / POSIX / ANSI terminals", "No linked dependencies other than libc.",
         "Ordinary files, no mandatory network services."
@@ -1245,14 +1332,34 @@ static void keys_page(void) {
 }
 
 /* Menu navigation and command dispatch. */
+/* Keep checklist operations discoverable without requiring memorised keys. */
+static int checklist_menu(void) {
+    const char *labels[] = {"Toggle checkbox", "Move item up", "Move item down", "Indent item", "Outdent item", "Reset all checkboxes"};
+    const char *actions = " kj><z";
+    int at = 0, k, i;
+    for (;;) {
+        int w = cols > 48 ? 48 : cols-2, x = (cols-w)/2+1, y = (rows-10)/2+1;
+        if (rows < 12 || w < 25) return 0;
+        box(y,x,w,10," Checklist commands ");
+        for(i=0;i<6;i++) line(y+2+i,x+2,w-4,i==at?C_DIALOG_SEL:C_DIALOG,labels[i]);
+        line(y+8,x+2,w-4,C_DIALOG,"Enter Select   Esc Cancel");
+        fflush(stdout); k=key();
+        if(k==K_ESC || k==K_EOF) return 0;
+        if(k==K_UP || k==K_BTAB) at=(at+5)%6;
+        if(k==K_DOWN || k==9) at=(at+1)%6;
+        if(k==K_MOUSE && !(mb&96) && mx>=x+2 && mx<x+w-2 && my>=y+2 && my<y+8) { at=my-y-2; k=13; }
+        if(k==13 || k==10) return actions[at];
+    }
+}
+
 static int menu(int g) {
     static const char *items[5][8] = {
         {
             "New note", "Reload", "Quit"
         }, {
-            "Edit note", "External editor", "Note Properties", "Delete", "Pin", "Archive", "Manage Labels..."
+            "Edit note", "External editor", "Note Properties", "Delete", "Pin", "Archive", "Manage Labels...", "Checklist commands..."
         }, {
-            "Search", "Filter tag...", "Archived notes", "Hide completed", "Checklist progress"
+            "Search...", "Filter tag...", "Archived notes", "Hide completed", "Checklist progress"
         }, {
             "Colour theme...", "Line drawing...", "Mouse support"
         }, {
@@ -1260,15 +1367,15 @@ static int menu(int g) {
         }
     };
     static const char *actions[] = {
-        "nrq", "\remdpaL", "/gvhC", "tbl", ""
+        "nrq", "\remdpaL!", "/gvhC", "tbl", ""
     };
     static int ns[] = {
-        3, 7, 5, 3, 3
+        3, 8, 5, 3, 3
     }, xs[] = {
         1, 8, 15, 22, 32
     };
     static const char *acc[] = {
-        "nrq", "exmdpal", "sfahc", "clm", "uka"
+        "nrq", "exmdpalc", "sfahc", "clm", "uka"
     };
     int i, k, j = 0, x, w = 32;
     char lab[64], keylabel[32];
@@ -1300,9 +1407,9 @@ static int menu(int g) {
         }
         for (i = 0; i < ns[g]; i++) {
             const char *p = items[g][i];
-            int checked = (g == 1 && note_selected() && ((i == 4 && meta[sel].pinned) || (i == 5 && meta[sel].archived))) || (g == 2 && ((i == 1 && *tag) || (i == 2 && archived) || (i == 3 && hide_done) || (i == 4 && progress))) || (g == 3 && i == 2 && appearance_mouse_enabled(mouse_pref));
+            int checked = (g == 1 && note_selected() && ((i == 4 && meta[sel].pinned) || (i == 5 && meta[sel].archived))) || (g == 2 && ((i == 0 && *query) || (i == 1 && *tag) || (i == 2 && archived) || (i == 3 && hide_done) || (i == 4 && progress))) || (g == 3 && i == 2 && appearance_mouse_enabled(mouse_pref));
             char hot[2];
-            suite_shortcut(bindings, NB, g == 1 ? "\remdpaL"[i]: g == 4 ? (i == 0 ? K_F1: i == 1 ? K_F4: 'i'): actions[g][i], keylabel, sizeof keylabel);
+            suite_shortcut(bindings, NB, g == 1 ? "\remdpaL!"[i]: g == 4 ? (i == 0 ? K_F1: i == 1 ? K_F4: 'i'): actions[g][i], keylabel, sizeof keylabel);
             if ((int)(strlen(p) + strlen(keylabel) + 2) < w - 4) snprintf(lab, sizeof lab, "%-*s%s", w - 4 - (int) strlen(keylabel), p, keylabel);
             else snprintf(lab, sizeof lab, "%s", p);
             line(4 + i, x + 1, 2, i == j ? C_PULL_SEL: C_MENU, checked ? "* ": "  ");
@@ -1341,7 +1448,7 @@ static int menu(int g) {
             }
         }
         if (k == 13 || k == 10) {
-            if (g == 1) return "\remdpaL"[j];
+            if (g == 1) return "\remdpaL!"[j];
             if (g == 4) return j == 0 ? K_F1: j == 1 ? K_F4: 'i';
             return actions[g][j];
         }
@@ -1978,6 +2085,17 @@ int main(int argc, char **argv) {
                 if (cursor + 1 < lines()) cursor++;
             } else treemove(1);
         }
+        if (!focus && (k == K_HOME || k == K_END || k == K_PGUP || k == K_PGDN)) {
+            int dest = k == K_HOME ? 0 : k == K_END ? ntree - 1 : treepos + (k == K_PGUP ? -(rows-5) : rows-5);
+            if (dest < 0) dest = 0;
+            if (dest >= ntree) dest = ntree - 1;
+            treeselect(dest);
+            continue;
+        }
+        if (focus && (k == K_HOME || k == K_END)) {
+            cursor = k == K_HOME ? 0 : lines() - 1;
+            continue;
+        }
         if (k == K_PGUP) {
             offset -= rows - 5;
             if (offset < 0) offset = 0;
@@ -1991,14 +2109,7 @@ int main(int argc, char **argv) {
         if (k == 't') picker(0);
         if (k == 'r') scan();
         if (k == 'g' && pick_filter()) scan();
-        if (k == '/') {
-            char v[256];
-            strcpy(v, query);
-            if (prompt("Search: ", v, sizeof v)) {
-                strcpy(query, v);
-                scan();
-            }
-        }
+        if (k == '/' && search_dialog()) scan();
         if (k == 'v') {
             archived = !archived;
             scan();
@@ -2015,6 +2126,12 @@ int main(int argc, char **argv) {
             scan();
         }
         if (k == 'e' && note_selected()) edit(names[sel]);
+        if (k == '!') {
+            if (!note_selected()) continue;
+            k = checklist_menu();
+            if (!k) continue;
+            focus = 1;
+        }
         if (note_selected() && k == 'z') {
             if (confirm("Reset all checkboxes?")) change('z');
         }

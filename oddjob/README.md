@@ -1,4 +1,4 @@
-# Oddjob 1.0pl1
+# Oddjob 1.0pl2
 
 A local-first terminal notebook and checklist manager. Oddjob is part of
 [Oddoffice](../README.md), a family of small, keyboard-first productivity
@@ -29,11 +29,11 @@ introduction, metadata format, workflows, configuration and keyboard reference.
 Ctrl-N creates a note; Enter edits; Ctrl-S saves and closes the editor.
 Tab switches panes. Up/Down navigates. Space toggles a checkbox or a category.
 M opens Note Properties or Rename/Merge on a category. F2 renames a category;
-uppercase L opens Manage Labels. Ctrl-F searches. G opens the label picker;
+uppercase L opens Manage Labels. Ctrl-F opens search with title/content scope, case sensitivity and Clear search. Home/End and Page Up/Down navigate the tree or preview. G opens the label picker;
 choose All labels to clear the filter. An asterisk in a menu marks an active
 setting, such as the label filter, archived view, or hide-completed setting. Alt-Q quits. F1 opens Help.
 J/K move checklist subtrees, and `>`/`<` indent/outdent. Show completed items
-before rearranging checklists. `[` and `]` adjust the pane width.
+before rearranging checklists. Edit > Checklist commands exposes these operations in a picker. `[` and `]` adjust the pane width.
 
 ## Files and configuration
 
@@ -47,7 +47,7 @@ Shared settings are read from `~/.oddofficerc`, then `~/.oddjobrc`.
 `ODDOFFICE_CONFIG` and `ODDJOB_CONFIG` override these locations.
 `--keybindings` prints effective settings; `--default-config` prints default
 appearance and keybinding settings. The built-in editor is byte-oriented,
-limited to 4 MiB and does not soft-wrap. Full Unicode-aware editing, general
+limited to 4 MiB and soft-wraps long lines without changing the file. Full Unicode-aware editing, general
 YAML parsing, automatic synchronisation and reminders are outside this release.
 
 ## Development
