@@ -1,4 +1,4 @@
-# Oddcal 0.9pl2
+# Oddcal 0.9pl3
 
 Oddcal is the local-first iCalendar client in Oddoffice. It runs in a real
 terminal, on old or new Linux, uses ANSI escape sequences and POSIX libc
@@ -243,9 +243,14 @@ All-day dates in the editor use an **inclusive** end date; the file is
 serialized with the required exclusive end. Blank timed end uses
 default_duration. For a timed event, an explicitly entered end time with
 a blank end date means the start date. For zero-duration timed events,
-Oddcal normally omits DTEND (RFC 5545), rather than writing an equal DTEND.
-Leaving the end fields blank allows the start to change without setting a
-separate end time.
+Oddcal writes DTEND equal to DTSTART for Google Calendar interoperability.
+RFC 5545 normally requires omission for zero-duration events, but Google
+Calendar may interpret a missing end as a one-hour event. A blank end
+in the editor still uses default_duration (normally zero). Nonzero
+configured durations are written with the calculated end, and all-day
+events retain their exclusive end-date convention. Timed events imported
+without an end acquire one when saved; no existing files are rewritten
+merely by opening or syncing the calendar.
 
 Changing a timezone in the form changes the interpretation of the entered
 wall-clock time, rather than converting the displayed clock to maintain

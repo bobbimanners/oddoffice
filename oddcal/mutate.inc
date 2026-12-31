@@ -94,9 +94,13 @@ static int has_future_date(const char *s,Date pivot){
  * component. mode: 0 normal edit; 1 detached copy; 2 split master.
  * part: -1 dates before pivot, +1 dates from pivot, 0 no date rewrite. */
 static void component(Buf *b,Event *e,const EventChange *c,const char *uid,Date rid,int mode,int part,Date pivot,int cancel){
-    File *f=e?&files[e->file]:NULL;char *l;int p=0,off,dep=0,keepdates=0,keeprule=0,alarmstart=-1,aloff=0,m;
+    File *f=e?&files[e->file]:NULL;char *l;int p=0,off,dep=0,keepdates=0,explicit_end=0,keeprule=0,alarmstart=-1,aloff=0,m;
     const char *tr=c->transp,*cl=c->visibility;
     if(e&&mode==0){keepdates=samewall(c->start,e->start)&&samewall(c->end,e->finish);keeprule=!strcmp(c->rule,e->rule);}
+    /* Google Calendar assigns a one-hour duration when DTEND is omitted.
+     * Emit an explicit end for timed events without one, including zero
+     * duration. Preserve unchanged DTSTART parameters and real durations. */
+    if(keepdates&&e->start.kind!=3&&!e->hasend&&(!e->hasduration||equaldate(c->start,c->end)))explicit_end=1;
     str(b,"BEGIN:VEVENT\r\n");
     if(e){p=e->begin;l=line(f->raw,&p,&off);free(l);
         while(p<e->end&&(l=line(f->raw,&p,&off))!=NULL){
@@ -110,7 +114,7 @@ static void component(Buf *b,Event *e,const EventChange *c,const char *uid,Date 
             if(keyis(l,"BEGIN"))dep++;
             if(!dep&&(keyis(l,"UID")||keyis(l,"RECURRENCE-ID")||keyis(l,"SUMMARY")||keyis(l,"LOCATION")||keyis(l,"DESCRIPTION")||
                 (tr&&keyis(l,"TRANSP"))||(cl&&keyis(l,"CLASS"))||(c->attendees&&keyis(l,"ATTENDEE"))||
-                (!keepdates&&(keyis(l,"DTSTART")||keyis(l,"DTEND")||keyis(l,"DURATION")))||
+                (!keepdates&&(keyis(l,"DTSTART")||keyis(l,"DTEND")||keyis(l,"DURATION")))||(explicit_end&&keyis(l,"DURATION"))||
                 (!keeprule&&keyis(l,"RRULE"))||((mode||part)&&(keyis(l,"RDATE")||keyis(l,"EXDATE")))||
                 keyis(l,"DTSTAMP")||keyis(l,"LAST-MODIFIED")||keyis(l,"SEQUENCE")||(cancel&&keyis(l,"STATUS")))){free(l);continue;}
             add(b,f->raw+off,p-off);if(keyis(l,"END"))dep--;free(l);
@@ -118,7 +122,8 @@ static void component(Buf *b,Event *e,const EventChange *c,const char *uid,Date 
     }
     textprop(b,"UID",uid);if(rid.kind>=0)dtprop(b,"RECURRENCE-ID",rid);
     stamp(b,e?e->sequence+1:0);
-    if(!keepdates){dtprop(b,"DTSTART",c->start);if(c->start.kind==3||!equaldate(c->start,c->end))dtprop(b,"DTEND",c->end);else if(default_minutes)folded(b,"DURATION:PT0S");}
+    if(!keepdates)dtprop(b,"DTSTART",c->start);
+    if(!keepdates||explicit_end)dtprop(b,"DTEND",c->end);
     textprop(b,"SUMMARY",c->title);if(*c->location)textprop(b,"LOCATION",c->location);if(*c->notes)textprop(b,"DESCRIPTION",c->notes);
     if(tr&&*tr)textprop(b,"TRANSP",tr);
     if(cl&&*cl)textprop(b,"CLASS",cl);
