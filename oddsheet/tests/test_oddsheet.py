@@ -370,7 +370,7 @@ class Oddsheet(unittest.TestCase):
                 try: out+=ch.read_nonblocking(65536,timeout=.2)
                 except pexpect.TIMEOUT: return out
         try:
-            initial=drain(); self.assertIn(b'Oddsheet 0.9pl13',initial)
+            initial=drain(); self.assertIn(b'Oddsheet 0.9pl14',initial)
             ch.send(b'\x1bf'); opening=drain(); self.assertIn(b'Save',re.sub(rb'\x1b\[[0-9;]*m',b'',opening))
             self.assertNotIn(b'DATA',opening); self.assertNotIn(b'\x1b[1;1H',opening)
             ch.send(b'\x1b[B'); down=drain(); plain=re.sub(rb'\x1b\[[0-9;]*m',b'',down); self.assertIn(b'New',plain)
@@ -1324,15 +1324,33 @@ class Oddsheet(unittest.TestCase):
                          env={**os.environ,'HOME':self.temp.name,'TERM':'xterm'})
         try:
             ch.expect_exact('$12.00'); ch.send('\x1bp'); ch.expect_exact('Cell Properties')
-            ch.expect(r'Weight +\[override: [^]]+\] normal')
+            ch.expect(r'Weight +\[override\] normal')
             ch.expect_exact('[inherited: Parent] Currency (2 dp)')
             ch.send('\x1b[B'*4+'\r'); ch.expect_exact('Inherit (remove local override)')
-            ch.send('\x1b[B\r'); ch.expect_exact('[pending inherit]')
+            ch.send('\x1b[B\r'); ch.expect_exact('[inherit -> inherited: Parent] bold')
             ch.send('\x1b[F\x1b[A\r'); ch.expect_exact('Cell formatting applied')
             ch.send('\x1bp'); ch.expect_exact('[inherited: Parent] bold')
             ch.send('\x1b'); ch.expect_exact('Style: Parent'); ch.sendcontrol('s'); ch.expect_exact('Saved')
             ch.sendcontrol('q'); ch.expect(pexpect.EOF)
         finally: ch.close(force=True)
+
+    def test_mixed_properties_preview(self):
+        import pexpect
+        self.run_sheet('--new-style','Parent','-','--edit-style','Parent','bold',
+                       '--set','A1','One','--set','B1','Two',
+                       '--format','A1:B1','style=Parent','--format','A1','normal','--save')
+        before=self.file.read_bytes()
+        ch=pexpect.spawn(str(EXE),[str(self.file)],encoding='utf-8',timeout=5,dimensions=(24,100),
+                         env={**os.environ,'HOME':self.temp.name,'TERM':'xterm'})
+        try:
+            ch.expect_exact('Sheet 1/1'); ch.sendcontrol('k'); ch.send('\x1b[C'); ch.expect_exact('B1')
+            ch.send('\x1bp'); ch.expect_exact('Cell Properties - selection')
+            ch.expect_exact('[mixed] (mixed values)')
+            ch.send('\x1b[B'*4+'\r'); ch.expect_exact('Inherit (remove local override)')
+            ch.send('\x1b[B\r'); ch.expect_exact('[inherit -> inherited: Parent] bold')
+            ch.send('\x1b'); ch.expect_exact('Sheet 1/1'); ch.sendcontrol('q'); ch.expect(pexpect.EOF)
+        finally: ch.close(force=True)
+        self.assertEqual(self.file.read_bytes(),before)
 
     def test_general_format_preserves_other_properties(self):
         import pexpect

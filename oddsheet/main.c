@@ -987,7 +987,7 @@ static void redraw_active(View *v, int active)
     printf("\033[?25l\033[H");
     line(1);
     colour(C_BAR);
-    fputc(' ', stdout); colour(C_APP_NAME); fputs("Oddsheet 0.9pl13", stdout); colour(C_BAR);
+    fputc(' ', stdout); colour(C_APP_NAME); fputs("Oddsheet 0.9pl14", stdout); colour(C_BAR);
     fmt(&text, "  %s%s", v->b->path ? v->b->path : "Untitled", v->b->dirty ? " *" : "");
     print_text(text.s, v->cols - 16, 1, 0);
     free(text.s);
@@ -3219,6 +3219,63 @@ static int choose_colour(View *v, int background, char *out, size_t cap, int sta
 #define FMT_LEN (EDIT_MAX + 8)
 typedef struct { char value[FMT_FIELDS][FMT_LEN]; } FormatDraft;
 
+/* Resolve a staged property without mutating the XML. Automatic style IDs
+ * are implementation details; display their role rather than a long ID. */
+static void format_preview(View *v, const FormatDraft *draft, const char *named,
+                           int row, int col, int field, char *value, size_t cap,
+                           char *status, size_t status_cap)
+{
+    static const char *const groups[] = {NULL, NULL, "text-properties", "text-properties", "text-properties",
+        "text-properties", "text-properties", "paragraph-properties", "table-cell-properties", "table-cell-properties",
+        "table-cell-properties", "text-properties", "table-cell-properties", NULL};
+    static const char *const keys[] = {NULL, NULL, NS_FO "|font-family", NS_FO "|font-size", NS_FO "|font-weight",
+        NS_FO "|font-style", NS_STY "|text-underline-style", NS_FO "|text-align", NS_STY "|vertical-align",
+        NS_FO "|wrap-option", NS_FO "|border", NS_FO "|color", NS_FO "|background-color", NULL};
+    Book *b = v->b;
+    const char *style = named ? named : cell_style_name(b, v->sh, row, col);
+    const char *source = NULL, *current = NULL, *parent, *origin = "default";
+    XmlTree *tree;
+    XmlNode *node;
+    char group[80];
+    int direct, automatic = 0, reset;
+    if (!named && !strncmp(draft->value[0], "style=", 6))
+        style = draft->value[0] + 6;
+    else if (!named && draft->value[1][0])
+        style = named_ancestor(b, style, &direct);
+    if (field == 0) {
+        current = named_ancestor(b, style, &direct);
+        snprintf(value, cap, "%s", current ? current : "(default)");
+        snprintf(status, status_cap, "%s", direct ? "direct" : "named");
+        return;
+    }
+    value[0] = status[0] = 0;
+    if (field == 1) return;
+    reset = !strncmp(draft->value[field], "inherit=", 8);
+    node = lookup_cell_style(b, style, &tree);
+    if (node && node->parent != NO_NODE)
+        automatic = !strcmp(tree->n[node->parent].name, O("automatic-styles"));
+    if (groups[field]) snprintf(group, sizeof group, "%s|%s", NS_STY, groups[field]);
+    if (reset && node && (named || automatic)) {
+        parent = xml_attr(node, NS_STY "|parent-style-name");
+        style = parent;
+        automatic = 0;
+    }
+    current = style_property_source(b, style, groups[field] ? group : NULL,
+        field == 13 ? NS_STY "|data-style-name" : keys[field], &source);
+    if (source) {
+        origin = "inherited";
+        if (!reset && style && !strcmp(source, style)) {
+            if (named) origin = "local";
+            else if (automatic) origin = "override";
+        }
+    }
+    if (field == 13) number_style_summary(b, current, value, cap);
+    else snprintf(value, cap, "%s", current ? current : "(not specified)");
+    if (source && strcmp(origin, "override"))
+        snprintf(status, status_cap, "%s: %.32s", origin, source);
+    else snprintf(status, status_cap, "%s", origin);
+}
+
 static int choose_format(View *v, FormatDraft *draft, const char *named)
 {
     static const char *const fields[] = {"Named style", "Clear direct formatting", "Font family", "Font size",
@@ -3239,64 +3296,50 @@ static int choose_format(View *v, FormatDraft *draft, const char *named)
     };
     char display[FMT_FIELDS + 2][160], input[EDIT_MAX], *value;
     const char *labels[FMT_FIELDS + 2];
-    static const char *const groups[] = {NULL, NULL, "text-properties", "text-properties", "text-properties",
-        "text-properties", "text-properties", "paragraph-properties", "table-cell-properties", "table-cell-properties",
-        "table-cell-properties", "text-properties", "table-cell-properties", NULL};
-    static const char *const keys[] = {NULL, NULL, NS_FO "|font-family", NS_FO "|font-size", NS_FO "|font-weight",
-        NS_FO "|font-style", NS_STY "|text-underline-style", NS_FO "|text-align", NS_STY "|vertical-align",
-        NS_FO "|wrap-option", NS_FO "|border", NS_FO "|color", NS_FO "|background-color", NULL};
-    const char *style = named ? named : cell_style_name(v->b, v->sh, v->row, v->col);
     static const char *const resets[] = {NULL, NULL, "font", "size", "weight", "slant", "underline", "align", "vertical", "wrap", "border", "fg", "bg", "number"};
-    const char *current, *source, *origin, *effective_style, *explicit_style;
-    XmlTree *tree;
-    XmlNode *node;
-    char group[80], caption[160], status[64], summary[96];
-    int first = named ? 2 : 0, i, n = FMT_FIELDS - first, at = 0, k, count, direct;
+    char caption[160], status[64], summary[96], other[96], other_status[64];
+    int first = named ? 2 : 0, i, n = FMT_FIELDS - first, at = 0, k, count;
+    int r0, c0, r1, c1, r, c, mixed, mixed_source, large;
+    bounds(v, &r0, &c0, &r1, &c1);
+    /* Avoid walking millions of cells on a 486. Large selections explicitly
+     * report that uniformity was not checked, rather than assuming it. */
+    large = !named && (double)(r1-r0+1)*(c1-c0+1) > 256;
     memset(draft, 0, sizeof *draft);
     for (;;) {
-        effective_style = style;
-        explicit_style = named ? named : cell_attr(v->b, book_cell(v->b, v->sh, v->row, v->col, NULL), T("style-name"));
-        if (!named && !strncmp(draft->value[0], "style=", 6)) {
-            effective_style = draft->value[0] + 6;
-            explicit_style = NULL; /* applying a named style removes direct formatting */
-        } else if (!named && draft->value[1][0]) {
-            effective_style = named_ancestor(v->b, style, &direct);
-            explicit_style = NULL;
-        }
         for (i = first; i < FMT_FIELDS; i++) {
-            current = source = NULL;
-            origin = "default";
-            if (i == 0) current = named_ancestor(v->b, effective_style, &direct);
-            else if (i >= 2) {
-                if (groups[i]) snprintf(group, sizeof group, "%s|%s", NS_STY, groups[i]);
-                current = style_property_source(v->b, effective_style, groups[i] ? group : NULL,
-                    i == 13 ? NS_STY "|data-style-name" : keys[i], &source);
-                if (source) {
-                    origin = "inherited";
-                    if (explicit_style && !strcmp(source, explicit_style)) {
-                        node = lookup_cell_style(v->b, source, &tree);
-                        if (named) origin = "local";
-                        else if (node && node->parent != NO_NODE && !strcmp(tree->n[node->parent].name, O("automatic-styles"))) origin = "override";
+            format_preview(v, draft, named, v->row, v->col, i,
+                           summary, sizeof summary, status, sizeof status);
+            mixed = mixed_source = 0;
+            if (!named && !large && i != 1) {
+                for (r = r0; r <= r1 && !mixed; r++) {
+                    for (c = c0; c <= c1 && !mixed; c++) {
+                        if (r == v->row && c == v->col) continue;
+                        format_preview(v, draft, named, r, c, i,
+                                       other, sizeof other, other_status, sizeof other_status);
+                        if (strcmp(summary, other)) mixed = 1;
+                        if (strcmp(status, other_status)) mixed_source = 1;
                     }
                 }
             }
-            if (i == 13) { number_style_summary(v->b, current, summary, sizeof summary); current = summary; }
+            if (i != 1 && large) {
+                strcpy(summary, "(large selection: not checked)");
+                strcpy(status, "unknown");
+            } else if (mixed) {
+                strcpy(summary, "(mixed values)");
+                strcpy(status, "mixed");
+            } else if (mixed_source) strcpy(status, "mixed sources");
             if (i >= 2 && !strncmp(draft->value[i], "inherit=", 8))
-                snprintf(display[i-first], sizeof display[0], "%-23s [pending inherit]", fields[i]);
+                snprintf(display[i-first], sizeof display[0], "%-23s [inherit -> %s] %.55s", fields[i], status, summary);
             else if (draft->value[i][0])
                 snprintf(display[i-first], sizeof display[0], "%-23s [pending] %.80s", fields[i], draft->value[i]);
-            else if (i >= 2) {
-                if (source) snprintf(status, sizeof status, "%s: %.32s", origin, source);
-                else snprintf(status, sizeof status, "%s", origin);
-                snprintf(display[i-first], sizeof display[0], "%-23s [%s] %.55s", fields[i], status,
-                    current ? current : i == 13 ? "General" : "(not specified)");
-            } else
-                snprintf(display[i-first], sizeof display[0], "%-23s %.80s", fields[i], current ? current : i == 0 ? "(default)" : "");
+            else if (i != 1)
+                snprintf(display[i-first], sizeof display[0], "%-23s [%s] %.55s", fields[i], status, summary);
+            else snprintf(display[i-first], sizeof display[0], "%s", fields[i]);
             labels[i-first] = display[i-first];
         }
         labels[n] = "[ OK - Apply changes ]";
         labels[n+1] = "[ Cancel ]";
-        snprintf(caption, sizeof caption, "%s - %s", named ? "Named style properties" : "Cell Properties (active cell)", named ? named : "values and sources");
+        snprintf(caption, sizeof caption, "%s - %s", named ? "Named style properties" : "Cell Properties", named ? named : large ? "large selection" : (r0 != r1 || c0 != c1) ? "selection" : "values and sources");
         at = choose_value(v, caption, labels, n+2, at);
         if (at < 0 || at == n+1) return 0;
         if (at == n) return 1;
@@ -5013,7 +5056,7 @@ static void help_page(View *v)
 static void about_page(View *v)
 {
     const char *lines[] = {
-        "Oddsheet 0.9pl13",
+        "Oddsheet 0.9pl14",
         "Won't be big and professional like GNU",
         "Bobbi + GPT6.2",
         "Structure-first OpenDocument spreadsheets",
@@ -5947,7 +5990,7 @@ static int interactive(Book *b)
 
 static void usage(void)
 {
-    puts("Oddsheet 0.9pl13 - native ODS terminal spreadsheet\nUsage: oddsheet [workbook.ods [commands...]]\n  --default-config   --keybindings   --recoveries\n  --sheet NAME   --add-sheet NAME   --set A1 VALUE   --get A1\n  --rename-sheet NAME  --delete-sheet  --move-sheet POSITION\n  --insert-row A1  --delete-row A1  --insert-column A1  --delete-column A1\n  --format A1:B2 SPEC   --list-styles  --list-named-styles\n  --row-height A1 LINES|auto\n  --merge A1:B2  --unmerge A1\n  --rename-style OLD NEW  --reparent-style NAME PARENT  --delete-style NAME\n  --new-style NAME PARENT (use - for default)   --edit-style NAME SPEC\n  --print-ps FILE RANGE OPTIONS (auto or A1:D20; native,fit,landscape,grid,headings)\n  --clear A1:B2  --move-range A1:B2 D4\n  --import-csv PATH comma|semicolon|tab NAME\n  --export-csv PATH comma|semicolon|tab RANGE\n  --export-pdf PATH RANGE OPTIONS\n  --native-filter RANGE FIELD OP text|number VALUE header|noheader\n  --clear-native-filter  --reapply-native-filter\n  --page-setup RANGE PAPER ORIENTATION MARGINS SCALE FLAGS\n  --print-area RANGE   --rich-format A1 START COUNT SPEC (bold/italic/underline/font/size/fg and corresponding off values)\n  --rich-set A1 RUN TEXT  --rich-runs A1\n  --save         --save-as PATH    --list-sheets\nWithout a filename: new untitled workbook. Without commands: interactive editor. Batch changes are saved only with --save or --save-as.");
+    puts("Oddsheet 0.9pl14 - native ODS terminal spreadsheet\nUsage: oddsheet [workbook.ods [commands...]]\n  --default-config   --keybindings   --recoveries\n  --sheet NAME   --add-sheet NAME   --set A1 VALUE   --get A1\n  --rename-sheet NAME  --delete-sheet  --move-sheet POSITION\n  --insert-row A1  --delete-row A1  --insert-column A1  --delete-column A1\n  --format A1:B2 SPEC   --list-styles  --list-named-styles\n  --row-height A1 LINES|auto\n  --merge A1:B2  --unmerge A1\n  --rename-style OLD NEW  --reparent-style NAME PARENT  --delete-style NAME\n  --new-style NAME PARENT (use - for default)   --edit-style NAME SPEC\n  --print-ps FILE RANGE OPTIONS (auto or A1:D20; native,fit,landscape,grid,headings)\n  --clear A1:B2  --move-range A1:B2 D4\n  --import-csv PATH comma|semicolon|tab NAME\n  --export-csv PATH comma|semicolon|tab RANGE\n  --export-pdf PATH RANGE OPTIONS\n  --native-filter RANGE FIELD OP text|number VALUE header|noheader\n  --clear-native-filter  --reapply-native-filter\n  --page-setup RANGE PAPER ORIENTATION MARGINS SCALE FLAGS\n  --print-area RANGE   --rich-format A1 START COUNT SPEC (bold/italic/underline/font/size/fg and corresponding off values)\n  --rich-set A1 RUN TEXT  --rich-runs A1\n  --save         --save-as PATH    --list-sheets\nWithout a filename: new untitled workbook. Without commands: interactive editor. Batch changes are saved only with --save or --save-as.");
 }
 
 int main(int argc, char **argv)
@@ -5966,7 +6009,7 @@ int main(int argc, char **argv)
     if (argc >= 2 && !strcmp(argv[1], "--recoveries"))
         return recovery_list();
     if (argc >= 2 && !strcmp(argv[1], "--version")) {
-        puts("Oddsheet 0.9pl13");
+        puts("Oddsheet 0.9pl14");
         return 0;
     }
     if (argc >= 2 && !strcmp(argv[1], "--help")) {

@@ -118,8 +118,10 @@ with their sources: override (local automatic cell style), local (named-style
 editor), inherited (another style), or default. Select a property to set an
 explicit value, inherit (remove the local attribute), or leave it unchanged.
 Selecting OK commits the staged changes together; Cancel changes nothing.
-The values describe the active cell, even when a range is selected; changes
-apply to the entire selection. Number format shows the category and precision
+Selections of up to 256 cells show mixed values or mixed sources where
+properties differ. Larger selections are marked unchecked to avoid costly
+scans. Changes still apply to the entire selection. Inherit previews the
+resulting value before OK. Automatic style IDs are omitted from override labels. Number format shows the category and precision
 where available. The CLI also accepts `inherit=font`, `inherit=size`,
 `inherit=weight`, `inherit=slant`, `inherit=underline`, `inherit=align`,
 `inherit=vertical`, `inherit=wrap`, `inherit=border`, `inherit=fg`, `inherit=bg`
