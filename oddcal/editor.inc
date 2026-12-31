@@ -260,7 +260,7 @@ static int draft_calendar=-1;
 static void edit_mode(int ei,Event *draft,int duplicate){
     EditForm f;Event *e=draft?draft:ei>=0?&events[ei]:NULL;Date a,z,ad,rid;EventChange change;int scope=SCOPE_ALL,original=ei;int i,y,x,w,h,room,first=0,field=0,k,cap,pos=0,anchor=-1,r,vx,vw,off,ok,fieldrow[EF_COUNT],height[EF_COUNT],rowoff[EF_COUNT],scroll[EF_COUNT]={0},shown[EF_COUNT],tc,trr,cy,cx,tw,lines,historyclick,delta,target,btn_x[3],btn_w[3],actioncount=ei>=0?EF_COUNT:EF_DELETE,button;
     long cutoff,occday=-2147483647L;
-    char scratch[2048],localmsg[256]="",*p,*q;const char **items,*v,*tr,*cl;
+    char scratch[2048],localmsg[256]="",*p,*q;const char *v,*tr,*cl;
     if(readonly){strcpy(msg,"Read-only mode");return;}
     if(ei>=0&&(e->unsafe||!cals[files[e->file].calendar].writable)){strcpy(msg,"Protected or unsupported event: view only.");return;}
     if(ei>=0){
@@ -416,7 +416,7 @@ static void edit_mode(int ei,Event *draft,int duplicate){
         switch(field){
         case EF_CAL:
             if(scope==SCOPE_ONE){strcpy(localmsg,"One occurrence must stay in its series calendar.");break;}
-            items=grow(NULL,nc*sizeof *items);for(i=0;i<nc;i++)items[i]=cals[i].name;i=choose("Calendar",items,nc,f.calendar);free(items);if(i>=0){if(!cals[i].writable)strcpy(localmsg,"Calendar is read-only.");else f.calendar=i;}break;
+            i=choose_calendar("Calendar",f.calendar);if(i>=0){if(!cals[i].writable)strcpy(localmsg,"Calendar is read-only.");else f.calendar=i;}break;
         case EF_ALL:f.all_day=!f.all_day;if(!f.all_day&&!*f.st)strcpy(f.st,"09:00");break;
         case EF_SZ:case EF_EZ:
             if(f.all_day)break;

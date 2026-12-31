@@ -1,4 +1,4 @@
-# Oddcal 0.9
+# Oddcal 0.9pl1
 
 Oddcal is the local-first iCalendar client in Oddoffice. It runs in a real
 terminal, on old or new Linux, uses ANSI escape sequences and POSIX libc
@@ -90,8 +90,13 @@ locale automatically uses ASCII text. VT100 line drawing remains available
 even on non-Unicode consoles. Calendar colours are basic
 ANSI colours: none, red, green, yellow, blue, magenta, cyan, white. The
 default colour is deterministic from the calendar name; Options > Calendar
-colour changes a colour for the current session and shows the rc setting
-to make it permanent. Colours can be toggled without altering preferences.
+colour previews each calendar and each available colour using the event
+palette. Selecting a colour saves a `colour.<calendar path>` rule in
+`~/.oddcalrc` (or the file selected by `ODDCAL_CONFIG`), without replacing
+other preferences. Exact calendar paths distinguish identical display names.
+The selection checklists also show the configured calendar colours; previews
+remain available when event colours are temporarily disabled, except in the
+monochrome theme. The colour toggle itself remains session-only.
 
 ## Calendar views and navigation
 
@@ -225,7 +230,10 @@ Date syntax: YYYY-MM-DD. Time syntax: HH:MM or HH:MM:SS (24-hour).
 All-day dates in the editor use an **inclusive** end date; the file is
 serialized with the required exclusive end. Blank timed end uses
 default_duration. For a timed event, an explicitly entered end time with
-a blank end date means the start date.
+a blank end date means the start date. For zero-duration timed events,
+Oddcal normally omits DTEND (RFC 5545), rather than writing an equal DTEND.
+Leaving the end fields blank allows the start to change without setting a
+separate end time.
 
 Changing a timezone in the form changes the interpretation of the entered
 wall-clock time, rather than converting the displayed clock to maintain

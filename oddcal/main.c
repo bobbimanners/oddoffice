@@ -211,7 +211,78 @@ static int dialog_role(int role){
 }
 static void put(int r,int c,int w,int role,const char *s){if(r<1||r>rows||c<1||c>=cols||w<1)return;if(c+w>cols)w=cols-c;screen_text(r,c+xoff,w,role_style(dialog_role(role)),s);}
 static int colourid(const char *s){int i;for(i=0;i<8;i++)if(!strcasecmp(s,colour_names[i]))return i;return -1;}
-static void colourrule(const char *name,int colour){int i;for(i=0;i<ncolour;i++)if(!strcmp(colour_rules[i].name,name)){colour_rules[i].colour=colour;return;}colour_rules=grow(colour_rules,(ncolour+1)*sizeof *colour_rules);colour_rules[ncolour].name=dupstr(name);colour_rules[ncolour++].colour=colour;}
+static void colourrule(const char *name,int colour){
+    int i;char *copy;
+    /* Last assignment wins, including a repeated key after a name rule. */
+    for(i=0;i<ncolour;i++)if(!strcmp(colour_rules[i].name,name)){
+        copy=colour_rules[i].name;
+        memmove(colour_rules+i,colour_rules+i+1,(size_t)(ncolour-i-1)*sizeof *colour_rules);
+        colour_rules[ncolour-1].name=copy;colour_rules[ncolour-1].colour=colour;return;
+    }
+    colour_rules=grow(colour_rules,(ncolour+1)*sizeof *colour_rules);
+    colour_rules[ncolour].name=dupstr(name);colour_rules[ncolour++].colour=colour;
+}
+static int local_config_path(char *p,size_t cap){
+    const char *home=getenv("HOME"),*local=getenv("ODDCAL_CONFIG");
+    int n=local&&*local?snprintf(p,cap,"%s",local):snprintf(p,cap,"%s/.oddcalrc",home?home:".");
+    return n>=0&&(size_t)n<cap;
+}
+/* Update only the selected path's colour rule. Preserve every other byte,
+ * respect a symlinked rc file, and replace atomically in the same directory. */
+static int colour_key(const char *s,const char *name){
+    const char *e,*v;size_t n;
+    if(!s)return 0;
+    while(isspace((unsigned char)*s))s++;
+    if(strncmp(s,"colour.",7))return 0;
+    s+=7;v=strchr(s,'=');if(!v)return 0;
+    e=v;while(e>s&&isspace((unsigned char)e[-1]))e--;
+    n=(size_t)(e-s);return n==strlen(name)&&!memcmp(s,name,n);
+}
+static int colour_save(const char *name,int colour){
+    char path[4096],target[4096],tmp[4096];struct stat before,now;
+    FILE *in=NULL,*out=NULL;Buf line={0,0,0};int exists=0,fd=-1,c,ok=1,last='\n';
+    if(!*name||strpbrk(name,"=\r\n")||isspace((unsigned char)name[strlen(name)-1])||
+       strlen(name)+32>=4096||!local_config_path(path,sizeof path))return 0;
+    if(lstat(path,&before)==0){
+        if(!realpath(path,target)||stat(target,&before)||!S_ISREG(before.st_mode))return 0;
+        exists=1;in=fopen(target,"rb");if(!in)return 0;
+    }else{
+        if(errno!=ENOENT)return 0;
+        strcpy(target,path);
+    }
+    if(snprintf(tmp,sizeof tmp,"%s.oddcal-XXXXXX",target)>=(int)sizeof tmp)goto failed;
+    fd=mkstemp(tmp);if(fd<0)goto failed;
+    if(exists&&fchmod(fd,before.st_mode&0777))goto failed;
+    out=fdopen(fd,"wb");if(!out)goto failed;
+    while(in&&(c=fgetc(in))!=EOF){
+        char ch=(char)c;add(&line,&ch,1);
+        if(c!='\n')continue;
+        if(!colour_key(line.s,name)){if(fwrite(line.s,1,line.n,out)!=line.n)ok=0;last=c;}
+        line.n=0;line.s[0]=0;
+    }
+    if(in&&ferror(in))ok=0;
+    if(line.n&&!colour_key(line.s,name)){
+        if(fwrite(line.s,1,line.n,out)!=line.n)ok=0;
+        last=(unsigned char)line.s[line.n-1];
+    }
+    if(last!='\n'&&fputc('\n',out)==EOF)ok=0;
+    if(fprintf(out,"colour.%s = %s\n",name,colour_names[colour])<0)ok=0;
+    if(fflush(out)||fsync(fd))ok=0;
+    if(fclose(out))ok=0;
+    out=NULL;fd=-1;
+    if(in){if(fclose(in))ok=0;in=NULL;}
+    if(exists){
+        if(stat(target,&now)||now.st_dev!=before.st_dev||now.st_ino!=before.st_ino||
+           now.st_size!=before.st_size||now.st_mtime!=before.st_mtime)ok=0;
+        if(ok&&rename(tmp,target))ok=0;
+    }else if(ok&&link(tmp,target))ok=0; /* do not replace a newly-created rc */
+    unlink(tmp);free(line.s);return ok;
+failed:
+    if(in)fclose(in);
+    if(out)fclose(out);else if(fd>=0)close(fd);
+    if(fd>=0)unlink(tmp);
+    free(line.s);return 0;
+}
 static void colours_apply(void){int i,j;unsigned long h;const char *p,*base;calendar_valid=0;for(i=0;i<nc;i++){h=0;for(p=cals[i].name;*p;p++)h=h*33+(unsigned char)*p;cals[i].colour=(int)(h%6)+1;base=strrchr(cals[i].path,'/');base=base?base+1:cals[i].path;for(j=0;j<ncolour;j++)if(!strcmp(colour_rules[j].name,cals[i].name)||!strcmp(colour_rules[j].name,cals[i].path)||!strcmp(colour_rules[j].name,base))cals[i].colour=colour_rules[j].colour;}}
 static void eventput(int r,int c,int w,int oi,int selected,const char *s){int colour=0;char b[2048];if(r<1||r>rows||c<1||c>=cols||w<1)return;if(c+w>cols)w=cols-c;
 if(oi>=0)hitadd(c,r,w,1,HIT_EVENT,oi,hitday);
@@ -251,7 +322,7 @@ static void select_identity(Selection *a){int i;sel=0;if(a->valid)for(i=0;i<nlis
 static void rebuild_keep(void){Selection a=remember_selected();rebuild();select_identity(&a);}
 static void clockstr(int secs,char *s){if(secs<0)strcpy(s,"All day");else sprintf(s,"%02d:%02d",secs/3600,secs/60%60);}
 static void eventline(int i,long d,char *s,size_t cap,int compact){Occ *o=&occ[i];Event *e=&events[o->event];char t[16],z[16];clockstr(o->day<d?-1:o->sec,t);clockstr(o->last>d?86400:o->endsec,z);if(compact)snprintf(s,cap,"%s %s",o->sec<0?"*":o->day<d?"<":t,e->title);else if(o->sec<0||o->day<d)snprintf(s,cap,"%-7s %s%s%s",o->sec<0?"All day":"Cont.",e->title,(*e->rule||(e->rd&&*e->rd))?" [R]":"","");else snprintf(s,cap,"%s-%s %s%s",t,z,e->title,(*e->rule||(e->rd&&*e->rd))?" [R]":"");}
-static void header(void){char b[512],d[24],e[24],cs[80];const char *label;daystr(focus,d);daystr(hi-1,e);clearrow(1,C_BAR);snprintf(b,sizeof b," Oddcal 0.9  |  %s  |  %s",views[view],d);put(1,1,cols-1,C_BAR,b);put(1,2,10,C_APP_NAME,"Oddcal 0.9");clearrow(2,C_MENU);put(2,1,cols-1,C_MENU," File  Event  View  Options  Help ");put(2,2,1,C_PULL_HOT,"F");put(2,8,1,C_PULL_HOT,"E");put(2,15,1,C_PULL_HOT,"V");put(2,21,1,C_PULL_HOT,"O");put(2,30,1,C_PULL_HOT,"H");clearrow(3,C_ACCENT);if(!calmask)label="All calendars";else if(!calcount)label="No calendars";else if(calfilter>=0)label=cals[calfilter].name;else{snprintf(cs,sizeof cs,"%d of %d calendars",calcount,nc);label=cs;}snprintf(b,sizeof b," %s %s [%s]%s",weekdays[weekday(focus)],d,label,readonly?" RO":"");put(3,1,cols-1,C_ACCENT,b);}
+static void header(void){char b[512],d[24],e[24],cs[80];const char *label;daystr(focus,d);daystr(hi-1,e);clearrow(1,C_BAR);snprintf(b,sizeof b," Oddcal 0.9pl1  |  %s  |  %s",views[view],d);put(1,1,cols-1,C_BAR,b);put(1,2,13,C_APP_NAME,"Oddcal 0.9pl1");clearrow(2,C_MENU);put(2,1,cols-1,C_MENU," File  Event  View  Options  Help ");put(2,2,1,C_PULL_HOT,"F");put(2,8,1,C_PULL_HOT,"E");put(2,15,1,C_PULL_HOT,"V");put(2,21,1,C_PULL_HOT,"O");put(2,30,1,C_PULL_HOT,"H");clearrow(3,C_ACCENT);if(!calmask)label="All calendars";else if(!calcount)label="No calendars";else if(calfilter>=0)label=cals[calfilter].name;else{snprintf(cs,sizeof cs,"%d of %d calendars",calcount,nc);label=cs;}snprintf(b,sizeof b," %s %s [%s]%s",weekdays[weekday(focus)],d,label,readonly?" RO":"");put(3,1,cols-1,C_ACCENT,b);}
 static int titleend(const char *,int,int);
 static int titlenext(const char *,int);
 /* Measure and paint an agenda entry with the same wrap widths. Reserve a
@@ -526,10 +597,14 @@ static int prompt(const char *title,const char *label,char *s,int cap){
         else if((k==127||k==8)&&p>0){int a=p-1;while(a>0&&((unsigned char)s[a]&192)==128)a--;memmove(s+a,s+p,n-p+1);n-=p-a;p=a;}else if(k==DEL&&p<n){int a=p+1;while(a<n&&((unsigned char)s[a]&192)==128)a++;memmove(s+p,s+a,n-a+1);n-=a-p;}else if(k>=32&&k<256&&n<cap-1){memmove(s+p+1,s+p,n-p+1);s[p++]=(char)k;n++;}
     }return 0;
 }
-static int choose(const char *title,const char **items,int n,int selected){
+static void colour_preview(int r,int c,int w,int colour,int selected,const char *s){
+    if(w<1)return;
+    screen_text(r,c+xoff,w,colour&&theme!=4?event_style(colour,selected):role_style(selected?C_SELECT:C_NORMAL),s);
+}
+static int choose_coloured(const char *title,const char **items,int n,int selected,const int *colours){
     int k,i,top=0,h,w,y,x,room;if(n<=0)return -1;if(selected<0)selected=0;if(selected>=n)selected=n-1;
     while(!stopflag){box(&y,&x,&w,&h,title,52,n+4>24?24:n+4);room=h-3;if(room<1)return -1;if(selected<top)top=selected;if(selected>=top+room)top=selected-room+1;
-        for(i=0;i<room&&i+top<n;i++){put(y+1+i,x+2,2,i+top==selected?C_DIALOG_HIGHLIGHT:C_MENU,i+top==selected?"> ":"  ");put(y+1+i,x+4,w-6,i+top==selected?C_DIALOG_HIGHLIGHT:C_MENU,items[i+top]);}
+        for(i=0;i<room&&i+top<n;i++){put(y+1+i,x+2,2,i+top==selected?C_DIALOG_HIGHLIGHT:C_MENU,i+top==selected?"> ":"  ");if(colours)colour_preview(y+1+i,x+4,w-6,colours[i+top],i+top==selected,items[i+top]);else put(y+1+i,x+4,w-6,i+top==selected?C_DIALOG_HIGHLIGHT:C_MENU,items[i+top]);}
         put(y+h-2,x+2,w-4,C_BAR," Enter OK  Esc Cancel ");k=key();
         if(k==27||k==3)return -1;
         if(k==13||k==10)return selected;
@@ -542,6 +617,16 @@ static int choose(const char *title,const char **items,int n,int selected){
         if(k>=ALT&&k<ALT+256)k-=ALT;
         if(k>=0&&k<256&&isalpha(k)){int j=-1;for(i=0;i<n;i++)if(tolower(k)==tolower((unsigned char)items[i][0])){if(j>=0){j=-1;break;}j=i;}if(j>=0)return j;}
     }return -1;
+}
+static int choose(const char *title,const char **items,int n,int selected){
+    return choose_coloured(title,items,n,selected,NULL);
+}
+static int choose_calendar(const char *title,int selected){
+    const char **items;int *preview,i,k;
+    if(!nc)return -1;
+    items=grow(NULL,nc*sizeof *items);preview=grow(NULL,nc*sizeof *preview);
+    for(i=0;i<nc;i++){items[i]=cals[i].name;preview[i]=cals[i].colour;}
+    k=choose_coloured(title,items,nc,selected,preview);free(items);free(preview);return k;
 }
 /* Destructive confirmations default to Cancel; mouse and keyboard use
  * exactly the same two buttons. Body text wraps on narrow terminals. */
@@ -803,7 +888,7 @@ static void appearance_picker(int line){
     if(oldrows!=rows||oldcols!=cols)rebuild_keep();
 }
 static void menu(int group){const char *f[]={"Reload calendars   R","Quit   Alt-Q"},*e[]={"New event   N","Edit event   Enter","Event details   I","Delete event   Del","Cut event   Ctrl-X","Copy event   Ctrl-C","Paste event   Ctrl-V","Duplicate event   B","Recurrence inspector   J","Undo   Ctrl-Z","Event history   H","Save as template...","New from template..."},*v[]={"Agenda   1","Day   2","Three day   3","Week   4","Two week   5","Month   6","Year   7","Today   T","Go to date   G","Select Calendars...   C","Search all events   /","Advanced search   A"},*o[]={"Colour theme...","Line drawing...","Mouse support","Calendar colour...","Toggle calendar colours"},*h[]={"Keyboard help   F1","About Oddcal"};const char **items,*acc;int n,k;if(group<0)group=0;again:switch(group){case 0:items=f;acc="rq";n=2;break;case 1:items=e;acc="neidtcpbjuhsm";n=13;break;case 2:items=v;acc="adhwtmyogcsv";n=12;break;case 3:items=o;acc="clmat";n=5;break;default:items=h;acc="ka";n=2;break;}k=pull(group,items,acc,n);if(k<=-10){group=-10-k;goto again;}if(k==-2){group=(group+4)%5;goto again;}if(k==-3){group=(group+1)%5;goto again;}if(k<0)return;if(group==0){if(k==0)reload();else quit=confirm("Exit Oddcal?");}else if(group==1){if(k==0)edit(-1);else if(k==4)eventcopy(1);else if(k==5)eventcopy(0);else if(k==6)eventpaste();else if(k==9)undo_action();else if(k==10)history_action();else if(k==12)template_new();else if(nlist){if(k==7){duplicate_event();return;}if(k==8){recurrence_inspector();return;}if(k==11){template_save();return;}if(k==1)edit(occ[list[sel]].event);else if(k==2)info();else request_delete(occ[list[sel]].event);}}else if(group==2){if(k<7){view=k;sel=0;rebuild();}else if(k==7){focus=today().day;sel=0;rebuild();}else if(k==8){char s[80];Date a;daystr(focus,s);if(prompt("Go to date","ISO date, today, next monday, etc.",s,sizeof s)){a=parsedate(s,today());if(a.kind>=0){focus=a.day;sel=0;rebuild();}}}else if(k==9)filter();else if(k==10)globalsearch();else advancedsearch();}else if(group==3){if(k==1){appearance_picker(1);return;}if(k==2){mouse_mode(!mouse_on);snprintf(msg,sizeof msg,"Mouse %s (set mouse in ~/.oddcalrc to persist)",mouse_on?"on":"off");return;}
-if(k==3){calendarchoosecolour();return;}if(k==4){use_colours=!use_colours;return;}appearance_picker(0);}else if(k==0)help();else {const char *about[]={"Oddcal 0.9 - Oddoffice","Local iCalendar client / C89"};choose("About",about,2,0);}}
+if(k==3){calendarchoosecolour();return;}if(k==4){use_colours=!use_colours;return;}appearance_picker(0);}else if(k==0)help();else {const char *about[]={"Oddcal 0.9pl1 - Oddoffice","Local iCalendar client / C89"};choose("About",about,2,0);}}
 static void open_event(int ei){if(readonly||events[ei].unsafe||!cals[files[events[ei].file].calendar].writable){if(nlist&&occ[list[sel]].event==ei)info();else strcpy(msg,"Event is not available in this view.");}else edit(ei);}
 static void mainmouse(void){
     int i,g,oi,ei;long d;Selection a;
@@ -822,7 +907,7 @@ static void mainmouse(void){
     }
 }
 static int settheme(const char *s){int i=appearance_theme(s);if(i<0)return 0;theme=i;return 1;}
-static void config(void){char p[4096],b[4096],*s,*v,*end;FILE *f;int pass;const char *home=getenv("HOME");const char *local=getenv("ODDCAL_CONFIG");suite_defaults(bindings,NB);if(!home)home=".";snprintf(root,sizeof root,"%s/.local/share/calendars",home);for(pass=0;pass<2;pass++){if(!pass)suite_config_path(p,sizeof p);else if(local&&*local)snprintf(p,sizeof p,"%s",local);else snprintf(p,sizeof p,"%s/.oddcalrc",home);f=fopen(p,"r");if(!f)continue;while(fgets(b,sizeof b,f)){s=b;while(isspace((unsigned char)*s))s++;if(*s=='#')continue;v=strchr(s,'=');if(!v)continue;*v++=0;end=s+strlen(s);while(end>s&&isspace((unsigned char)end[-1]))*--end=0;while(isspace((unsigned char)*v))v++;end=v+strlen(v);while(end>v&&isspace((unsigned char)end[-1]))*--end=0;if(!strncmp(s,"bind.",5))suite_bind(bindings,NB,s+5,v);else if(!strcmp(s,"path")){if(!strncmp(v,"~/",2))snprintf(root,sizeof root,"%s/%s",home,v+2);else strncpy(root,v,sizeof root-1);}else if(!strcmp(s,"theme"))settheme(v);else if(!strcmp(s,"timezone")){strncpy(zone,v,127);zone[127]=0;}else if(!strcmp(s,"ascii"))ascii=atoi(v)!=0;else if(!strcmp(s,"borders")){int b;for(b=0;b<BORDER_COUNT;b++)if(!strcasecmp(v,border_names[b]))borders=b;}else if(!strcmp(s,"mouse"))mouse_pref=!strcasecmp(v,"on")?1:!strcasecmp(v,"off")?2:0;else if(!strcmp(s,"default_duration")){int m=atoi(v);if(m>=0&&m<=1440)default_minutes=m;}else if(!strcmp(s,"reminders"))reminders_on=strcasecmp(v,"off")&&strcmp(v,"0");else if(!strcmp(s,"remember_view"))remember_view=strcasecmp(v,"off")&&strcmp(v,"0");else if(!strcmp(s,"read_only_calendar"))calendar_readonly_add(v);else if(!strcmp(s,"calendar_colours"))use_colours=atoi(v)!=0;else if(!strncmp(s,"colour.",7)){int c=colourid(v);if(c>=0)colourrule(s+7,c);}else if(!strcmp(s,"view")){int i;for(i=0;i<7;i++)if(!strcasecmp(v,views[i]))view=i;}}fclose(f);}}
+static void config(void){char p[4096],b[4096],*s,*v,*end;FILE *f;int pass;const char *home=getenv("HOME");suite_defaults(bindings,NB);if(!home)home=".";snprintf(root,sizeof root,"%s/.local/share/calendars",home);for(pass=0;pass<2;pass++){if(!pass)suite_config_path(p,sizeof p);else if(!local_config_path(p,sizeof p))continue;f=fopen(p,"r");if(!f)continue;while(fgets(b,sizeof b,f)){s=b;while(isspace((unsigned char)*s))s++;if(*s=='#')continue;v=strchr(s,'=');if(!v)continue;*v++=0;end=s+strlen(s);while(end>s&&isspace((unsigned char)end[-1]))*--end=0;while(isspace((unsigned char)*v))v++;end=v+strlen(v);while(end>v&&isspace((unsigned char)end[-1]))*--end=0;if(!strncmp(s,"bind.",5))suite_bind(bindings,NB,s+5,v);else if(!strcmp(s,"path")){if(!strncmp(v,"~/",2))snprintf(root,sizeof root,"%s/%s",home,v+2);else strncpy(root,v,sizeof root-1);}else if(!strcmp(s,"theme"))settheme(v);else if(!strcmp(s,"timezone")){strncpy(zone,v,127);zone[127]=0;}else if(!strcmp(s,"ascii"))ascii=atoi(v)!=0;else if(!strcmp(s,"borders")){int b;for(b=0;b<BORDER_COUNT;b++)if(!strcasecmp(v,border_names[b]))borders=b;}else if(!strcmp(s,"mouse"))mouse_pref=!strcasecmp(v,"on")?1:!strcasecmp(v,"off")?2:0;else if(!strcmp(s,"default_duration")){int m=atoi(v);if(m>=0&&m<=1440)default_minutes=m;}else if(!strcmp(s,"reminders"))reminders_on=strcasecmp(v,"off")&&strcmp(v,"0");else if(!strcmp(s,"remember_view"))remember_view=strcasecmp(v,"off")&&strcmp(v,"0");else if(!strcmp(s,"read_only_calendar"))calendar_readonly_add(v);else if(!strcmp(s,"calendar_colours"))use_colours=atoi(v)!=0;else if(!strncmp(s,"colour.",7)){int c=colourid(v);if(c>=0)colourrule(s+7,c);}else if(!strcmp(s,"view")){int i;for(i=0;i<7;i++)if(!strcasecmp(v,views[i]))view=i;}}fclose(f);}}
 static void view_state(int saving){
     char p[4096],tmp[4096];const char *home=getenv("HOME");FILE *f;int n,fd;
     if(!home||!remember_view||snprintf(p,sizeof p,"%s/.oddcal-view",home)>=(int)sizeof p)return;
@@ -832,7 +917,7 @@ static void view_state(int saving){
 }
 #include "cli.inc"
 int main(int argc,char **argv){int i,k,command=0,print=0,days=30;Date a;char argdate[80]="";setlocale(LC_CTYPE,"");config();if(argc==2&&(!strcmp(argv[1],"--keybindings")||!strcmp(argv[1],"--default-config"))){if(!strcmp(argv[1],"--default-config")){suite_defaults(bindings,NB);theme=0;borders=0;mouse_pref=0;}printf("theme = %s\nborders = %s\nmouse = %s\n",themes[theme].id,border_names[borders],mouse_pref==1?"on":mouse_pref==2?"off":"auto");suite_print(bindings,NB);return 0;}if(MB_CUR_MAX==1)ascii=1;
-for(i=1;i<argc;i++){if(!strcmp(argv[i],"new")||!strcmp(argv[i],"edit")||!strcmp(argv[i],"delete")||!strcmp(argv[i],"show")||!strcmp(argv[i],"list")||!strcmp(argv[i],"calendars")||!strcmp(argv[i],"zones")||!strcmp(argv[i],"undo")||!strcmp(argv[i],"history")||!strcmp(argv[i],"restore")||!strcmp(argv[i],"rdate-add")||!strcmp(argv[i],"rdate-remove")){command=i;break;}if(!strcmp(argv[i],"--help")){puts("oddcal [--path DIR] [--timezone TZID] [--theme NAME] [--ascii] [--read-only]\n       [--borders auto|vt100|unicode|ascii] [--mouse|--no-mouse]\n       [--date DATE] [--agenda DAYS]\n       --default-config | --version\nCommands: history [NUMBER] | undo | restore UID --occurrence DATE/TIME\n          rdate-add UID --occurrence DATE/TIME | rdate-remove UID --occurrence DATE/TIME\n          calendars | zones QUERY | list [--from DATE --days N | --through DATE] [--query TEXT]\n       [--title-query TEXT --description-query TEXT --location-query TEXT]\n new --calendar NAME --title TEXT --start DATE/TIME [--end DATE/TIME --tz TZID]\n show UID | edit UID [options] | delete UID [--calendar NAME]\n Options: --location TEXT --notes TEXT --rrule RULE --availability busy/free\n          --visibility default/public/private --end-tz TZID\n          --attendees TEXT --reminders MINUTES[,MINUTES] --move-to CALENDAR\n          --scope one|following|all --occurrence ORIGINAL-DATE/TIME\n Dates: ISO, today, tomorrow, yesterday, next monday, last friday; optional HH:MM[:SS].");return 0;}else if(!strcmp(argv[i],"--version")){puts("Oddcal 0.9");return 0;}else if(!strcmp(argv[i],"--default-config")){puts("# Oddcal preferences\npath = ~/.local/share/calendars\n# timezone = America/Toronto\ntheme = classic\nview = Agenda\nascii = 0\nborders = auto\nmouse = auto\ndefault_duration = 0\ncalendar_colours = 1\nreminders = on\nremember_view = on\n# read_only_calendar = Holidays\n# colour.Calendar Name = cyan");return 0;}else if(!strcmp(argv[i],"--ascii")){ascii=1;borders=BORDER_ASCII;}else if(!strcmp(argv[i],"--no-mouse"))mouse_pref=2;else if(!strcmp(argv[i],"--mouse"))mouse_pref=1;else if(i+1<argc&&!strcmp(argv[i],"--borders")){int b;for(b=0;b<BORDER_COUNT;b++)if(!strcasecmp(argv[i+1],border_names[b]))break;if(b==BORDER_COUNT)return 2;borders=b;i++;}else if(!strcmp(argv[i],"--read-only"))readonly=1;else if(i+1<argc&&!strcmp(argv[i],"--path")){strncpy(root,argv[++i],sizeof root-1);}else if(i+1<argc&&!strcmp(argv[i],"--timezone")){strncpy(zone,argv[++i],127);}else if(i+1<argc&&!strcmp(argv[i],"--theme")){if(!settheme(argv[++i]))return 2;}else if(i+1<argc&&!strcmp(argv[i],"--date"))strncpy(argdate,argv[++i],79);else if(i+1<argc&&!strcmp(argv[i],"--agenda")){print=1;days=atoi(argv[++i]);if(days<1||days>3660)return 2;}else{fprintf(stderr,"Unknown option: %s\n",argv[i]);return 2;}}
+for(i=1;i<argc;i++){if(!strcmp(argv[i],"new")||!strcmp(argv[i],"edit")||!strcmp(argv[i],"delete")||!strcmp(argv[i],"show")||!strcmp(argv[i],"list")||!strcmp(argv[i],"calendars")||!strcmp(argv[i],"zones")||!strcmp(argv[i],"undo")||!strcmp(argv[i],"history")||!strcmp(argv[i],"restore")||!strcmp(argv[i],"rdate-add")||!strcmp(argv[i],"rdate-remove")){command=i;break;}if(!strcmp(argv[i],"--help")){puts("oddcal [--path DIR] [--timezone TZID] [--theme NAME] [--ascii] [--read-only]\n       [--borders auto|vt100|unicode|ascii] [--mouse|--no-mouse]\n       [--date DATE] [--agenda DAYS]\n       --default-config | --version\nCommands: history [NUMBER] | undo | restore UID --occurrence DATE/TIME\n          rdate-add UID --occurrence DATE/TIME | rdate-remove UID --occurrence DATE/TIME\n          calendars | zones QUERY | list [--from DATE --days N | --through DATE] [--query TEXT]\n       [--title-query TEXT --description-query TEXT --location-query TEXT]\n new --calendar NAME --title TEXT --start DATE/TIME [--end DATE/TIME --tz TZID]\n show UID | edit UID [options] | delete UID [--calendar NAME]\n Options: --location TEXT --notes TEXT --rrule RULE --availability busy/free\n          --visibility default/public/private --end-tz TZID\n          --attendees TEXT --reminders MINUTES[,MINUTES] --move-to CALENDAR\n          --scope one|following|all --occurrence ORIGINAL-DATE/TIME\n Dates: ISO, today, tomorrow, yesterday, next monday, last friday; optional HH:MM[:SS].");return 0;}else if(!strcmp(argv[i],"--version")){puts("Oddcal 0.9pl1");return 0;}else if(!strcmp(argv[i],"--default-config")){puts("# Oddcal preferences\npath = ~/.local/share/calendars\n# timezone = America/Toronto\ntheme = classic\nview = Agenda\nascii = 0\nborders = auto\nmouse = auto\ndefault_duration = 0\ncalendar_colours = 1\nreminders = on\nremember_view = on\n# read_only_calendar = Holidays\n# colour.Calendar Name = cyan");return 0;}else if(!strcmp(argv[i],"--ascii")){ascii=1;borders=BORDER_ASCII;}else if(!strcmp(argv[i],"--no-mouse"))mouse_pref=2;else if(!strcmp(argv[i],"--mouse"))mouse_pref=1;else if(i+1<argc&&!strcmp(argv[i],"--borders")){int b;for(b=0;b<BORDER_COUNT;b++)if(!strcasecmp(argv[i+1],border_names[b]))break;if(b==BORDER_COUNT)return 2;borders=b;i++;}else if(!strcmp(argv[i],"--read-only"))readonly=1;else if(i+1<argc&&!strcmp(argv[i],"--path")){strncpy(root,argv[++i],sizeof root-1);}else if(i+1<argc&&!strcmp(argv[i],"--timezone")){strncpy(zone,argv[++i],127);}else if(i+1<argc&&!strcmp(argv[i],"--theme")){if(!settheme(argv[++i]))return 2;}else if(i+1<argc&&!strcmp(argv[i],"--date"))strncpy(argdate,argv[++i],79);else if(i+1<argc&&!strcmp(argv[i],"--agenda")){print=1;days=atoi(argv[++i]);if(days<1||days>3660)return 2;}else{fprintf(stderr,"Unknown option: %s\n",argv[i]);return 2;}}
 zoneinit(zone);focus=today().day;if(*argdate){a=parsedate(argdate,today());if(a.kind!=3){fprintf(stderr,"Invalid date\n");return 2;}focus=a.day;}if(command&&!strcmp(argv[command],"zones"))return cli(argc,argv,command);if(!command&&!print)progress_begin();if(!load(root)){progress_end();fprintf(stderr,"%s\n",error);return 1;}progress_end();if(!print&&!journal_init(root)){fprintf(stderr,"%s; opening read-only.\n",error);readonly=1;}colours_apply();if(command){int rc=cli(argc,argv,command);unload();return rc;}if(print){char d[24],s[4096];expand(focus,focus+days);for(i=0;i<no;i++){daystr(occ[i].day,d);eventline(i,occ[i].day,s,sizeof s,0);printf("%s  %s  [%s]\n",d,s,cals[files[events[occ[i].event].file].calendar].name);}if(warnings)fprintf(stderr,"%d calendar import warnings\n",warnings);unload();return 0;}
 view_state(0);if(!enterraw()){fprintf(stderr,"Oddcal requires a terminal (or use --agenda DAYS).\n");return 1;}size();rebuild();while(!quit&&!stopflag){draw();last_minute=(long)time(NULL)/60;main_wait=1;k=key();main_wait=0;msg[0]=0;if(k==RESIZE){size();rebuild_keep();continue;}if(k==MOUSE){mainmouse();continue;}if(k!=27)k=suite_dispatch(bindings,NB,k);if(k==12){screen_invalidate();continue;}if(k==26){undo_action();continue;}if(k==3){eventcopy(0);continue;}if(k==24){eventcopy(1);continue;}if(k==22){eventpaste();continue;}if(k=='q'||k=='Q'){quit=confirm("Exit Oddcal?");continue;}if(k>= '1'&&k<='7'){view=k-'1';sel=0;rebuild();continue;}
 if(k==F10||k==27||k==ALT+';'){menu(-1);continue;}if(k>=ALT+'A'&&k<=ALT+'Z')k=ALT+tolower(k-ALT);if(k==ALT+'q'){quit=confirm("Exit Oddcal?");continue;}if(k==ALT+'f'||k==ALT+'e'||k==ALT+'v'||k==ALT+'o'||k==ALT+'h'){menu(k==ALT+'f'?0:k==ALT+'e'?1:k==ALT+'v'?2:k==ALT+'o'?3:4);continue;}

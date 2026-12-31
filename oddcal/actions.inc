@@ -80,7 +80,9 @@ static int calendar_checklist(unsigned char *mask,const char *title){
         if(selected>=top+room)top=selected-room+1;
         for(i=0;i<room&&top+i<nc;i++){
             snprintf(line,sizeof line,"[%c] %s%s",draft[top+i]?'x':' ',cals[top+i].name,cals[top+i].writable?"":" [read-only]");
-            put(y+1+i,x+2,w-4,top+i==selected?C_DIALOG_HIGHLIGHT:C_NORMAL,line);
+            /* Keep the checkbox highlighted independently of the event colour. */
+            put(y+1+i,x+2,4,top+i==selected?C_DIALOG_HIGHLIGHT:C_NORMAL,line);
+            colour_preview(y+1+i,x+6,w-8,cals[top+i].colour,top+i==selected,line+4);
         }
         put(y+h-3,x+2,w-4,C_DIM,"A all | N none | Space toggle | Ctrl-S OK | Esc cancel");
         if(w>=38){put(y+h-2,x+2,7,C_BUTTON,"[ All ]");put(y+h-2,x+10,8,C_BUTTON,"[ None ]");put(y+h-2,x+19,6,C_BUTTON_SEL,"[ OK ]");put(y+h-2,x+26,10,C_BUTTON,"[ Cancel ]");}
@@ -102,12 +104,12 @@ static int calendar_checklist(unsigned char *mask,const char *title){
  * form one journal transaction. No calendar is changed on preflight error. */
 static int bulk_edit(SearchResult *results,unsigned char *marked,int n){
     const char *opts[]={"Set title","Set location","Set description","Set reminders","Move to calendar","Delete selected events","Cancel"};
-    const char **names;char value[4096]="",label[128];int k,i,ci=-1,count=0,ok=1,ei;Event *e;EventChange c;
+    char value[4096]="",label[128];int k,i,ci=-1,count=0,ok=1,ei;Event *e;EventChange c;
     if(readonly){strcpy(msg,"Read-only mode.");return 0;}
     for(i=0;i<n;i++)if(marked[i])count++;
     if(!count){strcpy(msg,"Mark results with Space first.");return 0;}
     k=choose("Bulk edit selected results",opts,7,0);if(k<0||k==6)return 0;
-    if(k==4){names=grow(NULL,(size_t)nc*sizeof *names);for(i=0;i<nc;i++)names[i]=cals[i].name;ci=choose("Destination calendar",names,nc,default_calendar());free(names);if(ci<0||!cals[ci].writable)return 0;}
+    if(k==4){ci=choose_calendar("Destination calendar",default_calendar());if(ci<0||!cals[ci].writable)return 0;}
     else if(k!=5&&!prompt(opts[k],k==3?"Minutes before start, comma-separated":"Replacement text (empty clears field)",value,sizeof value))return 0;
     snprintf(label,sizeof label,"%s: %d selected resources (recurring masters mean entire series)",opts[k],count);
     if(!confirm_detail("Apply bulk operation to marked results?",label))return 0;
@@ -194,4 +196,14 @@ static void advancedsearch(void){
     }
     parent_w=0;free(mask);
 }
-static void calendarchoosecolour(void){const char **items;int i,k;if(!nc)return;items=grow(NULL,nc*sizeof *items);for(i=0;i<nc;i++)items[i]=cals[i].name;i=choose("Calendar colour",items,nc,calfilter>=0?calfilter:0);free(items);if(i<0)return;k=choose("Colour",colour_names,8,cals[i].colour);if(k>=0){colourrule(cals[i].path,k);colours_apply();snprintf(msg,sizeof msg,"Set colour.%s = %s in ~/.oddcalrc to persist.",cals[i].name,colour_names[k]);}}
+static void calendarchoosecolour(void){
+    static const int preview[]={0,1,2,3,4,5,6,7};
+    int i,k,saved;
+    i=choose_calendar("Calendar colour",calfilter>=0?calfilter:0);if(i<0)return;
+    k=choose_coloured("Colour",colour_names,8,cals[i].colour,preview);
+    if(k<0)return;
+    saved=colour_save(cals[i].path,k);
+    colourrule(cals[i].path,k);colours_apply();
+    if(saved)snprintf(msg,sizeof msg,"Calendar colour saved: %.180s.",cals[i].name);
+    else strcpy(msg,"Colour changed for session only: cannot save Oddcal preferences.");
+}
