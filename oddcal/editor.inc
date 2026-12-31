@@ -289,6 +289,7 @@ static void edit_mode(int ei,Event *draft,int duplicate){
     }else{
         memset(&a,0,sizeof a);a.day=focus;a.sec=new_minutes>=0?new_minutes*60:9*3600;strcpy(a.zone,localzone);a.kind=*localzone?2:0;z=addminutes(a,default_minutes);f.calendar=default_calendar();
     }
+    if(f.calendar<0&&*preferred_calendar)strcpy(localmsg,"Default calendar unavailable; choose Calendar.");
     datefield(a,f.sd,f.st,f.sz);datefield(z,f.ed,f.et,f.ez);
     if(f.all_day){daystr(z.day-1,f.ed);strcpy(f.st,"09:00");strcpy(f.et,"");}
     else if(!e||(!e->hasend&&!e->hasduration)){f.ed[0]=0;f.et[0]=0;}
@@ -384,6 +385,7 @@ static void edit_mode(int ei,Event *draft,int duplicate){
             strcpy(localmsg,msg);msg[0]=0;continue;
         }
         if(k==19||(field==EF_SAVE&&(k==13||k==10||k==' '))){
+            if(f.calendar<0){strcpy(localmsg,"Choose a writable calendar before saving.");continue;}
             a=formdate(f.sd,f.st,f.sz,f.all_day);if(e&&a.kind==2&&!strcmp(a.zone,e->start.zone))a.tzref=e->start.tzref;
             if(f.all_day){z=formdate(*f.ed?f.ed:f.sd,"","floating",1);if(z.kind>=0)z.day++;}
             else if(!*f.et){z=addminutes(a,default_minutes);}

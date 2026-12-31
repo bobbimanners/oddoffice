@@ -1,4 +1,4 @@
-# Oddcal 0.9pl1
+# Oddcal 0.9pl2
 
 Oddcal is the local-first iCalendar client in Oddoffice. It runs in a real
 terminal, on old or new Linux, uses ANSI escape sequences and POSIX libc
@@ -56,6 +56,7 @@ Example:
     borders = auto
     mouse = auto
     default_duration = 0
+    default_calendar = Personal
     calendar_colours = 1
     reminders = on
     remember_view = on
@@ -66,6 +67,17 @@ Example:
     colour.Holidays = magenta
     # Directory basename or exact full path also works:
     colour.family@example.com = yellow
+
+Set `default_calendar` to a unique calendar display name, directory basename
+or exact path (leading `~/` is expanded). Run `oddcal calendars` to list
+the choices. This preselects the calendar for new events regardless of the
+active view or last-used calendar, and supplies the destination for CLI
+`new` when `--calendar` is omitted. You can override it in the event editor
+or with `--calendar`; editing existing events, cut/move, duplication and
+templates with their own calendar retain their explicit destinations.
+If the default is missing, ambiguous or read-only, Oddcal requires an
+explicit choice rather than silently creating the event elsewhere. Leave
+the setting blank or omit it for the previous selection behaviour.
 
 Repeat read_only_calendar for each protected calendar (display name, directory
 basename or exact path). All mutations and Undo respect this setting.
@@ -403,7 +415,7 @@ List accepts --query (all three fields), --title-query, --description-query
 A successful new, edit or delete prints the stable UID. Nonzero exit status
 indicates failure. Mutating commands are refused under --read-only.
 Calendar may be a unique display name, directory basename or full path;
-specify it when multiple calendars are present for new, or when a UID
+specify it when multiple calendars are present for new and no default is configured, or when a UID
 exists in multiple calendars. Edit changes only supplied fields. Changing
 start without end moves the end to preserve the old interval where
 possible. --end "" applies default_duration. CLI all-day --end is

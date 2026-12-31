@@ -1,10 +1,4 @@
 /* Stable UID-based scripting interface. Global options precede command. */
-static int calid(const char *name){
-    int i,n=0,j=-1;const char *b;
-    if(!name)return nc==1?0:-1;
-    for(i=0;i<nc;i++){b=strrchr(cals[i].path,'/');b=b?b+1:cals[i].path;if(!strcmp(name,cals[i].path)||!strcmp(name,cals[i].name)||!strcmp(name,b)){n++;j=i;}}
-    return n==1?j:-1;
-}
 static int eventid(const char *uid,int ci){int i,n=0,j=-1;for(i=0;i<ne;i++)if(!strcmp(events[i].uid,uid)&&events[i].rid.kind<0&&(ci<0||ci==files[events[i].file].calendar)){n++;j=i;}return n==1?j:-1;}
 static void tsv(const char *s){while(*s){unsigned char c=(unsigned char)*s++;if(c=='\t')fputs("\\t",stdout);else if(c=='\n')fputs("\\n",stdout);else if(c=='\\')fputs("\\\\",stdout);else if(c<32||c==127)putchar('?');else putchar(c);}}
 static void cli_date(Date d){char text[80],ds[24];daystr(d.day,ds);if(d.kind==3)printf("%s",ds);else{sprintf(text,"%sT%02d:%02d:%02d%s",ds,d.sec/3600,d.sec/60%60,d.sec%60,d.kind==1?"Z":"");fputs(text,stdout);}}
@@ -86,6 +80,10 @@ static int cli(int argc,char **argv,int ix){
     }
     else{
         if(!title||!start)return cli_error("new requires --title and --start");
+        if(ci<0&&*preferred_calendar){
+            ci=configured_calendar();
+            if(ci<0)return cli_error("Default calendar missing, ambiguous or read-only; specify --calendar");
+        }
         if(ci<0)ci=calid(NULL);
         if(ci<0)return cli_error("Specify --calendar (multiple calendars)");
         memset(&a,0,sizeof a);a.kind=*localzone?2:0;strcpy(a.zone,localzone);a.day=focus;b=a;old=a;
