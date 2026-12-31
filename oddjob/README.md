@@ -1,4 +1,4 @@
-# Oddjob 0.5
+# Oddjob 0.9pl2
 
 A terminal notebook using ordinary Markdown files. Build with `make` (requires sibling `common`). Run `./oddjob [notes-directory]`; default `~/.oddjob`.
 
@@ -46,3 +46,12 @@ Click a category title to select it; click its +/- marker to toggle it.
 F2, M or right-click on a category opens Rename/Merge directly.
 Global label changes show a Cancel-default confirmation with source and destination.
 Tree connectors and the pane divider use normal or selected row colours.
+
+## 0.9pl2
+
+The divider is redrawn through the header row. Help now has the same
+read-only, scrollable Using Oddjob, Key bindings and About pages as Oddcal.
+F1 opens Using Oddjob; the key bindings page reflects the effective RC settings.
+Menu title accelerators and pull-down borders use shared appearance roles.
+The category, label-management, progress and pane-width commands are now
+registered with the shared key-binding system. Ctrl-L clears and redraws.
