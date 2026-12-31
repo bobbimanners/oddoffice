@@ -183,3 +183,16 @@ are required); run it at the repository root to test both applications and
 the shared XML parser.
 
 **Bobbi + GPT6.2**
+
+### Formatting properties
+
+Format > Properties opens a multi-property editor for the current cell or selected range.
+Select fields, stage changes and choose OK to apply them together in one undo
+step. Cancel leaves the workbook untouched. Unchanged fields retain their
+existing formatting and inheritance. Font family and Font size use the same common presets
+as Oddtext and accept custom values. Format > Edit named style uses the same
+chooser for shared style definitions. An asterisk beside Bold, Italic,
+Underline or Wrap text reflects the active cell. Font family and size are
+stored in ODS; the terminal itself remains monospaced. The native printing
+engine maps families to standard PostScript fonts. The CLI accepts `font=Courier New`
+and `size=12pt` (quote arguments containing spaces).

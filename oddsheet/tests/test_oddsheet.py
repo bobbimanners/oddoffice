@@ -359,7 +359,7 @@ class Oddsheet(unittest.TestCase):
                 try: out+=ch.read_nonblocking(65536,timeout=.2)
                 except pexpect.TIMEOUT: return out
         try:
-            initial=drain(); self.assertIn(b'Oddsheet 0.9pl9',initial)
+            initial=drain(); self.assertIn(b'Oddsheet 0.9pl10',initial)
             ch.send(b'\x1bf'); opening=drain(); self.assertIn(b'Save',re.sub(rb'\x1b\[[0-9;]*m',b'',opening))
             self.assertNotIn(b'DATA',opening); self.assertNotIn(b'\x1b[1;1H',opening)
             ch.send(b'\x1b[B'); down=drain(); plain=re.sub(rb'\x1b\[[0-9;]*m',b'',down); self.assertIn(b'New',plain)
@@ -1193,13 +1193,69 @@ class Oddsheet(unittest.TestCase):
             ch.expect_exact('$1,234.5'); ch.expect_exact('$2,469.0'); ch.sendcontrol('q'); ch.expect(pexpect.EOF)
         finally: ch.close(force=True)
 
+    def test_font_properties_native_and_validation(self):
+        ST='{urn:oasis:names:tc:opendocument:xmlns:style:1.0}'
+        FO='{urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0}'
+        self.run_sheet('--new-style','Heading','-','--edit-style','Heading','font=Liberation Serif',
+                       '--edit-style','Heading','size=14pt','--edit-style','Heading','bold',
+                       '--set','A1','Hello','--format','A1','style=Heading',
+                       '--format','A1','font=Courier New','--format','A1','size=12pt',
+                       '--format','A1','italic','--save')
+        with zipfile.ZipFile(self.file) as z:
+            root=ET.fromstring(z.read('content.xml'))
+            styles=ET.fromstring(z.read('styles.xml'))
+        heading=next(x for x in styles.iter(ST+'style') if x.get(ST+'name')=='Heading')
+        self.assertEqual(heading.find(ST+'text-properties').get(FO+'font-family'),'Liberation Serif')
+        self.assertEqual(heading.find(ST+'text-properties').get(FO+'font-size'),'14pt')
+        self.assertEqual(heading.find(ST+'text-properties').get(FO+'font-weight'),'bold')
+        cell=next(root.iter('{'+TAB+'}table-cell'))
+        style=next(x for x in root.iter(ST+'style') if x.get(ST+'name')==cell.get('{'+TAB+'}style-name'))
+        props=style.find(ST+'text-properties')
+        self.assertEqual(style.get(ST+'parent-style-name'),'Heading')
+        self.assertEqual(props.get(FO+'font-family'),'Courier New')
+        self.assertEqual(props.get(FO+'font-size'),'12pt')
+        self.assertEqual(props.get(FO+'font-style'),'italic')
+        before=self.file.read_bytes()
+        self.run_sheet('--format','A1','size=-1pt','--save',ok=False)
+        self.assertEqual(self.file.read_bytes(),before)
+
+    def test_cell_properties_staging_and_cancel(self):
+        import pexpect
+        self.run_sheet('--set','A1','Hello','--save')
+        before=self.file.read_bytes()
+        env={**os.environ,'HOME':self.temp.name,'TERM':'xterm'}
+        ch=pexpect.spawn(str(EXE),[str(self.file)],encoding='utf-8',timeout=5,dimensions=(24,100),env=env)
+        try:
+            ch.expect_exact('Hello')
+            ch.send('\x1bp'); ch.expect_exact('Cell Properties')
+            ch.send('\x1b[B'*4+'\r'); ch.expect_exact('Leave unchanged'); ch.send('\x1b[B\r')
+            ch.expect_exact('Cell Properties'); ch.send('\x1b')
+            ch.expect_exact('Hello'); ch.sendcontrol('q'); ch.expect(pexpect.EOF)
+        finally: ch.close(force=True)
+        self.assertEqual(self.file.read_bytes(),before)
+        ch=pexpect.spawn(str(EXE),[str(self.file)],encoding='utf-8',timeout=5,dimensions=(24,100),env=env)
+        try:
+            ch.expect_exact('Hello'); ch.send('\x1bp'); ch.expect_exact('Cell Properties')
+            ch.send('\x1b[B'*4+'\r'); ch.expect_exact('Leave unchanged'); ch.send('\x1b[B\r')
+            ch.expect_exact('Cell Properties'); ch.send('\x1b[B\r'); ch.expect_exact('Leave unchanged'); ch.send('\x1b[B\r')
+            ch.expect_exact('Cell Properties'); ch.send('\x1b[F\x1b[A\r'); ch.expect_exact('Cell formatting applied')
+            ch.sendcontrol('s'); ch.expect_exact('Saved'); ch.sendcontrol('q'); ch.expect(pexpect.EOF)
+        finally: ch.close(force=True)
+        ST='{urn:oasis:names:tc:opendocument:xmlns:style:1.0}'
+        FO='{urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0}'
+        root=ET.fromstring(self.xml()); cell=next(root.iter('{'+TAB+'}table-cell'))
+        style=next(x for x in root.iter(ST+'style') if x.get(ST+'name')==cell.get('{'+TAB+'}style-name'))
+        props=style.find(ST+'text-properties')
+        self.assertEqual(props.get(FO+'font-weight'),'bold')
+        self.assertEqual(props.get(FO+'font-style'),'italic')
+
     def test_named_style_terminal_undo_and_save(self):
         import pexpect
         ST='{urn:oasis:names:tc:opendocument:xmlns:style:1.0}'
         self.run_sheet('--set','A1','1234.5','--new-style','Money','-','--edit-style','Money','currency=2','--format','A1','style=Money','--save')
         ch=pexpect.spawn(str(EXE),[str(self.file)],encoding='utf-8',timeout=5,dimensions=(24,100))
         try:
-            ch.expect_exact('$1,234.50'); ch.send('\x1bm'); ch.send('d'); ch.expect_exact('Named cell styles'); ch.send('\r'); ch.expect_exact('Format specification:'); ch.send('currency=1\r'); ch.expect_exact('Named style updated'); ch.sendcontrol('s'); ch.expect_exact('Saved'); ch.sendcontrol('z'); ch.expect_exact('$1,234.50'); ch.sendcontrol('s'); ch.expect_exact('Saved'); ch.sendcontrol('y'); ch.expect_exact('$1,234.5'); ch.sendcontrol('s'); ch.expect_exact('Saved'); ch.sendcontrol('q'); ch.expect(pexpect.EOF)
+            ch.expect_exact('$1,234.50'); ch.send('\x1bm'); ch.send('d'); ch.expect_exact('Named cell styles'); ch.send('\r'); ch.expect_exact('Named style properties'); ch.send('\x1b[F'); ch.send('\x1b[A'*2+'\r'); ch.expect_exact('Number format'); ch.send('\x1b[B'*2+'\r'); ch.expect_exact('Decimal places'); ch.send('\x15'+'1\r'); ch.expect_exact('Named style properties'); ch.send('\x1b[F\x1b[A\r'); ch.expect_exact('Named style updated'); ch.sendcontrol('s'); ch.expect_exact('Saved'); ch.sendcontrol('z'); ch.expect_exact('$1,234.50'); ch.sendcontrol('s'); ch.expect_exact('Saved'); ch.sendcontrol('y'); ch.expect_exact('$1,234.5'); ch.sendcontrol('s'); ch.expect_exact('Saved'); ch.sendcontrol('q'); ch.expect(pexpect.EOF)
         finally: ch.close(force=True)
         with zipfile.ZipFile(self.file) as z: root=ET.fromstring(z.read('styles.xml'))
         name=next(x for x in root.iter(ST+'style') if x.get(ST+'name')=='Money').get(ST+'data-style-name')

@@ -1940,7 +1940,15 @@ static int parse_format(const char *spec, Format *f)
     char *end;
     long d;
     int dec = 2;
-    if (!strcmp(spec, "bold") || !strcmp(spec, "normal")) {
+    if (!strncmp(spec, "font=", 5) && spec[5] && !strpbrk(spec + 5, "<>&\"'\r\n\t")) {
+        group = "text-properties"; key = F("font-family"); local = "font-family"; val = spec + 5;
+    } else if (!strncmp(spec, "size=", 5)) {
+        double pt = strtod(spec + 5, &end);
+        if (end == spec + 5 || strcmp(end, "pt") || !(pt >= 1 && pt <= 400) || strspn(spec + 5, "0123456789.") != (size_t)(end - spec - 5)) {
+            err("Font size must be 1 to 400 pt"); return 0;
+        }
+        group = "text-properties"; key = F("font-size"); local = "font-size"; val = spec + 5;
+    } else if (!strcmp(spec, "bold") || !strcmp(spec, "normal")) {
         group = "text-properties";
         key = F("font-weight");
         local = "font-weight";
@@ -2083,7 +2091,7 @@ static int format_definition(Book *b, const char *base, const char *spec, char *
             if (group && q->kind == XN_ELEMENT && !strncmp(q->name, NS_STY "|", strlen(NS_STY) + 1) &&
                 !strcmp(q->name + strlen(NS_STY) + 1, group)) {
                 slice(b, &def, p, q->start);
-                replace_open(b, q, &def, key, NULL, prop.s);
+                replace_open(b, q, &def, key, !strcmp(key, F("font-family")) ? S("font-name") : NULL, prop.s);
                 if (q->close_start >= q->open_end)
                     slice(b, &def, q->open_end, q->close_start);
                 closing(b, q, &def);
@@ -2935,7 +2943,7 @@ int named_style_change(Book *b, const char *name, const char *parent, const char
             if (f.group && q->kind == XN_ELEMENT && !strncmp(q->name, NS_STY "|", strlen(NS_STY) + 1) &&
                 !strcmp(q->name + strlen(NS_STY) + 1, f.group)) {
                 slice(&view, &def, p, q->start);
-                replace_open(&view, q, &def, f.key, NULL, prop.s);
+                replace_open(&view, q, &def, f.key, !strcmp(f.key, F("font-family")) ? S("font-name") : NULL, prop.s);
                 if (q->close_start >= q->open_end)
                     slice(&view, &def, q->open_end, q->close_start);
                 closing(&view, q, &def);

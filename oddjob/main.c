@@ -464,8 +464,8 @@ static void draw(void) {
     h = rows - 5;
     if (treepos < top) top = treepos;
     if (treepos >= top + h) top = treepos - h + 1;
-    line(1, 1, cols, C_BAR, " Oddjob 1.0");
-    line(1, 2, 10, C_APP_NAME, "Oddjob 1.0");
+    line(1, 1, cols, C_BAR, " Oddjob 1.0pl1");
+    line(1, 2, 14, C_APP_NAME, "Oddjob 1.0pl1");
     line(2, 1, cols, C_MENU, " File   Edit   View   Options   Help");
     line(2, 2, 1, C_PULL_HOT, "F");
     line(2, 9, 1, C_PULL_HOT, "E");
@@ -1204,7 +1204,7 @@ static void help_page(void)
         "# Properties and organisation",
         "M on a note opens Note Properties: title, labels, colour, pin and archive. A note with multiple labels appears in multiple categories but remains a single file.",
         "Manage Labels renames, merges or removes labels across all notes, including archived notes. Removing a label does not delete notes.",
-        "Search matches title or content; Filter tag matches complete labels. Clear a filter to show all notes. View switches between active and archived notes and controls checklist progress.", "",
+        "Search matches title or content; Filter tag opens a label picker. Select All labels to clear the filter. View switches between active and archived notes and controls checklist progress.", "",
         "# Local files and preferences",
         "Notes are ordinary Markdown files with optional metadata. The default directory is ~/.oddjob. Run oddjob DIRECTORY to use another notebook. Avoid concurrent edits or synchronisation while editing.",
         "Options controls the theme, line drawing and mouse support. Preferences: ~/.oddofficerc and ~/.oddjobrc. Use --default-config or --keybindings to print settings."
@@ -1215,7 +1215,7 @@ static void help_page(void)
 static void about_page(void)
 {
     const char *lines[] = {
-        "Oddjob 1.0", "Won't be big and professional like GNU",
+        "Oddjob 1.0pl1", "Won't be big and professional like GNU",
         "Bobbi + GPT6.2", "Local-first Markdown notebook and checklist manager",
         "Portable C / POSIX / ANSI terminals", "No linked dependencies other than libc.",
         "Ordinary files, no mandatory network services."
@@ -1252,7 +1252,7 @@ static int menu(int g) {
         }, {
             "Edit note", "External editor", "Note Properties", "Delete", "Pin", "Archive", "Manage Labels..."
         }, {
-            "Search", "Filter tag", "Archived notes", "Hide completed", "Checklist progress"
+            "Search", "Filter tag...", "Archived notes", "Hide completed", "Checklist progress"
         }, {
             "Colour theme...", "Line drawing...", "Mouse support"
         }, {
@@ -1270,7 +1270,7 @@ static int menu(int g) {
     static const char *acc[] = {
         "nrq", "exmdpal", "sfahc", "clm", "uka"
     };
-    int i, k, j = 0, x, w = 30;
+    int i, k, j = 0, x, w = 32;
     char lab[64], keylabel[32];
     for (; ; ) {
         draw();
@@ -1300,16 +1300,18 @@ static int menu(int g) {
         }
         for (i = 0; i < ns[g]; i++) {
             const char *p = items[g][i];
+            int checked = (g == 1 && note_selected() && ((i == 4 && meta[sel].pinned) || (i == 5 && meta[sel].archived))) || (g == 2 && ((i == 1 && *tag) || (i == 2 && archived) || (i == 3 && hide_done) || (i == 4 && progress))) || (g == 3 && i == 2 && appearance_mouse_enabled(mouse_pref));
             char hot[2];
             suite_shortcut(bindings, NB, g == 1 ? "\remdpaL"[i]: g == 4 ? (i == 0 ? K_F1: i == 1 ? K_F4: 'i'): actions[g][i], keylabel, sizeof keylabel);
-            if ((int)(strlen(p) + strlen(keylabel) + 2) < w - 2) snprintf(lab, sizeof lab, "%-*s%s", w - 2 - (int) strlen(keylabel), p, keylabel);
+            if ((int)(strlen(p) + strlen(keylabel) + 2) < w - 4) snprintf(lab, sizeof lab, "%-*s%s", w - 4 - (int) strlen(keylabel), p, keylabel);
             else snprintf(lab, sizeof lab, "%s", p);
-            line(4 + i, x + 1, w - 2, i == j ? C_PULL_SEL: C_MENU, lab);
+            line(4 + i, x + 1, 2, i == j ? C_PULL_SEL: C_MENU, checked ? "* ": "  ");
+            line(4 + i, x + 3, w - 4, i == j ? C_PULL_SEL: C_MENU, lab);
             while (*p && tolower((unsigned char) * p) != acc[g][i]) p++;
             if (*p) {
                 hot[0] = *p;
                 hot[1] = 0;
-                line(4 + i, x + 1 + (int)(p - items[g][i]), 1, i == j ? C_PULL_HOT_SEL: C_PULL_HOT, hot);
+                line(4 + i, x + 3 + (int)(p - items[g][i]), 1, i == j ? C_PULL_HOT_SEL: C_PULL_HOT, hot);
             }
         }
         fflush(stdout);
@@ -1411,6 +1413,40 @@ static int all_labels(Label **list, int *num) {
     }
     closedir(d);
     return 1;
+}
+
+/* Select one existing label, or clear the filter. */
+static int pick_filter(void) {
+    Label *list = NULL;
+    int n = 0, at = 0, top = 0, h, w, x, y, i, k, ok = 0;
+    if (!all_labels(&list, &n)) { free(list); msg("Cannot read labels."); return 0; }
+    if (n) qsort(list, n, sizeof *list, labelcmp);
+    for (i = 0; i < n; i++) if (!strcasecmp(tag, list[i].name)) at = i + 1;
+    for (;;) {
+        draw();
+        h = rows - 8; if (h > 14) h = 14;
+        if (h < 2 || cols < 30) break;
+        w = cols > 64 ? 64 : cols - 2;
+        x = (cols - w) / 2 + 1; y = (rows - h - 4) / 2 + 1;
+        if (at < top) top = at;
+        if (at >= top + h) top = at - h + 1;
+        box(y, x, w, h + 4, "Filter by label");
+        for (i = 0; i < h; i++) {
+            int j = top + i;
+            line(y + 1 + i, x + 2, w - 4, j == at ? C_DIALOG_SEL : C_DIALOG,
+                j == 0 ? "All labels (no filter)" : j <= n ? list[j - 1].name : "");
+        }
+        line(y + h + 2, x + 2, w - 4, C_DIALOG, "Enter Apply   Esc Cancel");
+        fflush(stdout); k = key();
+        if (k == K_ESC || k == K_EOF) break;
+        if (k == K_UP && at > 0) at--;
+        if (k == K_DOWN && at < n) at++;
+        if (k == K_PGUP) at = at > h ? at - h : 0;
+        if (k == K_PGDN) at = at + h < n ? at + h : n;
+        if (k == K_MOUSE && !(mb & 224) && my > y && my <= y + h && mx > x && mx < x + w && top + my - y - 1 <= n) at = top + my - y - 1;
+        if (k == 13 || k == 10) { strcpy(tag, at ? list[at - 1].name : ""); ok = 1; break; }
+    }
+    free(list); return ok;
 }
 
 /* Edit a temporary metadata record; commit only after OK. */
@@ -1954,11 +1990,12 @@ int main(int argc, char **argv) {
         }
         if (k == 't') picker(0);
         if (k == 'r') scan();
-        if (k == '/' || k == 'g') {
+        if (k == 'g' && pick_filter()) scan();
+        if (k == '/') {
             char v[256];
-            strcpy(v, k == '/' ? query: tag);
-            if (prompt(k == '/' ? "Search: ": "Tag filter: ", v, sizeof v)) {
-                strcpy(k == '/' ? query: tag, v);
+            strcpy(v, query);
+            if (prompt("Search: ", v, sizeof v)) {
+                strcpy(query, v);
                 scan();
             }
         }

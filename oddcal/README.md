@@ -1,4 +1,4 @@
-# Oddcal 0.9pl6
+# Oddcal 0.9pl7
 
 Oddcal is the local-first iCalendar client in Oddoffice. It runs in a real
 terminal, on old or new Linux, uses ANSI escape sequences and POSIX libc
@@ -671,3 +671,5 @@ effective bindings; `--default-config` prints a template. See
 
 Help > Using Oddcal (F1), Key bindings and About Oddcal open scrollable
 read-only full-screen pages. Key bindings shows the actual configured shortcuts.
+
+An asterisk in View marks the current view; Options marks active mouse reporting and calendar colours.

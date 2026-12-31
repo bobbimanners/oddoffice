@@ -1000,9 +1000,9 @@ static void header(void)
     daystr(focus, d);
     daystr(hi - 1, e);
     clearrow(1, C_BAR);
-    snprintf(b, sizeof b, " Oddcal 0.9pl6  |  %s  |  %s", views[view], d);
+    snprintf(b, sizeof b, " Oddcal 0.9pl7  |  %s  |  %s", views[view], d);
     put(1, 1, cols - 1, C_BAR, b);
-    put(1, 2, 13, C_APP_NAME, "Oddcal 0.9pl6");
+    put(1, 2, 13, C_APP_NAME, "Oddcal 0.9pl7");
     clearrow(2, C_MENU);
     put(2, 1, cols - 1, C_MENU, " File  Event  View  Options  Help ");
     put(2, 2, 1, C_PULL_HOT, "F");
@@ -2578,7 +2578,7 @@ static void help(void)
 static void about_page(void)
 {
     const char *lines[] = {
-        "Oddcal 0.9pl6",
+        "Oddcal 0.9pl7",
         "Won't be big and professional like GNU",
         "Bobbi + GPT6.2",
         "Local-first iCalendar calendar client",
@@ -2729,6 +2729,8 @@ static int pull(int group, const char **items, const char *acc, int n)
                 put(j, x + w - sl - 2, sl, role, shortcut);
                 avail -= sl + 2;
             }
+            if (off >= 3 && ((group == 2 && idx < 7 && view == idx) || (group == 3 && ((idx == 2 && mouse_on) || (idx == 4 && use_colours)))))
+                put(j, x + 1, 1, role, "*");
             put(j, x + off, avail, role, label);
             for (q = label; *q && tolower((unsigned char) *q) != tolower((unsigned char) acc[idx]); q++)
                 ;
@@ -3271,7 +3273,7 @@ int main(int argc, char **argv)
                 );
             return 0;
         } else if (!strcmp(argv[i], "--version")) {
-            puts("Oddcal 0.9pl6");
+            puts("Oddcal 0.9pl7");
             return 0;
         } else if (!strcmp(argv[i], "--default-config")) {
             puts("# Oddcal preferences\npath = ~/.local/share/calendars\n# timezone = America/Toronto\ntheme = classic\nview = Agenda\nascii = 0\nborders = auto\nmouse = auto\ndefault_duration = 0\n# default_calendar = Personal\ncalendar_colours = 1\nreminders = on\nremember_view = on\n# read_only_calendar = Holidays\n# colour.Calendar Name = cyan"

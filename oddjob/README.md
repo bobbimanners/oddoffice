@@ -1,4 +1,4 @@
-# Oddjob 1.0
+# Oddjob 1.0pl1
 
 A local-first terminal notebook and checklist manager. Oddjob is part of
 [Oddoffice](../README.md), a family of small, keyboard-first productivity
@@ -29,7 +29,9 @@ introduction, metadata format, workflows, configuration and keyboard reference.
 Ctrl-N creates a note; Enter edits; Ctrl-S saves and closes the editor.
 Tab switches panes. Up/Down navigates. Space toggles a checkbox or a category.
 M opens Note Properties or Rename/Merge on a category. F2 renames a category;
-uppercase L opens Manage Labels. Ctrl-F searches. Alt-Q quits. F1 opens Help.
+uppercase L opens Manage Labels. Ctrl-F searches. G opens the label picker;
+choose All labels to clear the filter. An asterisk in a menu marks an active
+setting, such as the label filter, archived view, or hide-completed setting. Alt-Q quits. F1 opens Help.
 J/K move checklist subtrees, and `>`/`<` indent/outdent. Show completed items
 before rearranging checklists. `[` and `]` adjust the pane width.
 
