@@ -1194,7 +1194,7 @@ static void render(Editor *editor)
     color(editor, &buffer, C_BAR);
     str(&buffer, "\033[2K ");
     color(editor, &buffer, C_APP_NAME);
-    str(&buffer, "Oddtext 0.9.9pl7");
+    str(&buffer, "Oddtext 0.9.9pl8");
     color(editor, &buffer, C_BAR);
     str(&buffer, " ");
     str(&buffer, editor->d->plain ? (doc_text_loss(editor->d) ? "[TXT+fmt] " : "[TXT] ") : "[ODT] ");
@@ -3129,6 +3129,8 @@ static char *property_choice(Editor *editor, const char *title, const char *labe
 
 /* The common table layout properties edit a local automatic style. The
  * selected cell is the logical anchor, even when navigator focus is covered. */
+static int list_mouse(int k, int first, int height, size_t top, size_t count, size_t *sel);
+
 static void table_format_command(Editor *editor, XmlTree *tree, const TableMap *map,
     size_t table, int r, int c)
 {
@@ -3159,34 +3161,61 @@ static void table_format_command(Editor *editor, XmlTree *tree, const TableMap *
         if (b != NO_NODE)
             target = b;
     }
-    for (; ;) {
-        Buf out = {0};
-        modal_title(editor, &out, "Table formatting");
-        for (i = 0; i < sizeof labels / sizeof *labels && (int) i + 3 < editor->rows; i++) {
-            fmt(&out, "\033[%lu;3H", (unsigned long) i + 3);
-            if (i == sel)
-                color(editor, &out, C_SELECT);
-            safe_text(editor, &out, labels[i], editor->cols - 4);
-            color(editor, &out, C_NORMAL);
-        }
-        fmt(&out, "\033[%d;2H", editor->rows);
-        safe_text(editor, &out, "Arrows / Enter or letter   Esc cancels", editor->cols - 3);
-        outall(out.s, out.n);
-        free(out.s);
-        k = key();
-        if (k == K_ESC || k == K_EOF)
-            return;
-        if (k == K_RESIZE)
-            dimensions(editor);
-        else if (k == K_UP && sel)
-            sel--;
-        else if (k == K_DOWN && sel + 1 < sizeof labels / sizeof *labels)
-            sel++;
-        else if (k == '\r')
-            break;
-        else if (k > 0 && k < 128 && strchr(letters, tolower(k))) {
-            sel = (size_t)(strchr(letters, tolower(k)) - letters);
-            break;
+    /* Show the resolved values together before choosing an edit. */
+    {
+        const char *values[8];
+        int before, repeat, height;
+        size_t column = table_column_node(tree, table, c, &before, &repeat), top = 0;
+        values[0] = table_style_value(editor->d, &tree->n[table], "table", NS_STY "|rel-width");
+        if (!values[0])
+            values[0] = table_style_value(editor->d, &tree->n[table], "table", NS_STY "|width");
+        values[1] = table_style_value(editor->d, &tree->n[table], "table", NS_TABLE "|align");
+        values[2] = table_style_value(editor->d, &tree->n[anchor->node], "table-cell", NS_FO "|border");
+        values[3] = table_style_value(editor->d, &tree->n[anchor->node], "table-cell", NS_FO "|background-color");
+        values[4] = table_style_value(editor->d, &tree->n[anchor->node], "table-cell", NS_FO "|padding");
+        values[5] = table_style_value(editor->d, &tree->n[anchor->node], "table-cell", NS_STY "|vertical-align");
+        values[6] = table_style_value(editor->d, &tree->n[ar->node], "table-row", NS_STY "|min-row-height");
+        values[7] = column == NO_NODE ? NULL : table_style_value(editor->d, &tree->n[column], "table-column", NS_STY "|column-width");
+        for (; ;) {
+            Buf out = {0};
+            modal_title(editor, &out, "Table formatting");
+            height = editor->rows - 4;
+            if (height < 1) height = 1;
+            if (sel < top) top = sel;
+            if (sel >= top + (size_t)height) top = sel - height + 1;
+            for (i = top; i < 8 && i < top + (size_t)height; i++) {
+                Buf row = {0};
+                fmt(&out, "\033[%lu;3H", (unsigned long)(i - top + 3));
+                if (i == sel)
+                    color(editor, &out, C_SELECT);
+                fmt(&row, "%-30s %s", labels[i], values[i] ? values[i] : "(not specified)");
+                safe_text(editor, &out, row.s, editor->cols - 4);
+                free(row.s);
+                color(editor, &out, C_NORMAL);
+            }
+            fmt(&out, "\033[%d;2H", editor->rows);
+            safe_text(editor, &out, "Arrows / Enter or letter   Esc cancels", editor->cols - 3);
+            outall(out.s, out.n);
+            free(out.s);
+            k = list_mouse(key(), 3, height, top, 8, &sel);
+            if (k == K_ESC || k == K_EOF)
+                return;
+            if (k == K_RESIZE)
+                dimensions(editor);
+            else if (k == K_UP && sel)
+                sel--;
+            else if (k == K_DOWN && sel + 1 < sizeof labels / sizeof *labels)
+                sel++;
+            else if (k == K_HOME)
+                sel = 0;
+            else if (k == K_END)
+                sel = 7;
+            else if (k == '\r')
+                break;
+            else if (k > 0 && k < 128 && strchr(letters, tolower(k))) {
+                sel = (size_t)(strchr(letters, tolower(k)) - letters);
+                break;
+            }
         }
     }
     if (sel == 7) {
@@ -5479,7 +5508,15 @@ static void edit_link_target(Editor *editor)
         message(editor, "No editable hyperlink here");
         goto done;
     }
-    url = prompt(editor, "Hyperlink target: ", old);
+    {
+        FormField field;
+        form_init(&field, "Hyperlink target", old,
+            "The existing link label and inline formatting are preserved.");
+        url = form_run(editor, " Edit hyperlink ", &field, 1,
+            "Change the destination without altering the link text.", NULL, NULL, NULL)
+            ? xs(field.value.s) : NULL;
+        form_free(&field, 1);
+    }
     if (url && *url && strcmp(old, url)) {
         if (tree_patch_attribute(&tree, link, NS_XLINK "|href", url, &xml) && commit_structure(editor, &xml, 0,
                 editor->pos.b))
@@ -6668,6 +6705,23 @@ static void special_character(Editor *editor)
 
 static char *property_input(Editor *editor, int id, const char *value)
 {
+    static const char *const fonts[] = {
+        "Liberation Serif",
+        "Liberation Sans",
+        "Liberation Mono",
+        "Times New Roman",
+        "Arial",
+        "Courier New",
+        "Helvetica",
+        "Palatino",
+        "Bookman",
+        "AvantGarde",
+        "DejaVu Sans",
+        "DejaVu Serif",
+        "DejaVu Sans Mono"
+    };
+    static const char *const sizes[] = {"8pt", "9pt", "10pt", "11pt", "12pt", "14pt", "16pt", "18pt", "20pt", "24pt",
+        "28pt", "36pt", "48pt", "72pt"};
     static const char *const weight[] = {"normal", "bold", "100", "200", "300", "400", "500", "600", "700", "800",
         "900"};
     static const char *const italic[] = {"normal", "italic", "oblique"};
@@ -6679,6 +6733,18 @@ static char *property_input(Editor *editor, int id, const char *value)
     size_t count = 0;
     char label[100];
     snprintf(label, sizeof label, "%s: ", propdefs[id].label);
+    if (id == P_FONT)
+        return value_pick(editor, "Font family", value, fonts, sizeof fonts / sizeof *fonts,
+            "Custom family...", property_help[id]);
+    if (id == P_SIZE)
+        return value_pick(editor, "Font size", value, sizes, sizeof sizes / sizeof *sizes,
+            "Custom size...", property_help[id]);
+    if (id == P_COLOUR || id == P_BG) {
+        static const char *const colours[] = {"#000000", "#FFFFFF", "#FF0000", "#008000",
+            "#0000FF", "#FFFF00", "#00FFFF", "#FF00FF", "#808080", "transparent"};
+        return value_pick(editor, label, value, colours, id == P_BG ? 10 : 9,
+            "Custom RGB...", property_help[id]);
+    }
     if (id == P_ALIGN)
         return alignment_pick(editor, value);
     if (id == P_POSITION) {
@@ -6717,34 +6783,13 @@ static char *property_input(Editor *editor, int id, const char *value)
  * semantics as Bold and Italic. Arbitrary family names remain possible. */
 static void direct_font(Editor *editor, int id)
 {
-    static const char *const fonts[] = {
-        "Liberation Serif",
-        "Liberation Sans",
-        "Liberation Mono",
-        "Times New Roman",
-        "Arial",
-        "Courier New",
-        "Helvetica",
-        "Palatino",
-        "Bookman",
-        "AvantGarde",
-        "DejaVu Sans",
-        "DejaVu Serif",
-        "DejaVu Sans Mono"
-    };
-    static const char *const sizes[] = {"8pt", "9pt", "10pt", "11pt", "12pt", "14pt", "16pt", "18pt", "20pt", "24pt",
-        "28pt", "36pt", "48pt", "72pt"};
     Block *block = &editor->d->b[editor->pos.b];
     Resolved r = style_resolve(editor->d, block, inspect_path(editor), id);
     Pos a, z;
     char *v;
     if (!editable(editor))
         return;
-    v = id == P_FONT ? value_pick(editor, "Font family", r.value ? valueof(&r) : NULL, fonts,
-        sizeof fonts / sizeof *fonts,
-        "Custom family...", "Choose common family or Custom (C); applied to mark or typing.") :
-        value_pick(editor, "Font size", r.value ? valueof(&r) : NULL, sizes, sizeof sizes / sizeof *sizes,
-            "Custom size...", "Choose point size or Custom (C); applied to mark or typing.");
+    v = property_input(editor, id, r.value ? valueof(&r) : NULL);
     if (!v)
         return;
     if (id == P_SIZE) {
@@ -6767,6 +6812,17 @@ static void direct_font(Editor *editor, int id)
         message(editor, "%s: %s for typing", propdefs[id].label, v);
     }
     free(v);
+}
+
+/* A shared edit must be explicitly authorised; Enter defaults to Cancel. */
+static int confirm_shared_style(Editor *editor, const char *title)
+{
+    static const char *const actions[] = {"Cancel", "OK"};
+    char *choice = property_choice(editor, title, "Affects all uses and inheritors",
+        actions[0], actions, 2);
+    int accepted = choice && !strcmp(choice, actions[1]);
+    free(choice);
+    return accepted;
 }
 
 /* Open the formatting inspector at the specified scope and property. */
@@ -6820,11 +6876,18 @@ static void inspector_at(Editor *editor, const char *initial_name, const char *i
                 block,
                 path, id);
             Buf buffer = {0};
-            const char *origin = r.source ? (*r.source->name ? r.source->name : "Default style") : "Application default";
             Buf source = {0};
-            str(&source, origin);
-            if (r.source && *r.source->name)
-                str(&source, r.source->automatic ? " [auto]" : " [named]");
+            if (!r.source)
+                str(&source, "Application default");
+            else if (scope == 2 && r.source->part == 1 &&
+                !strcmp(r.source->name, named) && !strcmp(r.source->family, family))
+                str(&source, "Defined here");
+            else if (!*r.source->name)
+                str(&source, "Inherited: default style");
+            else if (r.source->automatic)
+                fmt(&source, "Automatic: %s", r.source->name);
+            else
+                fmt(&source, "Inherited: %s", style_display(editor->d, r.source->name, r.source->family));
             fmt(&out, "\033[%d;2H", y + 5);
             if (row == sel)
                 color(editor, &out, C_SELECT);
@@ -6938,15 +7001,13 @@ static void inspector_at(Editor *editor, const char *initial_name, const char *i
                     strcmp(r.source->family, family) || !style_has_local(r.source, prop))
                     snprintf(status, sizeof status, "Property is already inherited");
                 else {
-                    char *yes = prompt(editor, "Reset shared property to inherit everywhere? (y/N): ", "");
-                    if (yes && (*yes == 'y' || *yes == 'Y')) {
+                    if (confirm_shared_style(editor, " Reset shared property to inherit? ")) {
                         if (apply_named(editor, named, family, prop, NULL))
                             snprintf(status, sizeof status, "Property reset to inherit (Ctrl-Z to undo)");
                         else
                             snprintf(status, sizeof status, "%s", editor->msg);
                     } else
                         snprintf(status, sizeof status, "Shared style unchanged");
-                    free(yes);
                 }
             } else {
                 apply_property(editor, scope == 1, prop, NULL);
@@ -6961,8 +7022,7 @@ static void inspector_at(Editor *editor, const char *initial_name, const char *i
                 if (!style_value_valid(prop, v))
                     snprintf(status, sizeof status, "Invalid value. %s", property_help[prop]);
                 else if (scope == 2) {
-                    char *yes = prompt(editor, "Change shared style everywhere? (y/N): ", "");
-                    if (yes && (*yes == 'y' || *yes == 'Y')) {
+                    if (confirm_shared_style(editor, " Change shared style everywhere? ")) {
                         if (apply_named(editor, named, family, prop, v))
                             snprintf(status, sizeof status,
                                 *named ? "Shared named style updated (Ctrl-Z to undo)" : "Default paragraph style updated (Ctrl-Z to undo)");
@@ -6970,7 +7030,6 @@ static void inspector_at(Editor *editor, const char *initial_name, const char *i
                             snprintf(status, sizeof status, "%s", editor->msg);
                     } else
                         snprintf(status, sizeof status, "Shared style unchanged");
-                    free(yes);
                 } else if (apply_property(editor, scope == 1, prop, v))
                     snprintf(status, sizeof status, "Applied locally. Enter edits; Tab changes scope.");
                 else
@@ -7449,11 +7508,9 @@ static void structure(Editor *editor)
                 if (node->part == 1 || tree_ancestor(&tree, at, NS_OFF "|automatic-styles") != NO_NODE) {
                     char *yes = prompt(editor, "Shared property: change every use? (y/N): ", "");
                     if (!yes || (*yes != 'y' && *yes != 'Y')) {
-                        free(yes);
-                        free(v);
+                            free(v);
                         continue;
                     }
-                    free(yes);
                 }
                 ok = struct_attribute(editor->d, &tree, at, node->a[num - 1].name, v, &xml);
                 free(v);
@@ -9700,7 +9757,7 @@ static int execute(Editor *editor, int a)
     case A_ABOUT:
         {
             const char *s[] = {
-                "Oddtext 0.9.9pl7",
+                "Oddtext 0.9.9pl8",
                 "Won't be big and professional like GNU",
                 "Bobbi + GPT6.2",
                 "Structure-first OpenDocument word processing",
