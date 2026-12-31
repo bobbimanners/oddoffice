@@ -4,7 +4,7 @@
 #include "odfzip.h"
 #include <time.h>
 #include <sys/time.h>
-enum { PROF_CELL, PROF_STYLE, PROF_STYLE_PROBE, PROF_PROPERTY, PROF_FORMULA_HIT, PROF_FORMULA_MISS, PROF_HEIGHT, PROF_RECALC, PROF_COUNT };
+enum { PROF_CELL, PROF_STYLE, PROF_STYLE_PROBE, PROF_PROPERTY, PROF_FORMULA_HIT, PROF_FORMULA_MISS, PROF_HEIGHT, PROF_RECALC, PROF_PROP_HIT, PROF_CELL_STYLE_HIT, PROF_DATA_PROBE, PROF_DATA_HIT, PROF_CACHE_RESET, PROF_COUNT };
 extern FILE *profile_log;
 extern unsigned long profile_counts[PROF_COUNT];
 #define PROFILE_COUNT(n) do { if (profile_log) profile_counts[n]++; } while (0)

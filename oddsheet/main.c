@@ -34,7 +34,8 @@ void profile_end(ProfileSample *s, const char *phase)
     clock_t cpu;
     int i;
     static const char *names[] = {"cell", "style", "style_probe", "property",
-        "formula_hit", "formula_miss", "height", "recalc"};
+        "formula_hit", "formula_miss", "height", "recalc", "prop_hit",
+        "cell_style_hit", "data_probe", "data_hit", "cache_reset"};
     if (!profile_log) return;
     cpu = clock();
     gettimeofday(&now, NULL);

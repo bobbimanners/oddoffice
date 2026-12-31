@@ -79,4 +79,6 @@ size_t tree_add_node(XmlTree *t, int kind, int part, size_t parent, const char *
 int xml_validate(const char *xml, size_t len);
 int tree_parse(XmlTree *t, int part, const char *member, const char *xml, size_t len);
 void tree_free(XmlTree *t);
+/* Changes whenever XML nodes may have been added, moved or freed. */
+extern unsigned long xml_tree_generation;
 #endif

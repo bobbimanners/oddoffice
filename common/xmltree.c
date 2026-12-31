@@ -63,6 +63,8 @@ const char *xml_short(const char *name, Buf *tmp)
     return tmp->s;
 }
 
+unsigned long xml_tree_generation = 1;
+
 /* Append a node to the XML index. */
 size_t tree_add_node(XmlTree *tree, int kind, int part, size_t parent, const char *name, const char *value)
 {
@@ -72,6 +74,7 @@ size_t tree_add_node(XmlTree *tree, int kind, int part, size_t parent, const cha
         tree->limited = 1;
         return NO_NODE;
     }
+    ++xml_tree_generation;
     if (i == tree->cap) {
         tree->cap = tree->cap ? tree->cap * 2 : 256;
         tree->n = xrealloc(tree->n, tree->cap * sizeof *tree->n);
@@ -99,6 +102,7 @@ size_t tree_add_node(XmlTree *tree, int kind, int part, size_t parent, const cha
 void tree_free(XmlTree *tree)
 {
     size_t i, j;
+    ++xml_tree_generation;
     for (i = 0; i < tree->count; i++) {
         XmlNode *node = &tree->n[i];
         free(node->name);

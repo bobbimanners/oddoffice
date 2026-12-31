@@ -26,13 +26,12 @@ static Column *column(Book *b, int sh, int col)
     return NULL;
 }
 
-static XmlNode *find_style(Book *b, const char *family, const char *name, XmlTree **tree)
+static XmlNode *find_style_scan(Book *b, const char *family, const char *name, XmlTree **tree)
 {
     XmlTree *t;
     size_t i, j, k;
     int part;
     const char *f, *n;
-    PROFILE_COUNT(PROF_STYLE);
     for (part = 0; part < 2; part++) {
         t = part ? &b->styles : &b->tree;
         if (!t->count)
@@ -61,14 +60,155 @@ static XmlNode *find_style(Book *b, const char *family, const char *name, XmlTre
     return NULL;
 }
 
-static const char *property(Book *b, const char *family, const char *name, const char *group, const char *key)
+/* Read-only, bounded indexes. XML owns every value and node. A tree
+ * generation change invalidates even negative results before dereferencing
+ * any saved pointer. Rebuilding is lazy, never part of the save path. */
+#define STYLE_SLOTS 4096u
+#define PROP_SLOTS 1024u
+#define CELL_STYLE_SLOTS 256u
+#define DATA_SLOTS 256u
+#define NAME_CAP 96u
+#define KEY_CAP 128u
+
+typedef struct {
+    const char *family, *name;
+    size_t node;
+    int part;
+} StyleEntry;
+typedef struct {
+    int used, named;
+    char family[32], name[NAME_CAP], group[KEY_CAP], key[KEY_CAP];
+    const char *value;
+} PropertyEntry;
+typedef struct {
+    int used, part;
+    char name[NAME_CAP];
+    size_t node;
+} DataEntry;
+typedef struct {
+    int used, named;
+    char name[NAME_CAP];
+    CellStyle style;
+} CellStyleEntry;
+static CellStyleEntry cell_style_cache[CELL_STYLE_SLOTS];
+static StyleEntry style_index[STYLE_SLOTS];
+static PropertyEntry property_cache[PROP_SLOTS];
+static DataEntry data_cache[DATA_SLOTS];
+static unsigned long cache_generation;
+static Book *cache_book;
+static XmlNode *cache_content, *cache_styles;
+static int index_ready, index_full;
+
+static unsigned long hash_string(unsigned long h, const char *s)
+{
+    if (s) while (*s) h = (h ^ (unsigned char)*s++) * 16777619UL;
+    return (h ^ 255UL) * 16777619UL;
+}
+
+static int same_name(const char *a, const char *b)
+{
+    return a == b || (a && b && !strcmp(a, b));
+}
+
+static int cache_prepare(Book *b)
+{
+    static int enabled = -1;
+    if (enabled < 0) {
+        const char *v = getenv("ODDSHEET_NOCACHE");
+        enabled = !(v && *v && strcmp(v, "0"));
+    }
+    if (!enabled) return 0;
+    if (cache_generation != xml_tree_generation || cache_book != b ||
+        cache_content != b->tree.n || cache_styles != b->styles.n) {
+        PROFILE_COUNT(PROF_CACHE_RESET);
+        memset(cell_style_cache, 0, sizeof cell_style_cache);
+        memset(style_index, 0, sizeof style_index);
+        memset(property_cache, 0, sizeof property_cache);
+        memset(data_cache, 0, sizeof data_cache);
+        index_ready = index_full = 0;
+        cache_generation = xml_tree_generation;
+        cache_book = b;
+        cache_content = b->tree.n;
+        cache_styles = b->styles.n;
+    }
+    return 1;
+}
+
+static StyleEntry *style_slot(const char *family, const char *name)
+{
+    unsigned long h = hash_string(hash_string(2166136261UL, family), name);
+    unsigned int i, slot;
+    for (i = 0; i < STYLE_SLOTS; i++) {
+        slot = (unsigned int)(h + i) & (STYLE_SLOTS - 1);
+        if (!style_index[slot].family ||
+            (!strcmp(style_index[slot].family, family) && same_name(style_index[slot].name, name)))
+            return &style_index[slot];
+    }
+    return NULL;
+}
+
+static void build_style_index(Book *b)
+{
+    XmlTree *t;
+    XmlNode *x;
+    StyleEntry *e;
+    const char *family, *name;
+    size_t i, j, k;
+    int part;
+    unsigned int entries = 0;
+    index_ready = 1;
+    /* Same document order and first-match precedence as find_style_scan. */
+    for (part = 0; part < 2; part++) {
+        t = part ? &b->styles : &b->tree;
+        if (!t->count) continue;
+        for (i = t->n[0].first; i != NO_NODE; i = t->n[i].next) {
+            if (t->n[i].kind != XN_ELEMENT) continue;
+            for (j = t->n[i].first; j != NO_NODE; j = t->n[j].next) {
+                if (!is(&t->n[j], O("automatic-styles")) && !is(&t->n[j], O("styles"))) continue;
+                for (k = t->n[j].first; k != NO_NODE; k = t->n[k].next) {
+                    PROFILE_COUNT(PROF_STYLE_PROBE);
+                    x = &t->n[k];
+                    if (!is(x, S("style")) && !is(x, S("default-style"))) continue;
+                    family = xml_attr(x, S("family"));
+                    name = is(x, S("style")) ? xml_attr(x, S("name")) : NULL;
+                    if (!family || (is(x, S("style")) && !name)) continue;
+                    e = style_slot(family, name);
+                    if (!e) { index_full = 1; return; }
+                    if (e->family) continue;
+                    /* Bound memory and avoid nearly full hash tables. */
+                    if (entries >= STYLE_SLOTS * 3 / 4) { index_full = 1; return; }
+                    ++entries;
+                    e->family = family;
+                    e->name = name;
+                    e->node = k;
+                    e->part = part;
+                }
+            }
+        }
+    }
+}
+
+static XmlNode *find_style(Book *b, const char *family, const char *name, XmlTree **tree)
+{
+    StyleEntry *e;
+    PROFILE_COUNT(PROF_STYLE);
+    if (!cache_prepare(b)) return find_style_scan(b, family, name, tree);
+    if (!index_ready) build_style_index(b);
+    e = style_slot(family, name);
+    if (e && e->family) {
+        *tree = e->part ? &b->styles : &b->tree;
+        return &(*tree)->n[e->node];
+    }
+    return index_full ? find_style_scan(b, family, name, tree) : NULL;
+}
+
+static const char *property_scan(Book *b, const char *family, const char *name, const char *group, const char *key)
 {
     XmlTree *t;
     XmlNode *n;
     size_t k;
     const char *v;
     int depth = 0, defaults = 0;
-    PROFILE_COUNT(PROF_PROPERTY);
     for (; ;) {
         if (!name) {
             if (defaults++)
@@ -76,7 +216,11 @@ static const char *property(Book *b, const char *family, const char *name, const
         }
         n = find_style(b, family, name, &t);
         if (n) {
-            for (k = n->first; k != NO_NODE; k = t->n[k].next)
+            if (!group) {
+                v = xml_attr(n, key);
+                if (v) return v;
+            }
+            for (k = n->first; group && k != NO_NODE; k = t->n[k].next)
                 if (is(&t->n[k], group)) {
                     v = xml_attr(&t->n[k], key);
                     if (v)
@@ -88,6 +232,35 @@ static const char *property(Book *b, const char *family, const char *name, const
         if (++depth > 32)
             return NULL;
     }
+}
+
+/* Cache one effective property at a time, including absent properties.
+ * Copy the query keys: callers may pass temporary strings. Values remain
+ * borrowed from the immutable XML tree for this generation only. */
+static const char *property(Book *b, const char *family, const char *name, const char *group, const char *key)
+{
+    unsigned long h;
+    PropertyEntry *e;
+    const char *g = group ? group : "";
+    PROFILE_COUNT(PROF_PROPERTY);
+    if (!cache_prepare(b) || (group && !*group) || strlen(family) >= sizeof property_cache[0].family ||
+        (name && strlen(name) >= NAME_CAP) || strlen(g) >= KEY_CAP || strlen(key) >= KEY_CAP)
+        return property_scan(b, family, name, group, key);
+    h = hash_string(hash_string(hash_string(hash_string(2166136261UL, family), name), group), key);
+    e = &property_cache[h & (PROP_SLOTS - 1)];
+    if (e->used && e->named == (name != NULL) && !strcmp(e->family, family) &&
+        (!name || !strcmp(e->name, name)) && !strcmp(e->group, g) && !strcmp(e->key, key)) {
+        PROFILE_COUNT(PROF_PROP_HIT);
+        return e->value;
+    }
+    e->value = property_scan(b, family, name, group, key);
+    e->used = 1;
+    e->named = name != NULL;
+    strcpy(e->family, family);
+    strcpy(e->name, name ? name : "");
+    strcpy(e->group, g);
+    strcpy(e->key, key);
+    return e->value;
 }
 
 /* Effective values for the interactive style inspector. */
@@ -263,22 +436,11 @@ void rich_style(Book *b, const char *name, CellStyle *out)
         out->fg = colour(v);
 }
 
-void cell_style(Book *b, int sh, int row, int col, CellStyle *out)
+static void resolve_cell_style(Book *b, const char *name, CellStyle *out)
 {
-    Row *r;
-    Cell *c = book_cell(b, sh, row, col, &r);
-    Column *cl;
-    const char *name, *v;
+    const char *v;
     memset(out, 0, sizeof *out);
     out->fg = out->bg = -1;
-    name = cell_attr(b, c, T("style-name"));
-    if (!name && r)
-        name = xml_attr(&b->tree.n[r->node], T("default-cell-style-name"));
-    if (!name) {
-        cl = column(b, sh, col);
-        if (cl)
-            name = xml_attr(&b->tree.n[cl->node], T("default-cell-style-name"));
-    }
 #define P(group,key) property(b,"table-cell",name,S(group),key)
     v = P("text-properties", F("font-weight"));
     out->bold = v && (!strcmp(v, "bold") || atoi(v) >= 600);
@@ -304,40 +466,37 @@ void cell_style(Book *b, int sh, int row, int col, CellStyle *out)
 #undef P
 }
 
+/* Most visible cells share a small set of styles. Cache the compact
+ * rendering projection as well as the underlying individual properties. */
+void cell_style(Book *b, int sh, int row, int col, CellStyle *out)
+{
+    const char *name = cell_style_name(b, sh, row, col);
+    CellStyleEntry *e;
+    if (!cache_prepare(b) || (name && strlen(name) >= NAME_CAP)) {
+        resolve_cell_style(b, name, out);
+        return;
+    }
+    e = &cell_style_cache[hash_string(2166136261UL, name) & (CELL_STYLE_SLOTS - 1)];
+    if (e->used && e->named == (name != NULL) && (!name || !strcmp(e->name, name))) {
+        PROFILE_COUNT(PROF_CELL_STYLE_HIT);
+        *out = e->style;
+        return;
+    }
+    resolve_cell_style(b, name, out);
+    e->used = 1;
+    e->named = name != NULL;
+    strcpy(e->name, name ? name : "");
+    e->style = *out;
+}
+
 /* Render the common, single-section ODF numeric formats. Unsupported
  * constructs fall back to the unformatted value rather than inventing a format. */
 #define N(x) "urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0|" x
 static const char *data_name(Book *b, int sh, int row, int col)
 {
-    Row *r;
-    Cell *c = book_cell(b, sh, row, col, &r);
-    Column *cl;
-    const char *name, *v;
-    XmlTree *t;
-    XmlNode *n;
-    int depth = 0, defaults = 0;
-    name = cell_attr(b, c, T("style-name"));
-    if (!name && r)
-        name = xml_attr(&b->tree.n[r->node], T("default-cell-style-name"));
-    if (!name) {
-        cl = column(b, sh, col);
-        if (cl)
-            name = xml_attr(&b->tree.n[cl->node], T("default-cell-style-name"));
-    }
-    for (; ;) {
-        if (!name && defaults++)
-            return NULL;
-        n = find_style(b, "table-cell", name, &t);
-        if (n) {
-            v = xml_attr(n, S("data-style-name"));
-            if (v)
-                return v;
-            name = xml_attr(n, S("parent-style-name"));
-        } else
-            name = NULL;
-        if (++depth > 32)
-            return NULL;
-    }
+    const char *name;
+    name = cell_style_name(b, sh, row, col);
+    return property(b, "table-cell", name, NULL, S("data-style-name"));
 }
 
 static int calendar_display(Book *b, XmlTree *t, XmlNode *n, double value, Buf *out)
@@ -454,30 +613,56 @@ void number_style_summary(Book *b, const char *name, char *out, size_t cap)
     snprintf(out, cap, "%s (custom/unresolved)", name);
 }
 
+/* Number formats originally scanned every XML node for every numeric
+ * cell. Memoize the first matching definition (or absence), with the
+ * same precedence and supported kinds as the original scan. */
+static XmlNode *find_data_style(Book *b, const char *name, XmlTree **tree)
+{
+    XmlTree *t;
+    XmlNode *q;
+    DataEntry *e = NULL;
+    const char *v;
+    size_t i;
+    int part;
+    if (cache_prepare(b) && strlen(name) < NAME_CAP) {
+        e = &data_cache[hash_string(2166136261UL, name) & (DATA_SLOTS - 1)];
+        if (e->used && !strcmp(e->name, name)) {
+            PROFILE_COUNT(PROF_DATA_HIT);
+            if (e->node == NO_NODE) return NULL;
+            *tree = e->part ? &b->styles : &b->tree;
+            return &(*tree)->n[e->node];
+        }
+    }
+    for (part = 0; part < 2; part++) {
+        t = part ? &b->styles : &b->tree;
+        for (i = 0; i < t->count; i++) {
+            PROFILE_COUNT(PROF_DATA_PROBE);
+            q = &t->n[i];
+            v = xml_attr(q, S("name"));
+            if (v && !strcmp(v, name) && (is(q, N("number-style")) || is(q, N("currency-style")) ||
+                is(q, N("percentage-style")) || is(q, N("date-style")) || is(q, N("time-style")))) {
+                if (e) { e->used = 1; strcpy(e->name, name); e->part = part; e->node = i; }
+                *tree = t;
+                return q;
+            }
+        }
+    }
+    if (e) { e->used = 1; strcpy(e->name, name); e->node = NO_NODE; }
+    return NULL;
+}
+
 int number_display(Book *b, int sh, int row, int col, double value, Buf *out)
 {
     const char *name = data_name(b, sh, row, col), *v, *kind;
     XmlTree *t;
     XmlNode *n = NULL, *q;
     size_t i, j, k;
-    int part, seen = 0, dec = 0, group = 0, min = 1;
+    int seen = 0, dec = 0, group = 0, min = 1;
     char raw[384], *dot, *p;
     Buf tmp = {0};
     if (!name)
         return 0;
-    for (part = 0; part < 2 && !n; part++) {
-        t = part ? &b->styles : &b->tree;
-        for (i = 0; i < t->count; i++) {
-            q = &t->n[i];
-            v = xml_attr(q, S("name"));
-            if (v && !strcmp(v, name) && q->kind == XN_ELEMENT && (!strcmp(q->name, N("number-style")) || !strcmp(q->name,
-                        N("currency-style")) || !strcmp(q->name, N("percentage-style")) || !strcmp(q->name, N("date-style")) ||
-                    !strcmp(q->name, N("time-style")))) {
-                n = q;
-                break;
-            }
-        }
-    }
+    n = find_data_style(b, name, &t);
     if (!n)
         return 0;
     kind = n->name;

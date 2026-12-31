@@ -236,3 +236,26 @@ Find offers stored cell text or raw formula source, with case-sensitive or case-
 CSV import previews ten parsed records and up to five columns before importing; choose Change delimiter to try a different separator. Preview uses the actual importer in a temporary in-memory workbook, then the import reads the file again. The preview is abbreviated, not an exact full-file view. Large CSVs may be slow on a 486.
 
 Page setup is a revisitable properties editor with paper-size and orientation pickers, editable margins and scale, and a grid/headings picker. Apply commits the staged changes; Cancel leaves the workbook untouched. Print, preview, and PostScript/PDF export offer saved settings, fit to page, or custom output options. Existing CLI commands are unchanged. Column width offers fitting to content (bounded to 3–200 characters) or explicit width. Row height offers automatic height or a fixed line count. Both dimension commands apply to the active row or column.
+
+### Style performance and profiling
+
+The XML trees remain authoritative. A bounded hash index locates named and
+default styles in their original document order; disposable caches remember
+effective properties (including missing ones), terminal cell style projections
+and number-format definitions. All caches are invalidated lazily on the next
+lookup after XML tree construction or destruction, including after edits,
+undo/redo and reload. Large style collections and unusually long names fall
+back to the original lookup routines rather than losing formatting.
+
+Set `ODDSHEET_NOCACHE=1` before launch to disable all these caches without
+recompiling. Compare the same workbook and sequence of movements with and
+without this setting using `ODDSHEET_PROFILE=/tmp/oddsheet.log`. The additional
+redraw counters are `prop_hit`, `cell_style_hit`, `data_probe`, `data_hit` and
+`cache_reset`; the original `style_probe` counts remain available. Profiling
+records aggregate timings and counts, not spreadsheet contents.
+
+On a modern test machine, `python3 tests/benchmark_style_cache.py` runs a
+synthetic formatted workbook in a pseudo-terminal and compares warm redraws
+with and without caching. It requires Python 3 and pexpect for the test only.
+The timings depend on hardware; the regression assertions check rendering
+and operation counts, not elapsed time.
