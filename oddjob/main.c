@@ -20,7 +20,7 @@
 #include "../common/appearance.h"
 #include "../common/keys.h"
 static char root[2048], **names; static int count,sel,top,rows=24,cols=80,theme,raw,offset,focus,cursor;
-static int borders=BORDER_AUTO, mouse_pref=0, mx,my,mb;
+static int borders=BORDER_AUTO, mouse_pref=0, mx,my,mb,drag;
 static SuiteBinding bindings[] = {
     {"new", 'n', "Ctrl-N, n", {0}},
     {"quit", 'q', "Alt-Q, Ctrl-Q, q, Q", {0}},
@@ -64,14 +64,37 @@ static SuiteBinding bindings[] = {
 #define NB ((int)(sizeof bindings/sizeof *bindings))
 static void prefs(int write);
 static struct termios saved; static volatile sig_atomic_t stop;
-static void restore(void){if(raw){fputs(appearance_mouse_sequence(0,0),stdout);tcsetattr(0,TCSAFLUSH,&saved);fputs("\033[0m\033[?25h\033[?1049l",stdout);fflush(stdout);raw=0;}}
+static void restore(void){if(raw){fputs(appearance_mouse_sequence(0,1),stdout);tcsetattr(0,TCSAFLUSH,&saved);fputs("\033[0m\033[?25h\033[?1049l",stdout);fflush(stdout);raw=0;}}
 static void sig(int n){(void)n;stop=1;}
-static int enter(void){struct termios t;if(tcgetattr(0,&saved))return 0;t=saved;t.c_lflag&=~(ICANON|ECHO|ISIG|IEXTEN);t.c_iflag&=~(IXON|ICRNL);t.c_cc[VMIN]=1;t.c_cc[VTIME]=0;if(tcsetattr(0,TCSAFLUSH,&t))return 0;raw=1;fputs(appearance_mouse_sequence(appearance_mouse_enabled(mouse_pref),0),stdout);fputs("\033[?1049h\033[?25l",stdout);return 1;}
+static int enter(void){struct termios t;if(tcgetattr(0,&saved))return 0;t=saved;t.c_lflag&=~(ICANON|ECHO|ISIG|IEXTEN);t.c_iflag&=~(IXON|ICRNL);t.c_cc[VMIN]=1;t.c_cc[VTIME]=0;if(tcsetattr(0,TCSAFLUSH,&t))return 0;raw=1;fputs(appearance_mouse_sequence(appearance_mouse_enabled(mouse_pref),1),stdout);fputs("\033[?1049h\033[?25l",stdout);return 1;}
 static void path(char *p,const char *n){sprintf(p,"%s/%s",root,n);}
-typedef struct { char title[256], tags[256], colour[32], created[40]; int pinned, archived; size_t body; } Meta;
+typedef struct { char title[256], tags[256], colour[32], created[40]; int pinned, archived, done, total; size_t body; } Meta;
 static Meta *meta;
 static char query[256], tag[256];
-static int archived, hide_done;
+static int archived, hide_done, progress=1, pane_percent=33;
+static char **closed_groups;
+static int nclosed;
+static char group_setting[256];
+static int collapsed(const char *g)
+{
+    int i; for(i=0;i<nclosed;i++)if(!strcasecmp(g,closed_groups[i]))return i+1;
+    return 0;
+}
+static void setcollapsed(const char *g,int on)
+{
+    int i=collapsed(g)-1; char **v;
+    if(on&&i<0){v=realloc(closed_groups,(nclosed+1)*sizeof *v);if(!v)return;
+        closed_groups=v; v[nclosed]=strdup(g);if(v[nclosed])nclosed++;}
+    else if(!on&&i>=0){free(closed_groups[i]);closed_groups[i]=closed_groups[--nclosed];}
+}
+static int pane_width(void)
+{
+    int w=cols*pane_percent/100; if(w<12)w=12; if(w>cols-15)w=cols-15; return w;
+}
+static int menu_at(int x)
+{
+    return x<1||x>37?-1:x<8?0:x<15?1:x<22?2:x<32?3:4;
+}
 static char *load(const char *,size_t *);
 static size_t endline(const char *,size_t);
 static int contains(const char *s,const char *q){const char *a,*b;for(;*s;s++){for(a=s,b=q;*a&&*b&&tolower((unsigned char)*a)==tolower((unsigned char)*b);a++,b++);if(!*b)return 1;}return !*q;}
@@ -82,6 +105,14 @@ static int tagmatch(const char *s,const char *q){char v[256];const char *a;size_
 typedef struct { int note; char group[256]; } TreeRow;
 static TreeRow *tree;
 static int ntree, treepos;
+static int note_selected(void){return count&&treepos<ntree&&tree[treepos].note>=0;}
+static int item(const char *,size_t);
+static int checked(const char *);
+static void tally(Meta *m,const char *s)
+{
+    size_t a=m->body; m->done=m->total=0;
+    while(s[a]){if(item(s,a)){m->total++;if(checked(s+a))m->done++;}a=endline(s,a);if(s[a])a++;}
+}
 static int treecmp(const void *a,const void *b)
 {
     const TreeRow *x=a,*y=b;
@@ -121,36 +152,48 @@ static void treebuild(void)
         tree=v; memmove(tree+i+1,tree+i,(ntree-i)*sizeof *tree);
         tree[i].note=-1; ntree++;
     }
-    treepos=0;
+    for(i=0,j=0;i<ntree;i++)if(tree[i].note<0||!collapsed(tree[i].group))tree[j++]=tree[i];
+    ntree=j; treepos=0;
     for(j=0;j<ntree;j++)if(tree[j].note==sel){treepos=j;break;}
 }
 static void treeselect(int i)
 {
-    if(i>=0&&i<ntree&&tree[i].note>=0){treepos=i;sel=tree[i].note;offset=cursor=0;}
+    if(i>=0&&i<ntree){treepos=i;if(tree[i].note>=0)sel=tree[i].note;offset=cursor=0;}
 }
 static void treemove(int d)
 {
     int i=treepos+d;
-    while(i>=0&&i<ntree&&tree[i].note<0)i+=d;
     treeselect(i);
 }
-static void scan(void){DIR *d;struct dirent *e;int i,j;size_t n,z;char p[4096],*s,*old=NULL,*tmp;struct stat st;Meta m,mt;if(count&&sel<count)old=strdup(names[sel]);for(i=0;i<count;i++)free(names[i]);free(names);free(meta);names=NULL;meta=NULL;count=0;d=opendir(root);if(!d){free(old);treebuild();return;}while((e=readdir(d))){n=strlen(e->d_name);if(n<4||strcmp(e->d_name+n-3,".md"))continue;path(p,e->d_name);if(lstat(p,&st)||!S_ISREG(st.st_mode))continue;s=load(p,&z);if(!s)continue;m=parse(s,e->d_name);if(m.archived!=archived||!tagmatch(m.tags,tag)||(!contains(s,query)&&!contains(m.title,query))){free(s);continue;}free(s);{char **v=realloc(names,(count+1)*sizeof *names);Meta *mv;if(!v)break;names=v;mv=realloc(meta,(count+1)*sizeof *meta);if(!mv)break;meta=mv;names[count]=strdup(e->d_name);if(!names[count])break;meta[count++]=m;}}closedir(d);for(i=1;i<count;i++)for(j=i;j>0&&(meta[j].pinned>meta[j-1].pinned||(meta[j].pinned==meta[j-1].pinned&&strcmp(meta[j].title,meta[j-1].title)<0));j--){mt=meta[j];meta[j]=meta[j-1];meta[j-1]=mt;tmp=names[j];names[j]=names[j-1];names[j-1]=tmp;}if(sel>=count)sel=count?count-1:0;if(old){for(i=0;i<count;i++)if(!strcmp(old,names[i])){sel=i;break;}free(old);}offset=cursor=0;top=0;treebuild();}
+static void toggle_group(void)
+{
+    int i; if(!ntree||tree[treepos].note>=0)return;
+    strcpy(group_setting,tree[treepos].group);
+    setcollapsed(group_setting,!collapsed(group_setting));prefs(6);treebuild();
+    for(i=0;i<ntree;i++)if(tree[i].note<0&&!strcasecmp(tree[i].group,group_setting)){treeselect(i);break;}
+}
+static void scan(void){DIR *d;struct dirent *e;int i,j;size_t n,z;char p[4096],*s,*old=NULL,*tmp;struct stat st;Meta m,mt;if(count&&sel<count)old=strdup(names[sel]);for(i=0;i<count;i++)free(names[i]);free(names);free(meta);names=NULL;meta=NULL;count=0;d=opendir(root);if(!d){free(old);treebuild();return;}while((e=readdir(d))){n=strlen(e->d_name);if(n<4||strcmp(e->d_name+n-3,".md"))continue;path(p,e->d_name);if(lstat(p,&st)||!S_ISREG(st.st_mode))continue;s=load(p,&z);if(!s)continue;m=parse(s,e->d_name);tally(&m,s);if(m.archived!=archived||!tagmatch(m.tags,tag)||(!contains(s,query)&&!contains(m.title,query))){free(s);continue;}free(s);{char **v=realloc(names,(count+1)*sizeof *names);Meta *mv;if(!v)break;names=v;mv=realloc(meta,(count+1)*sizeof *meta);if(!mv)break;meta=mv;names[count]=strdup(e->d_name);if(!names[count])break;meta[count++]=m;}}closedir(d);for(i=1;i<count;i++)for(j=i;j>0&&(meta[j].pinned>meta[j-1].pinned||(meta[j].pinned==meta[j-1].pinned&&strcmp(meta[j].title,meta[j-1].title)<0));j--){mt=meta[j];meta[j]=meta[j-1];meta[j-1]=mt;tmp=names[j];names[j]=names[j-1];names[j-1]=tmp;}if(sel>=count)sel=count?count-1:0;if(old){for(i=0;i<count;i++)if(!strcmp(old,names[i])){sel=i;break;}free(old);}offset=cursor=0;top=0;treebuild();}
 static int checked(const char *s){while(*s==' '||*s=='\t')s++;return (*s=='-'||*s=='*'||*s=='+')&&s[1]==' '&&s[2]=='['&&(s[3]=='x'||s[3]=='X')&&s[4]==']';}
 static size_t visible(const char *s,size_t a){while(hide_done&&s[a]&&checked(s+a)){a=endline(s,a);if(s[a])a++;}return a;}
 static void line(int y,int x,int w,int role,const char *s){int i;unsigned char c;if(w<1)return;printf("\033[%d;%dH%s",y,x,themes[theme].sgr[role]);for(i=0;i<w;i++){c=*s?(unsigned char)*s++:' ';putchar(c<32||c==127?' ':c);}}
 static void art(int y,int x,char ch,int n){Buf b;memset(&b,0,sizeof b);appearance_art(&b,appearance_mode(borders,MB_CUR_MAX>1),ch,n);printf("\033[%d;%dH%s%s",y,x,themes[theme].sgr[C_DIALOG_BORDER],b.s?b.s:"");free(b.s);}
-static void draw(void){struct winsize ws;int i,w,h,j;size_t n,a,b,z;char p[4096],buf[4096],*s;if(!ioctl(1,TIOCGWINSZ,&ws)){if(ws.ws_row)rows=ws.ws_row;if(ws.ws_col)cols=ws.ws_col;}if(rows<8||cols<30){fputs("\033[2J\033[HTerminal too small",stdout);fflush(stdout);return;}w=cols/3;h=rows-5;if(treepos<top)top=treepos;if(treepos>=top+h)top=treepos-h+1;line(1,1,cols,C_BAR," Oddjob 0.8");line(1,2,10,C_APP_NAME,"Oddjob 0.8");line(2,1,cols,C_MENU," File   Edit   View   Options   Help");snprintf(buf,sizeof buf," %s (%d)%s%s",archived?"Archived":"Notes",count,*query?" / ":"",query);line(3,1,w,C_ACCENT,buf);line(3,w+2,cols-w-1,C_ACCENT,count?meta[sel].title:"No notes");for(i=0;i<h;i++){j=top+i;buf[0]=0;
+static void draw(void){struct winsize ws;int i,w,h,j;size_t n,a,b,z;char p[4096],buf[4096],*s;if(!ioctl(1,TIOCGWINSZ,&ws)){if(ws.ws_row)rows=ws.ws_row;if(ws.ws_col)cols=ws.ws_col;}if(rows<8||cols<30){fputs("\033[2J\033[HTerminal too small",stdout);fflush(stdout);return;}w=pane_width();h=rows-5;if(treepos<top)top=treepos;if(treepos>=top+h)top=treepos-h+1;line(1,1,cols,C_BAR," Oddjob 0.9");line(1,2,10,C_APP_NAME,"Oddjob 0.9");line(2,1,cols,C_MENU," File   Edit   View   Options   Help");snprintf(buf,sizeof buf," %s (%d)%s%s",archived?"Archived":"Notes",count,*query?" / ":"",query);line(3,1,w,C_ACCENT,buf);line(3,w+2,cols-w-1,C_ACCENT,note_selected()?meta[sel].title:ntree?tree[treepos].group:"No notes");for(i=0;i<h;i++){j=top+i;buf[0]=0;
 if(j<ntree){int note=tree[j].note;
-    if(note<0){snprintf(buf,sizeof buf,"+ %s",tree[j].group);line(i+4,1,w,C_ACCENT,buf);}
-    else{int c=0,l;const char *v=meta[note].colour;
-        snprintf(buf,sizeof buf,"  %s%s",meta[note].pinned?"* ":"- ",meta[note].title);line(i+4,1,w,j==treepos?C_SELECT:C_NORMAL,buf);
+    if(note<0){snprintf(buf,sizeof buf,"%c %s",collapsed(tree[j].group)?'+':'-',tree[j].group);line(i+4,1,w,j==treepos?C_SELECT:C_NORMAL,buf);}
+    else{int c=0,l,light=!strcmp(themes[theme].id,"light");const char *v=meta[note].colour;
+        int last=j+1==ntree||tree[j+1].note<0;
+        char suffix[40]; suffix[0]=0;
+        if(progress&&meta[note].total)snprintf(suffix,sizeof suffix," (%d/%d)",meta[note].done,meta[note].total);
+        snprintf(buf,sizeof buf,"    %s%s%s",meta[note].pinned?"* ":"",meta[note].title,suffix);
+        line(i+4,1,w,j==treepos?C_SELECT:C_NORMAL,buf);
         if(!strcmp(v,"red"))c=31;else if(!strcmp(v,"green"))c=32;else if(!strcmp(v,"yellow"))c=33;else if(!strcmp(v,"blue"))c=34;else if(!strcmp(v,"magenta"))c=35;else if(!strcmp(v,"cyan"))c=36;
-        if(c&&j!=treepos){printf("\033[%d;%dH\033[%dm",i+4,1,c);for(l=0;l<w&&buf[l];l++)putchar((unsigned char)buf[l]<32?' ':buf[l]);}
+        if(c==34&&!light)c=36; if(c&&j!=treepos){printf("\033[%d;5H%s\033[%d%s",i+4,themes[theme].sgr[C_NORMAL],c,light?"m":";1m");for(l=4;l<w&&buf[l];l++)putchar((unsigned char)buf[l]<32?' ':buf[l]);}
+        if(j!=treepos){art(i+4,2,last?'m':'t',1);art(i+4,3,'q',1);}
     }
 }else line(i+4,1,w,C_NORMAL,"");
-line(i+4,w+1,1,C_DIM,"");art(i+4,w+1,'x',1);line(i+4,w+2,cols-w-1,C_NORMAL,"");}if(count){path(p,names[sel]);s=load(p,&n);if(s){a=visible(s,parse(s,names[sel]).body);for(i=0;i<offset&&a<n;i++){a=endline(s,a);if(s[a])a++;a=visible(s,a);}for(i=0;i<h&&a<n;i++){b=endline(s,a);z=b-a;if(z>=sizeof buf)z=sizeof buf-1;memcpy(buf,s+a,z);buf[z]=0;line(i+4,w+2,cols-w-1,focus&&offset+i==cursor?C_SELECT:C_NORMAL,buf);a=visible(s,b+(s[b]!=0));}free(s);}}line(rows-1,1,cols,C_BAR," Ctrl-N New  Enter Edit  Tab Pane  Space Check  Ctrl-F Search  Alt-Q Quit");snprintf(buf,sizeof buf," M Metadata P Pin A Archive V View G Tag H Hide:%s | %s",hide_done?"on":"off",tag);line(rows,1,cols,C_NORMAL,buf);fflush(stdout);}
+line(i+4,w+1,1,C_DIM,"");art(i+4,w+1,'x',1);line(i+4,w+2,cols-w-1,C_NORMAL,"");}if(note_selected()){path(p,names[sel]);s=load(p,&n);if(s){a=visible(s,parse(s,names[sel]).body);for(i=0;i<offset&&a<n;i++){a=endline(s,a);if(s[a])a++;a=visible(s,a);}for(i=0;i<h&&a<n;i++){b=endline(s,a);z=b-a;if(z>=sizeof buf)z=sizeof buf-1;memcpy(buf,s+a,z);buf[z]=0;line(i+4,w+2,cols-w-1,focus&&offset+i==cursor?C_SELECT:C_NORMAL,buf);a=visible(s,b+(s[b]!=0));}free(s);}}line(rows-1,1,cols,C_BAR," Ctrl-N New  Enter Edit  Tab Pane  Space Check  Ctrl-F Search  Alt-Q Quit");snprintf(buf,sizeof buf," M Metadata P Pin A Archive V View G Tag H Hide:%s | %s",hide_done?"on":"off",tag);line(rows,1,cols,C_NORMAL,buf);fflush(stdout);}
 static int more(void){fd_set f;struct timeval t;FD_ZERO(&f);FD_SET(0,&f);t.tv_sec=0;t.tv_usec=100000;return select(1,&f,NULL,NULL,&t)>0;}
-static int key(void){unsigned char c,a,b;if(read(0,&c,1)!=1)return K_EOF;if(c!=27)return c;if(!more()||read(0,&a,1)!=1)return K_ESC;if(a=='O'&&more()&&read(0,&b,1)==1){if(b>='P'&&b<='S')return K_F1+b-'P';return 0;}if(a!='[')return ALT(tolower(a));if(!more()||read(0,&b,1)!=1)return K_ESC;if(b=='<'){char m[64];int i=0;while(i<63&&read(0,&a,1)==1&&a!='M'&&a!='m')m[i++]=a;m[i]=0;if(a=='M'&&sscanf(m,"%d;%d;%d",&mb,&mx,&my)==3)return K_MOUSE;return 0;}switch(b){case 'A':return K_UP;case 'B':return K_DOWN;case 'C':return K_RIGHT;case 'D':return K_LEFT;case 'H':return K_HOME;case 'F':return K_END;}if(b>='1'&&b<='9'){int n=b-'0';while(more()&&read(0,&a,1)==1){if(a=='~'){switch(n){case 1:case 7:return K_HOME;case 3:return K_DEL;case 4:case 8:return K_END;case 5:return K_PGUP;case 6:return K_PGDN;case 11:return K_F1;case 12:return K_F2;case 13:return K_F3;case 14:return K_F4;case 15:return K_F5;case 17:return K_F6;case 18:return K_F7;case 19:return K_F8;case 20:return K_F9;case 21:return K_F10;case 23:return K_F11;case 24:return K_F12;}break;}if(a<'0'||a>'9'||n>99)break;n=n*10+a-'0';}}if(b=='Z')return K_BTAB;return 0;}
+static int key(void){unsigned char c,a,b;if(read(0,&c,1)!=1)return K_EOF;if(c!=27)return c;if(!more()||read(0,&a,1)!=1)return K_ESC;if(a=='O'&&more()&&read(0,&b,1)==1){if(b>='P'&&b<='S')return K_F1+b-'P';return 0;}if(a!='[')return ALT(tolower(a));if(!more()||read(0,&b,1)!=1)return K_ESC;if(b=='<'){char m[64];int i=0;while(i<63&&read(0,&a,1)==1&&a!='M'&&a!='m')m[i++]=a;m[i]=0;if((a=='M'||a=='m')&&sscanf(m,"%d;%d;%d",&mb,&mx,&my)==3){if(a=='m'){if(!drag)return 0;mb|=128;}if((mb&32)&&!drag)return 0;return K_MOUSE;}return 0;}switch(b){case 'A':return K_UP;case 'B':return K_DOWN;case 'C':return K_RIGHT;case 'D':return K_LEFT;case 'H':return K_HOME;case 'F':return K_END;}if(b>='1'&&b<='9'){int n=b-'0';while(more()&&read(0,&a,1)==1){if(a=='~'){switch(n){case 1:case 7:return K_HOME;case 3:return K_DEL;case 4:case 8:return K_END;case 5:return K_PGUP;case 6:return K_PGDN;case 11:return K_F1;case 12:return K_F2;case 13:return K_F3;case 14:return K_F4;case 15:return K_F5;case 17:return K_F6;case 18:return K_F7;case 19:return K_F8;case 20:return K_F9;case 21:return K_F10;case 23:return K_F11;case 24:return K_F12;}break;}if(a<'0'||a>'9'||n>99)break;n=n*10+a-'0';}}if(b=='Z')return K_BTAB;return 0;}
 static char *load(const char *p,size_t *n){FILE *f;char *s;long z;*n=0;f=fopen(p,"rb");if(!f)return NULL;if(fseek(f,0,SEEK_END)||(z=ftell(f))<0||z>4194304||fseek(f,0,SEEK_SET)){fclose(f);return NULL;}s=malloc((size_t)z+1);if(!s){fclose(f);return NULL;}if(fread(s,1,z,f)!=(size_t)z||memchr(s,0,z)){free(s);fclose(f);return NULL;}fclose(f);s[z]=0;*n=z;return s;}
 static int savefile(const char *p,const char *s,size_t n){char tmp[4200];int fd,ok;FILE *f;struct stat st;sprintf(tmp,"%s.tmp.XXXXXX",p);fd=mkstemp(tmp);if(fd<0)return 0;if(!stat(p,&st))fchmod(fd,st.st_mode&0777);f=fdopen(fd,"wb");if(!f){close(fd);unlink(tmp);return 0;}ok=fwrite(s,1,n,f)==n;if(fflush(f))ok=0;if(fsync(fd))ok=0;if(fclose(f))ok=0;if(ok&&rename(tmp,p)==0)return 1;unlink(tmp);return 0;}
 static void msg(const char *s){line(rows,1,cols,C_BAR,s);fflush(stdout);key();}
@@ -158,7 +201,7 @@ static size_t startline(const char *s,size_t pos){while(pos&&s[pos-1]!='\n')pos-
 static size_t endline(const char *s,size_t pos){while(s[pos]&&s[pos]!='\n')pos++;return pos;}
 static int confirm(const char *message);
 static void builtin(const char *name){char p[4096],*s,*v,b[4096];size_t n,pos=0,first=0,i,j,a,z,col,skip;int k,y,dirty=0;path(p,name);s=load(p,&n);if(!s){msg("Cannot read note (binary or over 4 MB). Press key.");return;}while(!stop){a=startline(s,pos);col=pos-a;if(a<first)first=a;for(i=first,y=0;i<a&&s[i];i++)if(s[i]=='\n')y++;while(y>=rows-3){first=endline(s,first);if(s[first])first++;y--;}skip=col>=(size_t)(cols-1)?col-cols+2:0;line(1,1,cols,C_BAR,name);i=first;for(y=2;y<rows-1;y++){z=endline(s,i);j=z-i;if(j>skip){j-=skip;if(j>=sizeof b)j=sizeof b-1;memcpy(b,s+i+skip,j);b[j]=0;}else b[0]=0;line(y,1,cols,C_NORMAL,b);if(i==a)printf("\033[%d;%luH",y,(unsigned long)(col-skip+1));i=z;if(s[i])i++;else {for(y++;y<rows-1;y++)line(y,1,cols,C_NORMAL,"");break;}}line(rows-1,1,cols,C_BAR," Ctrl-S Save and close   Esc Cancel   Arrows Move");line(rows,1,cols,C_NORMAL,dirty?" Modified":"");for(i=first,y=2;i<a;i++)if(s[i]=='\n')y++;printf("\033[%d;%luH\033[?25h",y,(unsigned long)(col-skip+1));fflush(stdout);k=key();fputs("\033[?25l",stdout);if(k==K_EOF)break;if(k==K_ESC){if(!dirty)break;if(confirm("Discard changes?"))break;continue;}if(k==19){if(savefile(p,s,n))break;msg("Save failed. Press key.");continue;}if(k==K_LEFT&&pos)pos--;else if(k==K_RIGHT&&pos<n)pos++;else if(k==K_HOME)pos=a;else if(k==K_END)pos=endline(s,pos);else if(k==K_UP&&a){i=startline(s,a-1);z=endline(s,i);pos=i+((z-i<col)?z-i:col);}else if(k==K_DOWN){i=endline(s,pos);if(i<n){i++;z=endline(s,i);pos=i+((z-i<col)?z-i:col);}}else if((k==127||k==8)&&pos){memmove(s+pos-1,s+pos,n-pos+1);pos--;n--;dirty=1;}else if(k==K_DEL&&pos<n){memmove(s+pos,s+pos+1,n-pos);n--;dirty=1;}else if(k==10||k==13||k==9||(k>=32&&k<=255&&k!=127)){if(n>=4194304)continue;v=realloc(s,n+2);if(!v)continue;s=v;memmove(s+pos+1,s+pos,n-pos+1);s[pos++]=(k==13?10:k);n++;dirty=1;if((k==10||k==13)&&a<pos-1&&(s[pos]==0||s[pos]=='\n')){size_t t=a,plen;while(s[t]==' '||s[t]=='\t')t++;if(t+6<=pos-1&&(s[t]=='-'||s[t]=='*'||s[t]=='+')&&!memcmp(s+t+1," [",2)&&s[t+4]==']'&&s[t+5]==' '){plen=t-a+6;if(n+plen<=4194304){v=realloc(s,n+plen+1);if(v){s=v;memmove(s+pos+plen,s+pos,n-pos+1);memcpy(s+pos,s+a,plen);s[pos+t-a+3]=' ';pos+=plen;n+=plen;}}}}}}free(s);}
-static int lines(void){char p[4096],*s;size_t n,a;int c=0;if(!count)return 1;path(p,names[sel]);s=load(p,&n);if(!s)return 1;a=visible(s,parse(s,names[sel]).body);while(a<n){c++;a=endline(s,a);a=visible(s,a+(s[a]!=0));}free(s);return c?c:1;}
+static int lines(void){char p[4096],*s;size_t n,a;int c=0;if(!note_selected())return 1;path(p,names[sel]);s=load(p,&n);if(!s)return 1;a=visible(s,parse(s,names[sel]).body);while(a<n){c++;a=endline(s,a);a=visible(s,a+(s[a]!=0));}free(s);return c?c:1;}
 static size_t nextline(const char *s,size_t a){a=endline(s,a);return a+(s[a]!=0);}
 static int indent(const char *s,size_t a){int i=0;while(s[a]==' '||s[a]=='\t'){i+=s[a]=='\t'?4:1;a++;}return i;}
 static int item(const char *s,size_t a){while(s[a]==' '||s[a]=='\t')a++;return s[a]&&strchr("-*+",s[a])&&!strncmp(s+a+1," [",2)&&s[a+3]&&strchr(" xX",s[a+3])&&s[a+4]==']';}
@@ -170,7 +213,7 @@ else if(k==' '){if(!item(s,a))goto done;i=a;while(s[i]==' '||s[i]=='\t')i++;s[i+
 else {if(hide_done){msg("Show completed items first. Press key.");goto done;}if(!item(s,a))goto done;level=indent(s,a);prev=a;for(i=body;i<a;i=nextline(s,i)){if(indent(s,i)<level||s[i]=='\n')prev=a;else if(indent(s,i)==level)prev=item(s,i)?i:a;}
 if(k=='>'||k=='<'){if(k=='>'&&prev==a)goto done;if(k=='<'&&(level<2||s[a]!=' '||s[a+1]!=' '))goto done;add(&out,s,a);for(i=a;i<b;i=nextline(s,i)){t=nextline(s,i);if(k=='>'){add(&out,"  ",2);add(&out,s+i,t-i);}else{if(s[i]!=' '||s[i+1]!=' ')goto done;add(&out,s+i+2,t-i-2);}}add(&out,s+b,n-b);}
 else {if(k=='k'){if(prev==a||subtree(s,prev)!=a)goto done;c=prev;d=b;delta=-linecount(s,c,a);}else{if(b>=n||!item(s,b)||indent(s,b)!=level)goto done;c=a;d=subtree(s,b);a=b;delta=linecount(s,a,d);}v=malloc(d-c+1);if(!v)goto done;if(s[d-1]=='\n'){memcpy(v,s+a,d-a);memcpy(v+d-a,s+c,a-c);}else{memcpy(v,s+a,d-a);v[d-a]='\n';memcpy(v+d-a+1,s+c,a-c-1);}memcpy(s+c,v,d-c);free(v);}}
-if(!savefile(p,out.s?out.s:s,out.s?out.n:n))msg("Save failed. Press key.");else cursor+=delta;
+if(!savefile(p,out.s?out.s:s,out.s?out.n:n))msg("Save failed. Press key.");else {cursor+=delta;tally(&meta[sel],out.s?out.s:s);}
 done:free(out.s);free(s);}
 static void box(int y,int x,int w,int h,const char *title){int i;char b[256];if(w>250)w=250;memset(b,'-',w);b[w]=0;line(y,x,w,C_DIALOG_BORDER,b);for(i=1;i<h-1;i++){line(y+i,x,w,C_DIALOG," ");line(y+i,x,1,C_DIALOG_BORDER,"|");line(y+i,x+w-1,1,C_DIALOG_BORDER,"|");}line(y+h-1,x,w,C_DIALOG_BORDER,b);art(y,x,'l',1);art(y,x+1,'q',w-2);art(y,x+w-1,'k',1);art(y+h-1,x,'m',1);art(y+h-1,x+1,'q',w-2);art(y+h-1,x+w-1,'j',1);for(i=1;i<h-1;i++){art(y+i,x,'x',1);art(y+i,x+w-1,'x',1);}if(*title)line(y,x+2,w-4,C_DIALOG_HEAD,title);}
 static int confirm(const char *message)
@@ -214,7 +257,10 @@ static void prefs(int writing)
     if(writing){
         memset(&out,0,sizeof out);old=load(local,&n);
         if(old){add(&out,old,n);free(old);}
-        if(writing==1)snprintf(b,sizeof b,"\ntheme = %s\n",themes[theme].id);else if(writing==2)snprintf(b,sizeof b,"\nborders = %s\n",border_names[borders]);else snprintf(b,sizeof b,"\nmouse = %s\n",mouse_pref==1?"on":mouse_pref==2?"off":"auto");
+        if(writing==1)snprintf(b,sizeof b,"\ntheme = %s\n",themes[theme].id);else if(writing==2)snprintf(b,sizeof b,"\nborders = %s\n",border_names[borders]);else if(writing==3)snprintf(b,sizeof b,"\nmouse = %s\n",mouse_pref==1?"on":mouse_pref==2?"off":"auto");
+        else if(writing==4)snprintf(b,sizeof b,"\npane-width = %d\n",pane_percent);
+        else if(writing==5)snprintf(b,sizeof b,"\nprogress = %d\n",progress);
+        else snprintf(b,sizeof b,"\n%s = %s\n",collapsed(group_setting)?"collapse":"expand",group_setting);
         str(&out,b);savefile(local,out.s,out.n);free(out.s);return;
     }
     suite_defaults(bindings,NB);
@@ -230,13 +276,17 @@ static void prefs(int writing)
             if(!strncmp(s,"bind.",5))suite_bind(bindings,NB,s+5,v);
             else if(!strcmp(s,"theme")){i=appearance_theme(v);if(i>=0)theme=i;}
             else if(!strcmp(s,"borders")){for(i=0;i<BORDER_COUNT;i++)if(!strcmp(v,border_names[i]))borders=i;}
+            else if(!strcmp(s,"pane-width")){i=atoi(v);if(i>=15&&i<=75)pane_percent=i;}
+            else if(!strcmp(s,"progress"))progress=atoi(v)!=0;
+            else if(!strcmp(s,"collapse"))setcollapsed(v,1);
+            else if(!strcmp(s,"expand"))setcollapsed(v,0);
             else if(!strcmp(s,"mouse"))mouse_pref=!strcmp(v,"on")?1:!strcmp(v,"off")?2:0;
         }fclose(f);
     }
 }
 
 static void picker(int border){Appearance a;Buf b;int r,k;appearance_start(&a,border,border?borders:theme);for(;;){memset(&b,0,sizeof b);appearance_draw(&a,&b,rows,cols,theme,borders,MB_CUR_MAX>1);if(b.s){fputs(b.s,stdout);free(b.s);}fflush(stdout);k=key();if(k==K_EOF)return;r=appearance_key(&a,k,k==K_MOUSE?my:0);if(r<0)return;if(r>0){if(border)borders=a.selected;else theme=a.selected;prefs(border?2:1);return;}}}
-static int menu(int g){static const char *items[5][8]={{"New note","Reload","Quit"},{"Edit note","External editor","Note Properties","Delete","Pin","Archive","Manage Labels..."},{"Search","Filter tag","Archived notes","Hide completed"},{"Colour theme...","Line drawing...","Mouse support"},{"Keyboard help","About Oddjob"}};static const char *actions[]={"nrq","\re mdpa","/gvh","tbl","?i"};static int ns[]={3,7,4,3,2},xs[]={1,8,15,22,32};static const char *acc[]={"nrq","exmdpal","sfah","clm","ka"};int i,k,j=0,x,w=30;char lab[64],keylabel[32];for(;;){draw();if(w>cols)w=cols;x=xs[g];if(x+w>cols)x=cols-w+1;if(x<1)x=1;line(2,x,strlen(g==0?" File ":g==1?" Edit ":g==2?" View ":g==3?" Options ":" Help "),C_PULL_SEL,g==0?" File ":g==1?" Edit ":g==2?" View ":g==3?" Options ":" Help ");box(3,x,w,ns[g]+2,"");for(i=0;i<ns[g];i++){const char *p=items[g][i];char hot[2];suite_shortcut(bindings,NB,g==1?"\remdpaL"[i]:g==4&&i==0?K_F1:actions[g][i],keylabel,sizeof keylabel);if((int)(strlen(p)+strlen(keylabel)+2)<w-2)snprintf(lab,sizeof lab,"%-*s%s",w-2-(int)strlen(keylabel),p,keylabel);else snprintf(lab,sizeof lab,"%s",p);line(4+i,x+1,w-2,i==j?C_PULL_SEL:C_MENU,lab);while(*p&&tolower((unsigned char)*p)!=acc[g][i])p++;if(*p){hot[0]=*p;hot[1]=0;line(4+i,x+1+(int)(p-items[g][i]),1,i==j?C_PULL_HOT_SEL:C_PULL_HOT,hot);}}fflush(stdout);k=key();if(k==K_ESC||k==K_EOF)return 0;if(k==K_LEFT||k==K_RIGHT){g=(g+(k==K_LEFT?4:1))%5;j=0;}else if(k==K_UP)j=(j+ns[g]-1)%ns[g];else if(k==K_DOWN)j=(j+1)%ns[g];else if(k==K_MOUSE&&my>=4&&my<4+ns[g]&&mx>=x&&mx<x+w){j=my-4;k=13;}else if(k>=32&&k<127){const char *p=strchr(acc[g],tolower(k));if(p&&p-acc[g]<ns[g]){j=(int)(p-acc[g]);k=13;}}if(k==13||k==10){if(g==1)return "\remdpaL"[j];return actions[g][j];}}}
+static int menu(int g){static const char *items[5][8]={{"New note","Reload","Quit"},{"Edit note","External editor","Note Properties","Delete","Pin","Archive","Manage Labels..."},{"Search","Filter tag","Archived notes","Hide completed","Checklist progress"},{"Colour theme...","Line drawing...","Mouse support"},{"Keyboard help","About Oddjob"}};static const char *actions[]={"nrq","\re mdpa","/gvhC","tbl","?i"};static int ns[]={3,7,5,3,2},xs[]={1,8,15,22,32};static const char *acc[]={"nrq","exmdpal","sfahc","clm","ka"};int i,k,j=0,x,w=30;char lab[64],keylabel[32];for(;;){draw();if(w>cols)w=cols;x=xs[g];if(x+w>cols)x=cols-w+1;if(x<1)x=1;line(2,x,strlen(g==0?" File ":g==1?" Edit ":g==2?" View ":g==3?" Options ":" Help "),C_PULL_SEL,g==0?" File ":g==1?" Edit ":g==2?" View ":g==3?" Options ":" Help ");box(3,x,w,ns[g]+2,"");for(i=0;i<ns[g];i++){const char *p=items[g][i];char hot[2];suite_shortcut(bindings,NB,g==1?"\remdpaL"[i]:g==4&&i==0?K_F1:actions[g][i],keylabel,sizeof keylabel);if((int)(strlen(p)+strlen(keylabel)+2)<w-2)snprintf(lab,sizeof lab,"%-*s%s",w-2-(int)strlen(keylabel),p,keylabel);else snprintf(lab,sizeof lab,"%s",p);line(4+i,x+1,w-2,i==j?C_PULL_SEL:C_MENU,lab);while(*p&&tolower((unsigned char)*p)!=acc[g][i])p++;if(*p){hot[0]=*p;hot[1]=0;line(4+i,x+1+(int)(p-items[g][i]),1,i==j?C_PULL_HOT_SEL:C_PULL_HOT,hot);}}fflush(stdout);k=key();if(k==K_ESC||k==K_EOF)return 0;if(k==K_LEFT||k==K_RIGHT){g=(g+(k==K_LEFT?4:1))%5;j=0;}else if(k==K_UP)j=(j+ns[g]-1)%ns[g];else if(k==K_DOWN)j=(j+1)%ns[g];else if(k==K_MOUSE){if(mb&224)continue;if(my==2){int m=menu_at(mx);if(m<0||m==g)return 0;g=m;j=0;}else if(my>=4&&my<4+ns[g]&&mx>=x&&mx<x+w){j=my-4;k=13;}else return 0;}else if(k>=32&&k<127){const char *p=strchr(acc[g],tolower(k));if(p&&p-acc[g]<ns[g]){j=(int)(p-acc[g]);k=13;}}if(k==13||k==10){if(g==1)return "\remdpaL"[j];return actions[g][j];}}}
 /* Collect labels from the entire notebook, including archived notes. */
 typedef struct { char name[256]; int selected; } Label;
 static int labelcmp(const void *a,const void *b)
@@ -395,6 +445,16 @@ static void create(void)
     }
 }
 
-int main(int argc,char **argv){const char *home=getenv("HOME");int k;char p[4096];setlocale(LC_CTYPE,"");if(argc==2&&(!strcmp(argv[1],"--keybindings")||!strcmp(argv[1],"--default-config"))){prefs(0);if(!strcmp(argv[1],"--default-config")){suite_defaults(bindings,NB);theme=0;borders=0;mouse_pref=0;}printf("theme = %s\nborders = %s\nmouse = %s\n",themes[theme].id,border_names[borders],mouse_pref==1?"on":mouse_pref==2?"off":"auto");suite_print(bindings,NB);return 0;}if(argc>2){fprintf(stderr,"Usage: oddjob [notes-directory]\n");return 1;}if(argc==2){if(strlen(argv[1])>=sizeof root)return 1;strcpy(root,argv[1]);}else{if(!home||strlen(home)>sizeof root-20)return 1;sprintf(root,"%s/.oddjob",home);}if(mkdir(root,0700)&&errno!=EEXIST){perror(root);return 1;}prefs(0);scan();if(!enter()){fprintf(stderr,"Terminal required\n");return 1;}atexit(restore);signal(SIGTERM,sig);signal(SIGINT,sig);signal(SIGHUP,sig);while(!stop){if(focus){int total=lines();if(cursor>=total)cursor=total-1;if(cursor<offset)offset=cursor;if(cursor>=offset+rows-5)offset=cursor-rows+6;}draw();k=key();if(k!=K_ESC&&k!=K_MOUSE&&k!=K_EOF)k=suite_dispatch(bindings,NB,k);if(k==K_F10||k==K_ESC)k=menu(0);else if(k==ALT('f')||k==ALT('e')||k==ALT('v')||k==ALT('o')||k==ALT('h'))k=menu(k==ALT('f')?0:k==ALT('e')?1:k==ALT('v')?2:k==ALT('o')?3:4);if(k==K_MOUSE){if(my==2)k=menu(mx<8?0:mx<15?1:mx<22?2:mx<32?3:4);else if(my>=4&&my<rows-1){if(mx<=cols/3){if(top+my-4<ntree){treeselect(top+my-4);focus=0;}}else{focus=1;cursor=offset+my-4;}continue;}}if(k=='?'||k==K_F1){msg("Alt-; Menu | Tab Pane | Space Check | J/K Move | </> Indent | Z Reset | Enter Edit | Esc Cancel");continue;}if(k=='i'){msg("Oddjob 0.8 - Oddoffice Markdown notebook. Press key.");continue;}if(k=='b'){picker(1);continue;}if(k=='l'){mouse_pref=appearance_mouse_enabled(mouse_pref)?2:1;fputs(appearance_mouse_sequence(appearance_mouse_enabled(mouse_pref),0),stdout);prefs(3);continue;}if(k==K_EOF)break;if(k=='q'||k=='Q'){if(confirm("Exit Oddjob?"))break;continue;}if(k==9||k==K_RIGHT||k==K_LEFT){focus=k==9?!focus:k==K_RIGHT;if(focus)cursor=offset;}if(k==K_UP){if(focus){if(cursor>0)cursor--;}else treemove(-1);}if(k==K_DOWN){if(focus){if(cursor+1<lines())cursor++;}else treemove(1);}if(k==K_PGUP){offset-=rows-5;if(offset<0)offset=0;cursor=offset;}if(k==K_PGDN){offset+=rows-5;if(offset>=lines())offset=lines()-1;cursor=offset;}if(k=='t')picker(0);if(k=='r')scan();if(k=='/'||k=='g'){char v[256];strcpy(v,k=='/'?query:tag);if(prompt(k=='/'?"Search: ":"Tag filter: ",v,sizeof v)){strcpy(k=='/'?query:tag,v);scan();}}if(k=='v'){archived=!archived;scan();}if(k=='h'){hide_done=!hide_done;offset=cursor=0;}if(count&&(k=='m'||k=='p'||k=='a'))metadata(k);if(k=='L')manage_labels();if(k=='n')create();if((k==10||k==13)&&count) {builtin(names[sel]);scan();}if(k=='e'&&count)edit(names[sel]);if(count&&k=='z'){if(confirm("Reset all checkboxes?"))change('z');}if(focus&&count&&(k==' '||k=='j'||k=='k'||k=='<'||k=='>'))change(k);if(k=='d'&&count){if(confirm("Delete selected note?")){path(p,names[sel]);if(unlink(p))msg("Delete failed. Press key.");scan();offset=cursor=0;}}}return 0;}
+int main(int argc,char **argv){const char *home=getenv("HOME");int k;char p[4096];setlocale(LC_CTYPE,"");if(argc==2&&(!strcmp(argv[1],"--keybindings")||!strcmp(argv[1],"--default-config"))){prefs(0);if(!strcmp(argv[1],"--default-config")){suite_defaults(bindings,NB);theme=0;borders=0;mouse_pref=0;}printf("theme = %s\nborders = %s\nmouse = %s\n",themes[theme].id,border_names[borders],mouse_pref==1?"on":mouse_pref==2?"off":"auto");suite_print(bindings,NB);return 0;}if(argc>2){fprintf(stderr,"Usage: oddjob [notes-directory]\n");return 1;}if(argc==2){if(strlen(argv[1])>=sizeof root)return 1;strcpy(root,argv[1]);}else{if(!home||strlen(home)>sizeof root-20)return 1;sprintf(root,"%s/.oddjob",home);}if(mkdir(root,0700)&&errno!=EEXIST){perror(root);return 1;}prefs(0);scan();if(!enter()){fprintf(stderr,"Terminal required\n");return 1;}atexit(restore);signal(SIGTERM,sig);signal(SIGINT,sig);signal(SIGHUP,sig);while(!stop){if(focus){int total=lines();if(cursor>=total)cursor=total-1;if(cursor<offset)offset=cursor;if(cursor>=offset+rows-5)offset=cursor-rows+6;}draw();k=key();if(k!=K_ESC&&k!=K_MOUSE&&k!=K_EOF)k=suite_dispatch(bindings,NB,k);if(k==K_F10||k==K_ESC)k=menu(0);else if(k==ALT('f')||k==ALT('e')||k==ALT('v')||k==ALT('o')||k==ALT('h'))k=menu(k==ALT('f')?0:k==ALT('e')?1:k==ALT('v')?2:k==ALT('o')?3:4);if(k==K_MOUSE){
+    if(mb&128){if(drag)prefs(4);drag=0;continue;}
+    if(drag&&(mb&32)){pane_percent=mx*100/cols;if(pane_percent<15)pane_percent=15;if(pane_percent>75)pane_percent=75;continue;}
+    if(mb&96)continue;
+    if(my==2){int m=menu_at(mx);k=m<0?0:menu(m);}
+    else if(my>=4&&my<rows-1){if(mx==pane_width()+1){drag=1;continue;}
+        if(mx<=pane_width()){if(top+my-4<ntree){treeselect(top+my-4);focus=0;if(tree[treepos].note<0)toggle_group();}}
+        else if(note_selected()){focus=1;cursor=offset+my-4;}continue;}}
+if(k=='['||k==']'){pane_percent+=k=='['?-5:5;if(pane_percent<15)pane_percent=15;if(pane_percent>75)pane_percent=75;prefs(4);continue;}
+if(k=='C'){progress=!progress;prefs(5);continue;}
+if(!focus&&ntree&&tree[treepos].note<0&&(k==' '||k==13||k==10)){toggle_group();continue;}if(k=='?'||k==K_F1){msg("Alt-; Menu | Tab Pane | Space Check | J/K Move | </> Indent | Z Reset | Enter Edit | Esc Cancel");continue;}if(k=='i'){msg("Oddjob 0.9 - Oddoffice Markdown notebook. Press key.");continue;}if(k=='b'){picker(1);continue;}if(k=='l'){mouse_pref=appearance_mouse_enabled(mouse_pref)?2:1;fputs(appearance_mouse_sequence(appearance_mouse_enabled(mouse_pref),1),stdout);prefs(3);continue;}if(k==K_EOF)break;if(k=='q'||k=='Q'){if(confirm("Exit Oddjob?"))break;continue;}if(k==9||k==K_RIGHT||k==K_LEFT){focus=k==9?!focus:k==K_RIGHT;if(focus&&!note_selected())focus=0;if(focus)cursor=offset;}if(k==K_UP){if(focus){if(cursor>0)cursor--;}else treemove(-1);}if(k==K_DOWN){if(focus){if(cursor+1<lines())cursor++;}else treemove(1);}if(k==K_PGUP){offset-=rows-5;if(offset<0)offset=0;cursor=offset;}if(k==K_PGDN){offset+=rows-5;if(offset>=lines())offset=lines()-1;cursor=offset;}if(k=='t')picker(0);if(k=='r')scan();if(k=='/'||k=='g'){char v[256];strcpy(v,k=='/'?query:tag);if(prompt(k=='/'?"Search: ":"Tag filter: ",v,sizeof v)){strcpy(k=='/'?query:tag,v);scan();}}if(k=='v'){archived=!archived;scan();}if(k=='h'){hide_done=!hide_done;offset=cursor=0;}if(note_selected()&&(k=='m'||k=='p'||k=='a'))metadata(k);if(k=='L')manage_labels();if(k=='n')create();if((k==10||k==13)&&note_selected()) {builtin(names[sel]);scan();}if(k=='e'&&note_selected())edit(names[sel]);if(note_selected()&&k=='z'){if(confirm("Reset all checkboxes?"))change('z');}if(focus&&note_selected()&&(k==' '||k=='j'||k=='k'||k=='<'||k=='>'))change(k);if(k=='d'&&note_selected()){if(confirm("Delete selected note?")){path(p,names[sel]);if(unlink(p))msg("Delete failed. Press key.");scan();offset=cursor=0;}}}return 0;}
 void add(Buf *b,const char *s,size_t n){char *p;if(b->n+n+1>b->cap){b->cap=(b->n+n+1)*2+64;p=realloc(b->s,b->cap);if(!p){perror("realloc");exit(1);}b->s=p;}memcpy(b->s+b->n,s,n);b->n+=n;b->s[b->n]=0;}
 void str(Buf *b,const char *s){add(b,s,strlen(s));}

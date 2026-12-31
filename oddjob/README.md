@@ -28,3 +28,14 @@ Show completed items before moving or indenting items.
 Ctrl-N, Alt-Q/Ctrl-Q, Ctrl-F, Alt-; and F1 follow the suite defaults.
 Legacy note shortcuts still work. `--keybindings` lists effective settings;
 `--default-config` prints a template. See [suite configuration](../README.md#shared-appearance-and-keyboard-configuration).
+
+## 0.9
+
+Categories can be selected with Up/Down and expanded or collapsed with Enter
+or Space, or by clicking the heading. The state is saved in the application RC.
+Use `[` and `]` to resize the note pane in five-percent steps, or drag the
+vertical divider with the mouse. View > Checklist progress (uppercase C)
+toggles completed/total counts. Counts include hidden completed items.
+Click outside an open menu to dismiss it, or click another menu title to switch.
+The tree uses the shared line-drawing preference; colour accents use brighter
+terminal colours on dark themes. Terminal palette choices affect contrast.
