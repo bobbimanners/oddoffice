@@ -57,6 +57,7 @@ int date_parts(Book *b, double v, int *y, int *m, int *d, int *h, int *mi, int *
 int date_today(Book *b, double *v);
 int time_value(const char *s, double *v);
 int number_display(Book *b, int sh, int row, int col, double value, Buf *out);
+const char *style_property(Book *b, const char *name, const char *group, const char *key);
 const char *cell_style_name(Book *b, int sh, int row, int col);
 XmlNode *lookup_cell_style(Book *b, const char *name, XmlTree **t);
 int named_style_manage(Book *b, const char *name, const char *arg, int mode);

@@ -228,6 +228,17 @@ class Oddsheet(unittest.TestCase):
         self.assertIn(b'(He) show',ps.read_bytes())
         self.assertIn(b'(llo) show',ps.read_bytes())
 
+    def test_pl11_span_font_colour_and_size(self):
+        self.run_sheet('--set','A1','Hello world','--rich-format','A1','1','5','font=Helvetica',
+                       '--rich-format','A1','2','3','size=14pt','--rich-format','A1','3','2','fg=#123456','--save')
+        self.assertEqual(self.run_sheet('--get','A1').stdout.strip(),'Hello world')
+        self.assertIn(b'font-family="Helvetica"',self.xml())
+        self.assertIn(b'font-size="14pt"',self.xml())
+        self.assertIn(b'color="#123456"',self.xml())
+        before=self.file.read_bytes()
+        self.run_sheet('--rich-format','A1','1','5','bg=#000000','--save',ok=False)
+        self.assertEqual(before,self.file.read_bytes())
+
     def test_pl7_reapply_native(self):
         self.run_sheet('--set','A1','Header','--set','A2','2','--set','A3','5','--native-filter','A1:A3','1','>','number','3','header','--save')
         self.assertIn(b'visibility="filter"',self.xml())
@@ -359,7 +370,7 @@ class Oddsheet(unittest.TestCase):
                 try: out+=ch.read_nonblocking(65536,timeout=.2)
                 except pexpect.TIMEOUT: return out
         try:
-            initial=drain(); self.assertIn(b'Oddsheet 0.9pl10',initial)
+            initial=drain(); self.assertIn(b'Oddsheet 0.9pl11',initial)
             ch.send(b'\x1bf'); opening=drain(); self.assertIn(b'Save',re.sub(rb'\x1b\[[0-9;]*m',b'',opening))
             self.assertNotIn(b'DATA',opening); self.assertNotIn(b'\x1b[1;1H',opening)
             ch.send(b'\x1b[B'); down=drain(); plain=re.sub(rb'\x1b\[[0-9;]*m',b'',down); self.assertIn(b'New',plain)
@@ -1255,7 +1266,7 @@ class Oddsheet(unittest.TestCase):
         self.run_sheet('--set','A1','1234.5','--new-style','Money','-','--edit-style','Money','currency=2','--format','A1','style=Money','--save')
         ch=pexpect.spawn(str(EXE),[str(self.file)],encoding='utf-8',timeout=5,dimensions=(24,100))
         try:
-            ch.expect_exact('$1,234.50'); ch.send('\x1bm'); ch.send('n'); ch.expect_exact('Manage named cell styles'); ch.send('\x1b[B\r'); ch.expect_exact('Edit named style'); ch.send('\r'); ch.expect_exact('Named style properties'); ch.send('\x1b[F'); ch.send('\x1b[A'*2+'\r'); ch.expect_exact('Number format'); ch.send('\x1b[B'*2+'\r'); ch.expect_exact('Decimal places'); ch.send('\x15'+'1\r'); ch.expect_exact('Named style properties'); ch.send('\x1b[F\x1b[A\r'); ch.expect_exact('Named style updated'); ch.sendcontrol('s'); ch.expect_exact('Saved'); ch.sendcontrol('z'); ch.expect_exact('$1,234.50'); ch.sendcontrol('s'); ch.expect_exact('Saved'); ch.sendcontrol('y'); ch.expect_exact('$1,234.5'); ch.sendcontrol('s'); ch.expect_exact('Saved'); ch.sendcontrol('q'); ch.expect(pexpect.EOF)
+            ch.expect_exact('$1,234.50'); ch.send('\x1bm'); ch.send('n'); ch.expect_exact('Manage named cell styles'); ch.send('\x1b[B\r'); ch.expect_exact('Edit named style'); ch.send('\r'); ch.expect_exact('Named style properties'); ch.send('\x1b[F'); ch.send('\x1b[A'*2+'\r'); ch.expect_exact('Number format'); ch.send('\r'); ch.expect_exact('Number format - category'); ch.send('\x1b[B\r'); ch.expect_exact('Number format - decimal places'); ch.send('\x1b[A\r'); ch.expect_exact('Named style properties'); ch.send('\x1b[F\x1b[A\r'); ch.expect_exact('Named style updated'); ch.sendcontrol('s'); ch.expect_exact('Saved'); ch.sendcontrol('z'); ch.expect_exact('$1,234.50'); ch.sendcontrol('s'); ch.expect_exact('Saved'); ch.sendcontrol('y'); ch.expect_exact('$1,234.5'); ch.sendcontrol('s'); ch.expect_exact('Saved'); ch.sendcontrol('q'); ch.expect(pexpect.EOF)
         finally: ch.close(force=True)
         with zipfile.ZipFile(self.file) as z: root=ET.fromstring(z.read('styles.xml'))
         name=next(x for x in root.iter(ST+'style') if x.get(ST+'name')=='Money').get(ST+'data-style-name')

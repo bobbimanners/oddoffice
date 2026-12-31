@@ -3709,8 +3709,15 @@ static int rich_definition(Book *b, const char *base, const char *kind, char *na
         uri = NS_STY;
         value = !strcmp(kind, "underline") ? "solid" : "none";
     } else {
-        err("Text span format: bold/normal, italic/roman, underline/no-underline");
-        return 0;
+        Format f;
+        if (!parse_format(kind, &f) || !f.group || strcmp(f.group, "text-properties")) {
+            err("Select a text formatting property");
+            return 0;
+        }
+        key = f.key;
+        local = f.local;
+        uri = !strncmp(key, NS_STY "|", strlen(NS_STY)+1) ? NS_STY : NS_FO;
+        value = f.val;
     }
     do {
         sprintf(name, "Oddsheet_Rich_%d", ++*serial);
@@ -3738,7 +3745,7 @@ static int rich_definition(Book *b, const char *base, const char *kind, char *na
             if (!is(q, NS_STY "|text-properties"))
                 continue;
             slice(b, &def, p, q->start);
-            replace_open(b, q, &def, key, NULL, attr.s);
+            replace_open(b, q, &def, key, !strcmp(key, NS_FO "|font-family") ? NS_STY "|font-name" : NULL, attr.s);
             if (q->close_start >= q->open_end)
                 slice(b, &def, q->open_end, q->close_start);
             closing(b, q, &def);

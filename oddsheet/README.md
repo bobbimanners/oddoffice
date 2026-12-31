@@ -107,6 +107,19 @@ The Options menu previews themes and line drawing styles. Autosave creates
 private recovery copies rather than overwriting your original workbook.
 Help > Key bindings shows the currently configured shortcuts.
 
+## Interactive formatting
+
+The Format menu groups emphasis, font family and size, and rich text commands
+at the top. Number format offers categories and a decimal-place picker with
+examples; Colour offers a text/background palette with approximate terminal
+swatches, custom RGB and transparent background. Alignment is a picker.
+Cell Properties and named-style properties show available effective values
+alongside pending changes; selecting OK commits the staged changes together.
+Format text span previews a character range and offers emphasis, font family,
+size and text colour. Font family and size are stored natively in ODF; a terminal
+cannot render arbitrary fonts or sizes within a cell. Number formats are
+limited to the supported number, CAD currency, percentage and ISO date styles.
+
 ## Formulas and scripting
 
 For example:

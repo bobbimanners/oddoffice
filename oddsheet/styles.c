@@ -87,6 +87,12 @@ static const char *property(Book *b, const char *family, const char *name, const
     }
 }
 
+/* Effective values for the interactive style inspector. */
+const char *style_property(Book *b, const char *name, const char *group, const char *key)
+{
+    return property(b, "table-cell", name, group, key);
+}
+
 int column_width(Book *b, int sh, int col)
 {
     Column *c = column(b, sh, col);
