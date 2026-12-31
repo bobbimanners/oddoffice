@@ -32,6 +32,7 @@ static XmlNode *find_style(Book *b, const char *family, const char *name, XmlTre
     size_t i, j, k;
     int part;
     const char *f, *n;
+    PROFILE_COUNT(PROF_STYLE);
     for (part = 0; part < 2; part++) {
         t = part ? &b->styles : &b->tree;
         if (!t->count)
@@ -44,6 +45,7 @@ static XmlNode *find_style(Book *b, const char *family, const char *name, XmlTre
                     continue;
                 for (k = t->n[j].first; k != NO_NODE; k = t->n[k].next) {
                     XmlNode *x = &t->n[k];
+                    PROFILE_COUNT(PROF_STYLE_PROBE);
                     if (!is(x, name ? S("style") : S("default-style")))
                         continue;
                     f = xml_attr(x, S("family"));
@@ -66,6 +68,7 @@ static const char *property(Book *b, const char *family, const char *name, const
     size_t k;
     const char *v;
     int depth = 0, defaults = 0;
+    PROFILE_COUNT(PROF_PROPERTY);
     for (; ;) {
         if (!name) {
             if (defaults++)

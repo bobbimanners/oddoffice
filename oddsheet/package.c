@@ -28,6 +28,7 @@ int book_open(Book *b, const char *path)
     Buf xml = {0}, stylexml = {0};
     int ok = 0;
     struct stat st;
+    ProfileSample sample;
     if (!path)
         return book_parse(b, initial, strlen(initial)) && tree_parse(&b->styles, 0, "styles.xml", styles,
             strlen(styles));
@@ -46,14 +47,24 @@ int book_open(Book *b, const char *path)
         err("Not a regular file (symlinks are not followed)");
         return 0;
     }
+    profile_start(&sample);
     if (!odf_package_ok(b->path, ODSMIME, "ODS"))
         goto done;
-    if (!odf_extract(b->path, "content.xml", &xml) || !book_parse(b, xml.s, xml.n))
+    profile_end(&sample, "package_check");
+    profile_start(&sample);
+    if (!odf_extract(b->path, "content.xml", &xml))
         goto done;
+    profile_end(&sample, "content_extract");
+    profile_start(&sample);
+    if (!book_parse(b, xml.s, xml.n))
+        goto done;
+    profile_end(&sample, "content_parse_index");
+    profile_start(&sample);
     if (odf_extract(b->path, "styles.xml", &stylexml)) {
         if (!tree_parse(&b->styles, 0, "styles.xml", stylexml.s, stylexml.n) || b->styles.limited)
             tree_free(&b->styles);
     }
+    profile_end(&sample, "styles_extract_parse");
     b->st = st;
     b->existing = 1;
     ok = 1;

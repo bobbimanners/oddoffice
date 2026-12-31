@@ -17,6 +17,36 @@
 #include <fcntl.h>
 #include <float.h>
 #include "appearance.h"
+FILE *profile_log;
+unsigned long profile_counts[PROF_COUNT];
+
+void profile_start(ProfileSample *s)
+{
+    if (!profile_log) return;
+    gettimeofday(&s->wall, NULL);
+    s->cpu = clock();
+    memcpy(s->counts, profile_counts, sizeof s->counts);
+}
+
+void profile_end(ProfileSample *s, const char *phase)
+{
+    struct timeval now;
+    clock_t cpu;
+    int i;
+    static const char *names[] = {"cell", "style", "style_probe", "property",
+        "formula_hit", "formula_miss", "height", "recalc"};
+    if (!profile_log) return;
+    cpu = clock();
+    gettimeofday(&now, NULL);
+    fprintf(profile_log, "%s wall_ms=%.3f cpu_ms=%.3f", phase,
+        (now.tv_sec - s->wall.tv_sec) * 1000.0 + (now.tv_usec - s->wall.tv_usec) / 1000.0,
+        (double)(cpu - s->cpu) * 1000.0 / CLOCKS_PER_SEC);
+    for (i = 0; i < PROF_COUNT; i++)
+        fprintf(profile_log, " %s=%lu", names[i], profile_counts[i] - s->counts[i]);
+    fputc('\n', profile_log);
+    fflush(profile_log);
+}
+
 typedef struct {
     int key;
     const char *name;
@@ -863,6 +893,7 @@ static int content_height(View *v, int row)
 static int display_height(View *v, int row)
 {
     int flags = row_edges(v, row);
+    PROFILE_COUNT(PROF_HEIGHT);
     return content_height(v, row) + (flags&1 ? 1 : 0) + (flags&2 ? 1 : 0);
 }
 
@@ -910,6 +941,8 @@ static void redraw_active(View *v, int active)
     CellStyle st, ns;
     double numeric;
     Buf formatted = {0};
+    ProfileSample sample;
+    profile_start(&sample);
     dimensions(v);
     nr = visible_rows(v);
     /* Reserve room for at least one scrolling cell. Temporarily suppress a
@@ -998,6 +1031,7 @@ static void redraw_active(View *v, int active)
         line(2);
         fputs("Terminal too small", stdout);
         fflush(stdout);
+        profile_end(&sample, "redraw");
         return;
     }
     menubar(active, v->cols);
@@ -1215,6 +1249,7 @@ static void redraw_active(View *v, int active)
         free(text.s);
     }
     fflush(stdout);
+    profile_end(&sample, "redraw");
 }
 
 static void redraw(View *v)
@@ -6353,6 +6388,12 @@ int main(int argc, char **argv)
     size_t j;
     const char *p;
     Buf out = {0};
+    const char *profile_path = getenv("ODDSHEET_PROFILE");
+    ProfileSample sample;
+    if (profile_path && *profile_path) {
+        profile_log = fopen(profile_path, "a");
+        if (!profile_log) perror("ODDSHEET_PROFILE");
+    }
     setlocale(LC_CTYPE, "");
     setlocale(LC_NUMERIC, "C");
     if (argc >= 2 && (!strcmp(argv[1], "--default-config") || !strcmp(argv[1], "--keybindings"))) {
@@ -6369,11 +6410,13 @@ int main(int argc, char **argv)
         usage();
         return 0;
     }
+    profile_start(&sample);
     if (!book_open(&b, argc >= 2 ? argv[1] : NULL)) {
         fprintf(stderr, "Oddsheet: %s\n", error_msg);
         book_free(&b);
         return 1;
     }
+    profile_end(&sample, "open_total");
     if (argc <= 2)
         rc = interactive(&b);
     else

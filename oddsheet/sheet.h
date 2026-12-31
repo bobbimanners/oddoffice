@@ -2,6 +2,15 @@
 #define ODDSHEET_H
 #include "odf.h"
 #include "odfzip.h"
+#include <time.h>
+#include <sys/time.h>
+enum { PROF_CELL, PROF_STYLE, PROF_STYLE_PROBE, PROF_PROPERTY, PROF_FORMULA_HIT, PROF_FORMULA_MISS, PROF_HEIGHT, PROF_RECALC, PROF_COUNT };
+extern FILE *profile_log;
+extern unsigned long profile_counts[PROF_COUNT];
+#define PROFILE_COUNT(n) do { if (profile_log) profile_counts[n]++; } while (0)
+typedef struct { struct timeval wall; clock_t cpu; unsigned long counts[PROF_COUNT]; } ProfileSample;
+void profile_start(ProfileSample *s);
+void profile_end(ProfileSample *s, const char *phase);
 #define T(x) NS_TABLE "|" x
 #define O(x) NS_OFF "|" x
 #define X(x) NS_TXT "|" x

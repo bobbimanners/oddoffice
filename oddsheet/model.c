@@ -246,6 +246,7 @@ Cell *book_cell(Book *b, int sh, int row, int col, Row **rr)
     Row *r;
     Cell *c;
     size_t lo, hi, m;
+    PROFILE_COUNT(PROF_CELL);
     if (rr)
         *rr = NULL;
     if (sh < 0 || (size_t) sh >= b->n || row < 0 || col < 0 || row >= ROWMAX || col >= COLMAX)
@@ -4299,6 +4300,7 @@ int book_native_reapply(Book *b, int sh)
 void book_recalc(Book *b)
 {
     size_t i, j, k;
+    PROFILE_COUNT(PROF_RECALC);
     for (i = 0; i < b->n; i++)
         for (j = 0; j < b->s[i].n; j++)
             for (k = 0; k < b->s[i].rows[j].n; k++) {

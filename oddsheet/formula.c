@@ -883,6 +883,7 @@ static int typed_result(Book *b, int sh, int row, int col, Val *result, int dept
     if (r->count > 1 || c->count > 1)
         return E_UNSUPPORTED;
     if (c->state == 2) {
+        PROFILE_COUNT(PROF_FORMULA_HIT);
         *result = val_num(c->value);
         result->kind = c->result_kind;
         result->s = c->formula_text;
@@ -892,6 +893,7 @@ static int typed_result(Book *b, int sh, int row, int col, Val *result, int dept
         return E_CYCLE;
     if (depth >= MAX_DEPTH)
         return E_LIMIT;
+    PROFILE_COUNT(PROF_FORMULA_MISS);
     memset(&p, 0, sizeof p);
     p.b = b;
     p.sh = sh;
