@@ -68,7 +68,7 @@ static void restore(void){if(raw){fputs(appearance_mouse_sequence(0,0),stdout);t
 static void sig(int n){(void)n;stop=1;}
 static int enter(void){struct termios t;if(tcgetattr(0,&saved))return 0;t=saved;t.c_lflag&=~(ICANON|ECHO|ISIG|IEXTEN);t.c_iflag&=~(IXON|ICRNL);t.c_cc[VMIN]=1;t.c_cc[VTIME]=0;if(tcsetattr(0,TCSAFLUSH,&t))return 0;raw=1;fputs(appearance_mouse_sequence(appearance_mouse_enabled(mouse_pref),0),stdout);fputs("\033[?1049h\033[?25l",stdout);return 1;}
 static void path(char *p,const char *n){sprintf(p,"%s/%s",root,n);}
-typedef struct { char title[256], tags[256], colour[32]; int pinned, archived; size_t body; } Meta;
+typedef struct { char title[256], tags[256], colour[32], created[40]; int pinned, archived; size_t body; } Meta;
 static Meta *meta;
 static char query[256], tag[256];
 static int archived, hide_done;
@@ -76,7 +76,7 @@ static char *load(const char *,size_t *);
 static size_t endline(const char *,size_t);
 static int contains(const char *s,const char *q){const char *a,*b;for(;*s;s++){for(a=s,b=q;*a&&*b&&tolower((unsigned char)*a)==tolower((unsigned char)*b);a++,b++);if(!*b)return 1;}return !*q;}
 static void value(char *out,size_t cap,const char *s,size_t n){while(n&&(*s==' '||*s=='\t'))s++,n--;while(n&&(s[n-1]=='\r'||s[n-1]==' '))n--;if(n>=2&&s[0]=='"'&&s[n-1]=='"')s++,n-=2;if(n>=cap)n=cap-1;memcpy(out,s,n);out[n]=0;}
-static Meta parse(const char *s,const char *name){Meta m;size_t a,b;char v[256];memset(&m,0,sizeof m);value(m.title,sizeof m.title,name,strlen(name)-3);if(strncmp(s,"---\n",4)&&strncmp(s,"---\r\n",5))return m;a=endline(s,0)+1;while(s[a]){b=endline(s,a);if((b-a==3&&!memcmp(s+a,"---",3))||(b-a==4&&!memcmp(s+a,"---\r",4))){m.body=b+(s[b]!=0);return m;}if(!strncmp(s+a,"title:",6))value(m.title,sizeof m.title,s+a+6,b-a-6);if(!strncmp(s+a,"tags:",5)||!strncmp(s+a,"labels:",7)){size_t k=s[a]=='t'?5:7;size_t l=b-a-k;const char *t=s+a+k;while(l&&isspace((unsigned char)*t))t++,l--;if(l>=sizeof m.tags)l=sizeof m.tags-1;memcpy(m.tags,t,l);m.tags[l]=0;}if(!strncmp(s+a,"colour:",7))value(m.colour,sizeof m.colour,s+a+7,b-a-7);if(!strncmp(s+a,"pinned:",7)){value(v,sizeof v,s+a+7,b-a-7);m.pinned=!strcmp(v,"true");}if(!strncmp(s+a,"archived:",9)){value(v,sizeof v,s+a+9,b-a-9);m.archived=!strcmp(v,"true");}a=b+(s[b]!=0);}memset(&m,0,sizeof m);value(m.title,sizeof m.title,name,strlen(name)-3);return m;}
+static Meta parse(const char *s,const char *name){Meta m;size_t a,b;char v[256];memset(&m,0,sizeof m);value(m.title,sizeof m.title,name,strlen(name)-3);if(strncmp(s,"---\n",4)&&strncmp(s,"---\r\n",5))return m;a=endline(s,0)+1;while(s[a]){b=endline(s,a);if((b-a==3&&!memcmp(s+a,"---",3))||(b-a==4&&!memcmp(s+a,"---\r",4))){m.body=b+(s[b]!=0);return m;}if(!strncmp(s+a,"title:",6))value(m.title,sizeof m.title,s+a+6,b-a-6);if(!strncmp(s+a,"tags:",5)||!strncmp(s+a,"labels:",7)){size_t k=s[a]=='t'?5:7;size_t l=b-a-k;const char *t=s+a+k;while(l&&isspace((unsigned char)*t))t++,l--;if(l>=sizeof m.tags)l=sizeof m.tags-1;memcpy(m.tags,t,l);m.tags[l]=0;}if(!strncmp(s+a,"created:",8))value(m.created,sizeof m.created,s+a+8,b-a-8);if(!strncmp(s+a,"colour:",7))value(m.colour,sizeof m.colour,s+a+7,b-a-7);if(!strncmp(s+a,"pinned:",7)){value(v,sizeof v,s+a+7,b-a-7);m.pinned=!strcmp(v,"true");}if(!strncmp(s+a,"archived:",9)){value(v,sizeof v,s+a+9,b-a-9);m.archived=!strcmp(v,"true");}a=b+(s[b]!=0);}memset(&m,0,sizeof m);value(m.title,sizeof m.title,name,strlen(name)-3);return m;}
 /* Match complete comma-separated tags in the supported YAML subset. */
 static int tagmatch(const char *s,const char *q){char v[256];const char *a;size_t n;if(!*q)return 1;while(*s){while(*s=='['||*s==','||isspace((unsigned char)*s))s++;a=s;while(*s&&*s!=','&&*s!=']')s++;n=s-a;value(v,sizeof v,a,n);if(strlen(v)==strlen(q)&&contains(v,q))return 1;if(*s)s++;}return 0;}
 typedef struct { int note; char group[256]; } TreeRow;
@@ -139,10 +139,14 @@ static int checked(const char *s){while(*s==' '||*s=='\t')s++;return (*s=='-'||*
 static size_t visible(const char *s,size_t a){while(hide_done&&s[a]&&checked(s+a)){a=endline(s,a);if(s[a])a++;}return a;}
 static void line(int y,int x,int w,int role,const char *s){int i;unsigned char c;if(w<1)return;printf("\033[%d;%dH%s",y,x,themes[theme].sgr[role]);for(i=0;i<w;i++){c=*s?(unsigned char)*s++:' ';putchar(c<32||c==127?' ':c);}}
 static void art(int y,int x,char ch,int n){Buf b;memset(&b,0,sizeof b);appearance_art(&b,appearance_mode(borders,MB_CUR_MAX>1),ch,n);printf("\033[%d;%dH%s%s",y,x,themes[theme].sgr[C_DIALOG_BORDER],b.s?b.s:"");free(b.s);}
-static void draw(void){struct winsize ws;int i,w,h,j;size_t n,a,b,z;char p[4096],buf[4096],*s;if(!ioctl(1,TIOCGWINSZ,&ws)){if(ws.ws_row)rows=ws.ws_row;if(ws.ws_col)cols=ws.ws_col;}if(rows<8||cols<30){fputs("\033[2J\033[HTerminal too small",stdout);fflush(stdout);return;}w=cols/3;h=rows-5;if(treepos<top)top=treepos;if(treepos>=top+h)top=treepos-h+1;line(1,1,cols,C_BAR," Oddjob 0.7");line(1,2,10,C_APP_NAME,"Oddjob 0.7");line(2,1,cols,C_MENU," File   Edit   View   Options   Help");snprintf(buf,sizeof buf," %s (%d)%s%s",archived?"Archived":"Notes",count,*query?" / ":"",query);line(3,1,w,C_ACCENT,buf);line(3,w+2,cols-w-1,C_ACCENT,count?meta[sel].title:"No notes");for(i=0;i<h;i++){j=top+i;buf[0]=0;
+static void draw(void){struct winsize ws;int i,w,h,j;size_t n,a,b,z;char p[4096],buf[4096],*s;if(!ioctl(1,TIOCGWINSZ,&ws)){if(ws.ws_row)rows=ws.ws_row;if(ws.ws_col)cols=ws.ws_col;}if(rows<8||cols<30){fputs("\033[2J\033[HTerminal too small",stdout);fflush(stdout);return;}w=cols/3;h=rows-5;if(treepos<top)top=treepos;if(treepos>=top+h)top=treepos-h+1;line(1,1,cols,C_BAR," Oddjob 0.8");line(1,2,10,C_APP_NAME,"Oddjob 0.8");line(2,1,cols,C_MENU," File   Edit   View   Options   Help");snprintf(buf,sizeof buf," %s (%d)%s%s",archived?"Archived":"Notes",count,*query?" / ":"",query);line(3,1,w,C_ACCENT,buf);line(3,w+2,cols-w-1,C_ACCENT,count?meta[sel].title:"No notes");for(i=0;i<h;i++){j=top+i;buf[0]=0;
 if(j<ntree){int note=tree[j].note;
     if(note<0){snprintf(buf,sizeof buf,"+ %s",tree[j].group);line(i+4,1,w,C_ACCENT,buf);}
-    else{snprintf(buf,sizeof buf,"  %s%s",meta[note].pinned?"* ":"- ",meta[note].title);line(i+4,1,w,j==treepos?C_SELECT:C_NORMAL,buf);}
+    else{int c=0,l;const char *v=meta[note].colour;
+        snprintf(buf,sizeof buf,"  %s%s",meta[note].pinned?"* ":"- ",meta[note].title);line(i+4,1,w,j==treepos?C_SELECT:C_NORMAL,buf);
+        if(!strcmp(v,"red"))c=31;else if(!strcmp(v,"green"))c=32;else if(!strcmp(v,"yellow"))c=33;else if(!strcmp(v,"blue"))c=34;else if(!strcmp(v,"magenta"))c=35;else if(!strcmp(v,"cyan"))c=36;
+        if(c&&j!=treepos){printf("\033[%d;%dH\033[%dm",i+4,1,c);for(l=0;l<w&&buf[l];l++)putchar((unsigned char)buf[l]<32?' ':buf[l]);}
+    }
 }else line(i+4,1,w,C_NORMAL,"");
 line(i+4,w+1,1,C_DIM,"");art(i+4,w+1,'x',1);line(i+4,w+2,cols-w-1,C_NORMAL,"");}if(count){path(p,names[sel]);s=load(p,&n);if(s){a=visible(s,parse(s,names[sel]).body);for(i=0;i<offset&&a<n;i++){a=endline(s,a);if(s[a])a++;a=visible(s,a);}for(i=0;i<h&&a<n;i++){b=endline(s,a);z=b-a;if(z>=sizeof buf)z=sizeof buf-1;memcpy(buf,s+a,z);buf[z]=0;line(i+4,w+2,cols-w-1,focus&&offset+i==cursor?C_SELECT:C_NORMAL,buf);a=visible(s,b+(s[b]!=0));}free(s);}}line(rows-1,1,cols,C_BAR," Ctrl-N New  Enter Edit  Tab Pane  Space Check  Ctrl-F Search  Alt-Q Quit");snprintf(buf,sizeof buf," M Metadata P Pin A Archive V View G Tag H Hide:%s | %s",hide_done?"on":"off",tag);line(rows,1,cols,C_NORMAL,buf);fflush(stdout);}
 static int more(void){fd_set f;struct timeval t;FD_ZERO(&f);FD_SET(0,&f);t.tv_sec=0;t.tv_usec=100000;return select(1,&f,NULL,NULL,&t)>0;}
@@ -232,7 +236,7 @@ static void prefs(int writing)
 }
 
 static void picker(int border){Appearance a;Buf b;int r,k;appearance_start(&a,border,border?borders:theme);for(;;){memset(&b,0,sizeof b);appearance_draw(&a,&b,rows,cols,theme,borders,MB_CUR_MAX>1);if(b.s){fputs(b.s,stdout);free(b.s);}fflush(stdout);k=key();if(k==K_EOF)return;r=appearance_key(&a,k,k==K_MOUSE?my:0);if(r<0)return;if(r>0){if(border)borders=a.selected;else theme=a.selected;prefs(border?2:1);return;}}}
-static int menu(int g){static const char *items[5][8]={{"New note","Reload","Quit"},{"Edit note","External editor","Note Properties","Delete","Pin","Archive"},{"Search","Filter tag","Archived notes","Hide completed"},{"Colour theme...","Line drawing...","Mouse support"},{"Keyboard help","About Oddjob"}};static const char *actions[]={"nrq","\re mdpa","/gvh","tbl","?i"};static int ns[]={3,6,4,3,2},xs[]={1,8,15,22,32};static const char *acc[]={"nrq","exmdpa","sfah","clm","ka"};int i,k,j=0,x,w=30;char lab[64],keylabel[32];for(;;){draw();if(w>cols)w=cols;x=xs[g];if(x+w>cols)x=cols-w+1;if(x<1)x=1;line(2,x,strlen(g==0?" File ":g==1?" Edit ":g==2?" View ":g==3?" Options ":" Help "),C_PULL_SEL,g==0?" File ":g==1?" Edit ":g==2?" View ":g==3?" Options ":" Help ");box(3,x,w,ns[g]+2,"");for(i=0;i<ns[g];i++){const char *p=items[g][i];char hot[2];suite_shortcut(bindings,NB,g==1?"\remdpa"[i]:g==4&&i==0?K_F1:actions[g][i],keylabel,sizeof keylabel);if((int)(strlen(p)+strlen(keylabel)+2)<w-2)snprintf(lab,sizeof lab,"%-*s%s",w-2-(int)strlen(keylabel),p,keylabel);else snprintf(lab,sizeof lab,"%s",p);line(4+i,x+1,w-2,i==j?C_PULL_SEL:C_MENU,lab);while(*p&&tolower((unsigned char)*p)!=acc[g][i])p++;if(*p){hot[0]=*p;hot[1]=0;line(4+i,x+1+(int)(p-items[g][i]),1,i==j?C_PULL_HOT_SEL:C_PULL_HOT,hot);}}fflush(stdout);k=key();if(k==K_ESC||k==K_EOF)return 0;if(k==K_LEFT||k==K_RIGHT){g=(g+(k==K_LEFT?4:1))%5;j=0;}else if(k==K_UP)j=(j+ns[g]-1)%ns[g];else if(k==K_DOWN)j=(j+1)%ns[g];else if(k==K_MOUSE&&my>=4&&my<4+ns[g]&&mx>=x&&mx<x+w){j=my-4;k=13;}else if(k>=32&&k<127){const char *p=strchr(acc[g],tolower(k));if(p&&p-acc[g]<ns[g]){j=(int)(p-acc[g]);k=13;}}if(k==13||k==10){if(g==1)return "\remdpa"[j];return actions[g][j];}}}
+static int menu(int g){static const char *items[5][8]={{"New note","Reload","Quit"},{"Edit note","External editor","Note Properties","Delete","Pin","Archive","Manage Labels..."},{"Search","Filter tag","Archived notes","Hide completed"},{"Colour theme...","Line drawing...","Mouse support"},{"Keyboard help","About Oddjob"}};static const char *actions[]={"nrq","\re mdpa","/gvh","tbl","?i"};static int ns[]={3,7,4,3,2},xs[]={1,8,15,22,32};static const char *acc[]={"nrq","exmdpal","sfah","clm","ka"};int i,k,j=0,x,w=30;char lab[64],keylabel[32];for(;;){draw();if(w>cols)w=cols;x=xs[g];if(x+w>cols)x=cols-w+1;if(x<1)x=1;line(2,x,strlen(g==0?" File ":g==1?" Edit ":g==2?" View ":g==3?" Options ":" Help "),C_PULL_SEL,g==0?" File ":g==1?" Edit ":g==2?" View ":g==3?" Options ":" Help ");box(3,x,w,ns[g]+2,"");for(i=0;i<ns[g];i++){const char *p=items[g][i];char hot[2];suite_shortcut(bindings,NB,g==1?"\remdpaL"[i]:g==4&&i==0?K_F1:actions[g][i],keylabel,sizeof keylabel);if((int)(strlen(p)+strlen(keylabel)+2)<w-2)snprintf(lab,sizeof lab,"%-*s%s",w-2-(int)strlen(keylabel),p,keylabel);else snprintf(lab,sizeof lab,"%s",p);line(4+i,x+1,w-2,i==j?C_PULL_SEL:C_MENU,lab);while(*p&&tolower((unsigned char)*p)!=acc[g][i])p++;if(*p){hot[0]=*p;hot[1]=0;line(4+i,x+1+(int)(p-items[g][i]),1,i==j?C_PULL_HOT_SEL:C_PULL_HOT,hot);}}fflush(stdout);k=key();if(k==K_ESC||k==K_EOF)return 0;if(k==K_LEFT||k==K_RIGHT){g=(g+(k==K_LEFT?4:1))%5;j=0;}else if(k==K_UP)j=(j+ns[g]-1)%ns[g];else if(k==K_DOWN)j=(j+1)%ns[g];else if(k==K_MOUSE&&my>=4&&my<4+ns[g]&&mx>=x&&mx<x+w){j=my-4;k=13;}else if(k>=32&&k<127){const char *p=strchr(acc[g],tolower(k));if(p&&p-acc[g]<ns[g]){j=(int)(p-acc[g]);k=13;}}if(k==13||k==10){if(g==1)return "\remdpaL"[j];return actions[g][j];}}}
 /* Collect labels from the entire notebook, including archived notes. */
 typedef struct { char name[256]; int selected; } Label;
 static int labelcmp(const void *a,const void *b)
@@ -292,6 +296,7 @@ static int properties(Meta *m,const char *p)
         snprintf(buf,sizeof buf,"[%c] Pinned",m->pinned?'x':' ');line(y+5+shown,x+2,w-4,focus==4?C_DIALOG_SEL:C_DIALOG,buf);
         snprintf(buf,sizeof buf,"[%c] Archived",m->archived?'x':' ');line(y+6+shown,x+2,w-4,focus==5?C_DIALOG_SEL:C_DIALOG,buf);
         buf[0]=0;if(!stat(p,&st)&&(tm=localtime(&st.st_mtime)))strftime(buf,sizeof buf,"Modified: %Y-%m-%d %H:%M",tm);line(y+7+shown,x+2,w-4,C_DIALOG,buf);
+        snprintf(buf,sizeof buf,"Created: %s",*m->created?m->created:"Unknown (recorded on save)");line(y+8+shown,x+2,w-4,C_DIALOG,buf);
         line(y+9+shown,x+2,12,focus==6?C_BUTTON_SEL:C_BUTTON,"[ OK ]");line(y+9+shown,x+16,12,focus==7?C_BUTTON_SEL:C_BUTTON,"[ Cancel ]");fflush(stdout);
         k=key();if(k==K_ESC||k==K_EOF)break;
         if(k==9||k==K_BTAB){focus=(focus+(k==9?1:7))%8;continue;}
@@ -310,16 +315,64 @@ static int properties(Meta *m,const char *p)
     }
 done:free(list);return ok;
 }
-static void metadata(int k)
+static void creation(Meta *m,const char *p)
 {
-    char p[4096],*s,buf[1024];size_t n,a,b,z;Meta m;Buf out;
-    path(p,names[sel]);s=load(p,&n);if(!s)return;m=parse(s,names[sel]);
-    if(k=='p')m.pinned=!m.pinned;else if(k=='a')m.archived=!m.archived;else if(!properties(&m,p)){free(s);return;}
+    struct stat st; time_t t; struct tm *tm;
+    if(*m->created)return;
+    t=time(NULL);if(!stat(p,&st))t=st.st_mtime;
+    tm=gmtime(&t);if(tm)strftime(m->created,sizeof m->created,"%Y-%m-%dT%H:%M:%SZ",tm);
+}
+static int write_meta(const char *p,const char *s,size_t n,Meta m)
+{
+    char buf[1024];size_t a,b,z;Buf out;int ok;
+    creation(&m,p);
     memset(&out,0,sizeof out);str(&out,"---\n");
     if(m.body){a=nextline(s,0);while(a<m.body){b=endline(s,a);z=nextline(s,a);if((b-a==3&&!memcmp(s+a,"---",3))||(b-a==4&&!memcmp(s+a,"---\r",4)))break;
-        if(strncmp(s+a,"title:",6)&&strncmp(s+a,"tags:",5)&&strncmp(s+a,"labels:",7)&&strncmp(s+a,"colour:",7)&&strncmp(s+a,"pinned:",7)&&strncmp(s+a,"archived:",9))add(&out,s+a,z-a);a=z;}}
-    snprintf(buf,sizeof buf,"title: \"%s\"\ntags: %s\ncolour: \"%s\"\npinned: %s\narchived: %s\n---\n",m.title,*m.tags?m.tags:"[]",m.colour,m.pinned?"true":"false",m.archived?"true":"false");str(&out,buf);add(&out,s+m.body,n-m.body);
-    if(!savefile(p,out.s,out.n))msg("Metadata save failed. Press key.");free(out.s);free(s);scan();
+        if(strncmp(s+a,"title:",6)&&strncmp(s+a,"tags:",5)&&strncmp(s+a,"labels:",7)&&strncmp(s+a,"colour:",7)&&strncmp(s+a,"pinned:",7)&&strncmp(s+a,"archived:",9)&&strncmp(s+a,"created:",8))add(&out,s+a,z-a);a=z;}}
+    snprintf(buf,sizeof buf,"title: \"%s\"\ntags: %s\ncolour: \"%s\"\npinned: %s\narchived: %s\ncreated: %s\n---\n",m.title,*m.tags?m.tags:"[]",m.colour,m.pinned?"true":"false",m.archived?"true":"false",m.created);str(&out,buf);add(&out,s+m.body,n-m.body);
+    ok=savefile(p,out.s,out.n);free(out.s);return ok;
+}
+static void metadata(int k)
+{
+    char p[4096],*s;size_t n;Meta m;
+    path(p,names[sel]);s=load(p,&n);if(!s)return;m=parse(s,names[sel]);
+    if(k=='p')m.pinned=!m.pinned;else if(k=='a')m.archived=!m.archived;else if(!properties(&m,p)){free(s);return;}
+    if(!write_meta(p,s,n,m))msg("Metadata save failed. Press key.");free(s);scan();
+}
+
+static void manage_labels(void)
+{
+    Label *list=NULL,*note=NULL;int num=0,at=0,first=0,i,k,w,x,y,h,nn,changed=0,failed=0;
+    char old[256],replacement[256],buf[512],p[4096],*s;size_t n,z,used,len;DIR *d;struct dirent *e;struct stat st;Meta m;
+    if(!all_labels(&list,&num)||!num){free(list);msg("No labels available.");return;}
+    qsort(list,num,sizeof *list,labelcmp);
+    for(;;){
+        h=rows-8;if(h>12)h=12;if(h<2||cols<40)goto done;
+        w=cols>64?64:cols-2;x=(cols-w)/2+1;y=(rows-h-5)/2+1;
+        if(at<first)first=at;if(at>=first+h)first=at-h+1;
+        draw();box(y,x,w,h+5,"Manage Labels");
+        for(i=0;i<h;i++)line(y+1+i,x+2,w-4,i+first==at?C_DIALOG_SEL:C_DIALOG,i+first<num?list[i+first].name:"");
+        line(y+h+2,x+2,w-4,C_DIALOG,"Enter Rename/Merge   D Delete   Esc Close");fflush(stdout);
+        k=key();if(k==K_ESC||k==K_EOF)goto done;
+        if(k==K_UP&&at>0)at--;else if(k==K_DOWN&&at+1<num)at++;
+        else if(k==K_MOUSE&&my>y&&my<=y+h&&mx>x&&mx<x+w&&first+my-y-1<num)at=first+my-y-1;
+        else if(k==13||k==10||k=='d'||k=='D')break;
+    }
+    strcpy(old,list[at].name);replacement[0]=0;
+    if(k==13||k==10){strcpy(replacement,old);if(!prompt("Rename or merge into label",replacement,sizeof replacement)||!*replacement||strpbrk(replacement,",[]\"\\"))goto done;}
+    snprintf(buf,sizeof buf,"%s label in all notes?",*replacement?"Rename/merge":"Remove");if(!confirm(buf))goto done;
+    d=opendir(root);if(!d)goto done;
+    while((e=readdir(d))){n=strlen(e->d_name);if(n<4||strcmp(e->d_name+n-3,".md"))continue;
+        path(p,e->d_name);if(lstat(p,&st)||!S_ISREG(st.st_mode))continue;s=load(p,&z);if(!s){failed++;continue;}m=parse(s,e->d_name);
+        if(!tagmatch(m.tags,old)){free(s);continue;}
+        nn=0;note=NULL;if(!collect(&note,&nn,m.tags,0)){failed++;free(note);free(s);continue;}
+        used=1;buf[0]='[';
+        for(i=0;i<nn;i++){const char *v=note[i].name;if(!strcasecmp(v,old)){if(!*replacement)continue;if(strcasecmp(old,replacement)&&tagmatch(m.tags,replacement))continue;v=replacement;}
+            len=strlen(v);if(used+len+4>=sizeof m.tags)break;if(used>1){buf[used++]=',';buf[used++]=' ';}memcpy(buf+used,v,len);used+=len;}
+        if(i<nn)failed++;else{buf[used++]=']';buf[used]=0;strcpy(m.tags,buf);if(write_meta(p,s,z,m))changed++;else failed++;}
+        free(note);free(s);
+    }closedir(d);scan();snprintf(buf,sizeof buf,"Updated %d notes; %d failed/skipped. Press key.",changed,failed);msg(buf);
+done:free(list);
 }
 
 static void edit(const char *n){char p[4096];const char *ed=getenv("EDITOR");pid_t pid;int status;path(p,n);if(!ed||!*ed)ed="vi";restore();pid=fork();if(pid==0){execlp(ed,ed,p,(char *)0);perror(ed);_exit(127);}if(pid>0){while(waitpid(pid,&status,0)<0&&errno==EINTR);}if(!enter())stop=1;scan();}
@@ -335,12 +388,13 @@ static void create(void)
     fd=open(p,O_WRONLY|O_CREAT|O_EXCL,0600);
     if(fd<0){msg("Cannot create note (possibly already exists). Press key.");return;}
     close(fd);
+    { Meta m=parse("",n); if(!write_meta(p,"",0,m))msg("Could not initialise metadata."); }
     query[0]=tag[0]=0; archived=0; scan();
     for(i=0;i<count;i++) if(!strcmp(names[i],n)){
-        sel=i; cursor=offset=0; builtin(names[i]); scan(); break;
+        sel=i; treebuild(); cursor=offset=0; builtin(names[i]); scan(); break;
     }
 }
 
-int main(int argc,char **argv){const char *home=getenv("HOME");int k;char p[4096];setlocale(LC_CTYPE,"");if(argc==2&&(!strcmp(argv[1],"--keybindings")||!strcmp(argv[1],"--default-config"))){prefs(0);if(!strcmp(argv[1],"--default-config")){suite_defaults(bindings,NB);theme=0;borders=0;mouse_pref=0;}printf("theme = %s\nborders = %s\nmouse = %s\n",themes[theme].id,border_names[borders],mouse_pref==1?"on":mouse_pref==2?"off":"auto");suite_print(bindings,NB);return 0;}if(argc>2){fprintf(stderr,"Usage: oddjob [notes-directory]\n");return 1;}if(argc==2){if(strlen(argv[1])>=sizeof root)return 1;strcpy(root,argv[1]);}else{if(!home||strlen(home)>sizeof root-20)return 1;sprintf(root,"%s/.oddjob",home);}if(mkdir(root,0700)&&errno!=EEXIST){perror(root);return 1;}prefs(0);scan();if(!enter()){fprintf(stderr,"Terminal required\n");return 1;}atexit(restore);signal(SIGTERM,sig);signal(SIGINT,sig);signal(SIGHUP,sig);while(!stop){if(focus){int total=lines();if(cursor>=total)cursor=total-1;if(cursor<offset)offset=cursor;if(cursor>=offset+rows-5)offset=cursor-rows+6;}draw();k=key();if(k!=K_ESC&&k!=K_MOUSE&&k!=K_EOF)k=suite_dispatch(bindings,NB,k);if(k==K_F10||k==K_ESC)k=menu(0);else if(k==ALT('f')||k==ALT('e')||k==ALT('v')||k==ALT('o')||k==ALT('h'))k=menu(k==ALT('f')?0:k==ALT('e')?1:k==ALT('v')?2:k==ALT('o')?3:4);if(k==K_MOUSE){if(my==2)k=menu(mx<8?0:mx<15?1:mx<22?2:mx<32?3:4);else if(my>=4&&my<rows-1){if(mx<=cols/3){if(top+my-4<ntree){treeselect(top+my-4);focus=0;}}else{focus=1;cursor=offset+my-4;}continue;}}if(k=='?'||k==K_F1){msg("Alt-; Menu | Tab Pane | Space Check | J/K Move | </> Indent | Z Reset | Enter Edit | Esc Cancel");continue;}if(k=='i'){msg("Oddjob 0.7 - Oddoffice Markdown notebook. Press key.");continue;}if(k=='b'){picker(1);continue;}if(k=='l'){mouse_pref=appearance_mouse_enabled(mouse_pref)?2:1;fputs(appearance_mouse_sequence(appearance_mouse_enabled(mouse_pref),0),stdout);prefs(3);continue;}if(k==K_EOF)break;if(k=='q'||k=='Q'){if(confirm("Exit Oddjob?"))break;continue;}if(k==9||k==K_RIGHT||k==K_LEFT){focus=k==9?!focus:k==K_RIGHT;if(focus)cursor=offset;}if(k==K_UP){if(focus){if(cursor>0)cursor--;}else treemove(-1);}if(k==K_DOWN){if(focus){if(cursor+1<lines())cursor++;}else treemove(1);}if(k==K_PGUP){offset-=rows-5;if(offset<0)offset=0;cursor=offset;}if(k==K_PGDN){offset+=rows-5;if(offset>=lines())offset=lines()-1;cursor=offset;}if(k=='t')picker(0);if(k=='r')scan();if(k=='/'||k=='g'){char v[256];strcpy(v,k=='/'?query:tag);if(prompt(k=='/'?"Search: ":"Tag filter: ",v,sizeof v)){strcpy(k=='/'?query:tag,v);scan();}}if(k=='v'){archived=!archived;scan();}if(k=='h'){hide_done=!hide_done;offset=cursor=0;}if(count&&(k=='m'||k=='p'||k=='a'))metadata(k);if(k=='n')create();if((k==10||k==13)&&count) {builtin(names[sel]);scan();}if(k=='e'&&count)edit(names[sel]);if(count&&k=='z'){if(confirm("Reset all checkboxes?"))change('z');}if(focus&&count&&(k==' '||k=='j'||k=='k'||k=='<'||k=='>'))change(k);if(k=='d'&&count){if(confirm("Delete selected note?")){path(p,names[sel]);if(unlink(p))msg("Delete failed. Press key.");scan();offset=cursor=0;}}}return 0;}
+int main(int argc,char **argv){const char *home=getenv("HOME");int k;char p[4096];setlocale(LC_CTYPE,"");if(argc==2&&(!strcmp(argv[1],"--keybindings")||!strcmp(argv[1],"--default-config"))){prefs(0);if(!strcmp(argv[1],"--default-config")){suite_defaults(bindings,NB);theme=0;borders=0;mouse_pref=0;}printf("theme = %s\nborders = %s\nmouse = %s\n",themes[theme].id,border_names[borders],mouse_pref==1?"on":mouse_pref==2?"off":"auto");suite_print(bindings,NB);return 0;}if(argc>2){fprintf(stderr,"Usage: oddjob [notes-directory]\n");return 1;}if(argc==2){if(strlen(argv[1])>=sizeof root)return 1;strcpy(root,argv[1]);}else{if(!home||strlen(home)>sizeof root-20)return 1;sprintf(root,"%s/.oddjob",home);}if(mkdir(root,0700)&&errno!=EEXIST){perror(root);return 1;}prefs(0);scan();if(!enter()){fprintf(stderr,"Terminal required\n");return 1;}atexit(restore);signal(SIGTERM,sig);signal(SIGINT,sig);signal(SIGHUP,sig);while(!stop){if(focus){int total=lines();if(cursor>=total)cursor=total-1;if(cursor<offset)offset=cursor;if(cursor>=offset+rows-5)offset=cursor-rows+6;}draw();k=key();if(k!=K_ESC&&k!=K_MOUSE&&k!=K_EOF)k=suite_dispatch(bindings,NB,k);if(k==K_F10||k==K_ESC)k=menu(0);else if(k==ALT('f')||k==ALT('e')||k==ALT('v')||k==ALT('o')||k==ALT('h'))k=menu(k==ALT('f')?0:k==ALT('e')?1:k==ALT('v')?2:k==ALT('o')?3:4);if(k==K_MOUSE){if(my==2)k=menu(mx<8?0:mx<15?1:mx<22?2:mx<32?3:4);else if(my>=4&&my<rows-1){if(mx<=cols/3){if(top+my-4<ntree){treeselect(top+my-4);focus=0;}}else{focus=1;cursor=offset+my-4;}continue;}}if(k=='?'||k==K_F1){msg("Alt-; Menu | Tab Pane | Space Check | J/K Move | </> Indent | Z Reset | Enter Edit | Esc Cancel");continue;}if(k=='i'){msg("Oddjob 0.8 - Oddoffice Markdown notebook. Press key.");continue;}if(k=='b'){picker(1);continue;}if(k=='l'){mouse_pref=appearance_mouse_enabled(mouse_pref)?2:1;fputs(appearance_mouse_sequence(appearance_mouse_enabled(mouse_pref),0),stdout);prefs(3);continue;}if(k==K_EOF)break;if(k=='q'||k=='Q'){if(confirm("Exit Oddjob?"))break;continue;}if(k==9||k==K_RIGHT||k==K_LEFT){focus=k==9?!focus:k==K_RIGHT;if(focus)cursor=offset;}if(k==K_UP){if(focus){if(cursor>0)cursor--;}else treemove(-1);}if(k==K_DOWN){if(focus){if(cursor+1<lines())cursor++;}else treemove(1);}if(k==K_PGUP){offset-=rows-5;if(offset<0)offset=0;cursor=offset;}if(k==K_PGDN){offset+=rows-5;if(offset>=lines())offset=lines()-1;cursor=offset;}if(k=='t')picker(0);if(k=='r')scan();if(k=='/'||k=='g'){char v[256];strcpy(v,k=='/'?query:tag);if(prompt(k=='/'?"Search: ":"Tag filter: ",v,sizeof v)){strcpy(k=='/'?query:tag,v);scan();}}if(k=='v'){archived=!archived;scan();}if(k=='h'){hide_done=!hide_done;offset=cursor=0;}if(count&&(k=='m'||k=='p'||k=='a'))metadata(k);if(k=='L')manage_labels();if(k=='n')create();if((k==10||k==13)&&count) {builtin(names[sel]);scan();}if(k=='e'&&count)edit(names[sel]);if(count&&k=='z'){if(confirm("Reset all checkboxes?"))change('z');}if(focus&&count&&(k==' '||k=='j'||k=='k'||k=='<'||k=='>'))change(k);if(k=='d'&&count){if(confirm("Delete selected note?")){path(p,names[sel]);if(unlink(p))msg("Delete failed. Press key.");scan();offset=cursor=0;}}}return 0;}
 void add(Buf *b,const char *s,size_t n){char *p;if(b->n+n+1>b->cap){b->cap=(b->n+n+1)*2+64;p=realloc(b->s,b->cap);if(!p){perror("realloc");exit(1);}b->s=p;}memcpy(b->s+b->n,s,n);b->n+=n;b->s[b->n]=0;}
 void str(Buf *b,const char *s){add(b,s,strlen(s));}
