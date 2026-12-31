@@ -1995,6 +1995,8 @@ static int parse_format(const char *spec, Format *f)
         val = !strcmp(spec, "border") ? "0.75pt solid #000000" : "none";
     } else if (!strcmp(spec, "date"))
         num = "date";
+    else if (!strcmp(spec, "general"))
+        num = "general";
     else {
         arg = strchr(spec, '=');
         if (arg) {
@@ -2025,7 +2027,10 @@ static int parse_format(const char *spec, Format *f)
 
 static void number_style(Buf *def, const char *num, const char *data, int dec)
 {
-    if (num && strcmp(num, "general")) {
+    if (num && !strcmp(num, "general")) {
+        /* A number element without fixed decimal places is ODF General. */
+        fmt(def, "<n:number-style xmlns:n=\"%s\" xmlns:s=\"%s\" s:name=\"%s\"><n:number n:min-integer-digits=\"1\"/></n:number-style>", NF, NS_STY, data);
+    } else if (num) {
         fmt(def, "<n:%s-style xmlns:n=\"%s\" xmlns:s=\"%s\" s:name=\"%s\">", num, NF, NS_STY, data);
         if (!strcmp(num, "date"))
             str(def, "<n:year n:style=\"long\"/><n:text>-</n:text><n:month n:style=\"long\"/><n:text>-</n:text><n:day n:style=\"long\"/>");

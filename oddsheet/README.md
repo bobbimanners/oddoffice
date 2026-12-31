@@ -110,15 +110,14 @@ Help > Key bindings shows the currently configured shortcuts.
 ## Interactive formatting
 
 The Format menu groups emphasis, font family and size, and rich text commands
-at the top. Number format offers categories and a decimal-place picker with
+at the top. Number format offers General (automatic precision), Number, Currency, Percentage and Date, and a decimal-place picker with
 examples; Colour offers a text/background palette with approximate terminal
 swatches, custom RGB and transparent background. Alignment is a picker.
 Cell Properties and named-style properties show available effective values
 alongside pending changes; selecting OK commits the staged changes together.
-Format text span previews a character range and offers emphasis, font family,
-size and text colour. Font family and size are stored natively in ODF; a terminal
+Format text span highlights a character range. Move with arrows, extend with Shift-arrows or Space mark mode, Ctrl-A selects all, Enter chooses emphasis, font family, size or text colour. Escape cancels. Font family and size are stored natively in ODF; a terminal
 cannot render arbitrary fonts or sizes within a cell. Number formats are
-limited to the supported number, CAD currency, percentage and ISO date styles.
+limited to General, number, CAD currency, percentage and ISO date styles. General resets number display without changing the value or other formatting; it can override an inherited number format. The CLI accepts --format A1 general.
 
 ## Formulas and scripting
 
@@ -210,4 +209,4 @@ stored in ODS; the terminal itself remains monospaced. The native printing
 engine maps families to standard PostScript fonts. The CLI accepts `font=Courier New`
 and `size=12pt` (quote arguments containing spaces).
 
-Format > Cell Style selects an existing named style, highlighting the active cell’s named ancestor. Applying replaces the explicit style and local overrides. Manage Styles offers New, Edit properties, Rename, Duplicate, Change parent and Delete unused style. Parent selection offers a default-parent option. The status line shows the named ancestor and whether an automatic style is present.
+Format > Cell Style selects an existing named style, highlighting the active cell’s named ancestor. Applying replaces the explicit style and local overrides. Manage Styles shows a scrollable list of definitions and their parents, with N (new), E/Enter (edit), R (rename), D (duplicate), P (parent), X (delete unused) and Esc (close). Operations return to the manager. Mouse clicks select rows and actions. Parent selection offers a default-parent option. The status line shows the named ancestor and whether an automatic style is present.

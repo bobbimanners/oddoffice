@@ -987,7 +987,7 @@ static void redraw_active(View *v, int active)
     printf("\033[?25l\033[H");
     line(1);
     colour(C_BAR);
-    fputc(' ', stdout); colour(C_APP_NAME); fputs("Oddsheet 0.9pl11", stdout); colour(C_BAR);
+    fputc(' ', stdout); colour(C_APP_NAME); fputs("Oddsheet 0.9pl12", stdout); colour(C_BAR);
     fmt(&text, "  %s%s", v->b->path ? v->b->path : "Untitled", v->b->dirty ? " *" : "");
     print_text(text.s, v->cols - 16, 1, 0);
     free(text.s);
@@ -3015,12 +3015,90 @@ static int choose_value(View *v, const char *title, const char *const *labels, i
     return choose_value_swatch(v, title, labels, n, at, NULL);
 }
 
-static int manage_styles(View *v)
+/* Keep the selected definition visible while choosing a management action.
+ * The caller returns here after each operation, rebuilding the list because
+ * editing styles can invalidate every pointer into styles.xml. */
+static int manage_styles(View *v, char *selected, size_t cap)
 {
-    static const char *const labels[] = {"New style...", "Edit properties...", "Rename...", "Duplicate...", "Change parent...", "Delete unused style...", "Close"};
-    static const int actions[] = {K_NEW_STYLE, K_EDIT_STYLE, K_RENAME_STYLE, K_DUP_STYLE, K_REPARENT_STYLE, K_DELETE_STYLE, K_ESC};
-    int n = choose_value(v, "Manage named cell styles", labels, 7, 0);
-    return n < 0 ? K_ESC : actions[n];
+    XmlTree *t = &v->b->styles;
+    const char **names, *name, *parent;
+    size_t i;
+    int n = 0, at = 0, top = 0, h, j, k, action, width, direct;
+    char label[512];
+    if (!*selected) {
+        name = named_ancestor(v->b, cell_style_name(v->b, v->sh, v->row, v->col), &direct);
+        if (name && strlen(name) < cap) strcpy(selected, name);
+    }
+    names = xmalloc((t->count + 1) * sizeof *names);
+    for (i = 0; i < t->count; i++)
+        if ((name = named_style_at(t, i)) != NULL) {
+            if (!strcmp(name, selected)) at = n;
+            names[n++] = name;
+        }
+    for (;;) {
+        dimensions(v);
+        h = v->rows - 5;
+        width = v->cols / 2;
+        if (h < 2 || width < 15) { action = K_ESC; break; }
+        if (at < top) top = at;
+        if (at >= top + h) top = at - h + 1;
+        if (top > n - h) top = n > h ? n - h : 0;
+        colour(C_NORMAL);
+        fputs("\033[2J\033[H\033[?25l", stdout);
+        colour(C_BAR);
+        print_text(" Manage named cell styles", v->cols, 1, 0);
+        line(2); colour(C_BAR); print_text(" Style", width, 1, 0);
+        print_text(" Parent", v->cols - width, 1, 0);
+        for (j = 0; j < h && top + j < n; j++) {
+            name = names[top+j];
+            parent = NULL;
+            for (i = 0; i < t->count; i++) {
+                const char *candidate = named_style_at(t, i);
+                if (candidate && !strcmp(candidate, name)) {
+                    parent = xml_attr(&t->n[i], NS_STY "|parent-style-name");
+                    break;
+                }
+            }
+            printf("\033[%d;1H", j+3);
+            colour(top+j == at ? C_SELECT : C_NORMAL);
+            snprintf(label, sizeof label, " %s", name);
+            print_text(label, width, 1, 0);
+            snprintf(label, sizeof label, " %s", parent ? parent : "(default)");
+            print_text(label, v->cols-width, 1, 0);
+        }
+        if (!n) { line(3); print_text("No named styles. Press N to create one.", v->cols, 1, 0); }
+        line(v->rows-2); colour(C_MENU);
+        print_text(" [N] New  [E] Edit  [R] Rename  [D] Duplicate", v->cols, 1, 0);
+        line(v->rows-1); colour(C_MENU);
+        print_text(" [P] Parent  [X] Delete  [Esc] Close", v->cols, 1, 0);
+        line(v->rows); colour(C_BAR); print_text(v->msg, v->cols, 1, 0);
+        fflush(stdout);
+        k = key();
+        if (k == K_MOUSE && (mb & 64)) k = mb & 1 ? K_DOWN : K_UP;
+        if (k == K_MOUSE && !mrelease && !(mb & 35)) {
+            if (my >= 3 && my < 3+h && top+my-3 < n) at = top+my-3;
+            else if (my == v->rows-2) k = mx < 11 ? 'n' : mx < 21 ? 'e' : mx < 33 ? 'r' : 'd';
+            else if (my == v->rows-1) k = mx < 14 ? 'p' : mx < 26 ? 'x' : K_ESC;
+        }
+        if (k == K_UP && at > 0) at--;
+        else if (k == K_DOWN && at+1 < n) at++;
+        else if (k == K_HOME) at = 0;
+        else if (k == K_END && n) at = n-1;
+        else if (k == K_PGUP) at = at > h ? at-h : 0;
+        else if (k == K_PGDN && n) at = at+h < n ? at+h : n-1;
+        else if (k == K_ESC || k == K_EOF) { action = k; break; }
+        else if (k == 'n' || k == 'N') { action = K_NEW_STYLE; break; }
+        else if (n && (k == 13 || k == 10 || k == 'e' || k == 'E' || k == 'r' || k == 'R' ||
+                       k == 'd' || k == 'D' || k == 'p' || k == 'P' || k == 'x' || k == 'X')) {
+            if (strlen(names[at]) >= cap) { strcpy(v->msg, "Style name too long"); continue; }
+            strcpy(selected, names[at]);
+            action = k == 'r' || k == 'R' ? K_RENAME_STYLE : k == 'd' || k == 'D' ? K_DUP_STYLE :
+                k == 'p' || k == 'P' ? K_REPARENT_STYLE : k == 'x' || k == 'X' ? K_DELETE_STYLE : K_EDIT_STYLE;
+            break;
+        }
+    }
+    free(names);
+    return action;
 }
 
 /* Common font presets are identical to the ones in Oddtext. Arbitrary font
@@ -3056,7 +3134,7 @@ static int choose_font(View *v, int size, char *out, size_t cap)
 static int choose_number(View *v, char *out, size_t cap, int staged)
 {
     static const char *const kinds[] = {"Number (1,234.50)", "Currency ($1,234.50)",
-        "Percentage (12.50%)", "Date (2026-12-31)"};
+        "Percentage (12.50%)", "Date (2026-12-31)", "General (automatic precision)"};
     static const char *const prefix[] = {"number", "currency", "percent"};
     const char *labels[16];
     char samples[16][96], num[64];
@@ -3070,9 +3148,10 @@ static int choose_number(View *v, char *out, size_t cap, int staged)
     if (!strncmp(out, "currency=", 9)) at = 1;
     else if (!strncmp(out, "percent=", 8)) at = 2;
     else if (!strcmp(out, "date")) at = 3;
-    kind = choose_value(v, "Number format - category", kinds, 4, at);
+    else if (!strcmp(out, "general")) at = 4;
+    kind = choose_value(v, "Number format - category", kinds, 5, at);
     if (kind < 0) return 0;
-    if (kind == 3) { snprintf(out, cap, "date"); return 1; }
+    if (kind >= 3) { snprintf(out, cap, "%s", kind == 3 ? "date" : "general"); return 1; }
     for (i = 0; i < 16; i++) {
         snprintf(num, sizeof num, "%.*f", i, kind == 2 ? 12.5 : 234.5);
         snprintf(samples[i], sizeof samples[i], "%2d decimal places   %s%s%s%s", i,
@@ -4658,36 +4737,77 @@ static void native_filter_view(View *v, int clear)
     snprintf(v->msg, sizeof v->msg, "%s", error_msg);
 }
 
+/* Character positions are Unicode codepoints, matching book_rich_format.
+ * Mark mode also works on older consoles without Shift-arrow reporting. */
+static int select_text_span(View *v, const char *text, int *start, int *count)
+{
+    size_t len = strlen(text), pos = 0, *offsets;
+    int n = 0, at = 0, anchor = 0, marked = 0, top = 0, i, k, w, used, lo, hi;
+    uint32_t ch;
+    char piece[8], status[100];
+    offsets = xmalloc((len+1)*sizeof *offsets);
+    while (pos < len) { offsets[n++] = pos; utfget(text, len, &pos); }
+    offsets[n] = len;
+    if (!n) { free(offsets); return 0; }
+    for (;;) {
+        dimensions(v);
+        if (v->rows < 6 || v->cols < 20) break;
+        if (at < top) top = at;
+        if (at >= top+v->cols/2) top = at-v->cols/2+1;
+        lo = anchor < at ? anchor : at; hi = anchor > at ? anchor : at;
+        colour(C_NORMAL); fputs("\033[2J\033[H\033[?25l", stdout);
+        colour(C_BAR); print_text(" Format text span - select characters", v->cols, 1, 0);
+        line(3); used = 0;
+        for (i = top; i < n; i++) {
+            pos = offsets[i]; ch = utfget(text, len, &pos);
+            w = wcwidth((wchar_t)ch); if (w < 1) w = 1;
+            if (used+w > v->cols-1) break;
+            colour(i == at || (marked && i >= lo && i <= hi) ? C_SELECT : C_NORMAL);
+            memcpy(piece, text+offsets[i], offsets[i+1]-offsets[i]);
+            piece[offsets[i+1]-offsets[i]] = 0;
+            print_text(piece, w, 1, 0); used += w;
+        }
+        line(5); snprintf(status, sizeof status, "Characters %d-%d of %d", marked ? lo+1 : at+1, marked ? hi+1 : at+1, n);
+        print_text(status, v->cols, 1, 0);
+        line(v->rows-1); colour(C_BAR); print_text("Arrows move   Shift-Arrows extend   Space mark/unmark", v->cols, 1, 0);
+        line(v->rows); colour(C_BAR); print_text("Ctrl-A all   Home/End   Enter format   Esc cancel", v->cols, 1, 0);
+        fflush(stdout); k = key();
+        if (k == K_ESC || k == K_EOF) break;
+        if (k == 13 || k == 10) { *start = marked ? lo+1 : at+1; *count = marked ? hi-lo+1 : 1; free(offsets); return 1; }
+        if (k == 1) { anchor = 0; at = n-1; marked = 1; continue; }
+        if (k == ' ') { marked = !marked; anchor = at; continue; }
+        if (k == K_SL || k == K_SR) { if (!marked) { anchor = at; marked = 1; } k = k == K_SL ? K_LEFT : K_RIGHT; }
+        if (k == K_LEFT && at > 0) at--;
+        else if (k == K_RIGHT && at+1 < n) at++;
+        else if (k == K_HOME) at = 0;
+        else if (k == K_END) at = n-1;
+        else if (k == K_MOUSE && !mrelease && !(mb & 35) && my == 3) {
+            used = 0;
+            for (i = top; i < n; i++) {
+                pos = offsets[i]; ch = utfget(text, len, &pos); w = wcwidth((wchar_t)ch); if (w < 1) w = 1;
+                if (used+w > v->cols-1) break;
+                if (mx > used && mx <= used+w) { at = i; break; }
+                used += w;
+            }
+        }
+        if (!marked) anchor = at;
+    }
+    free(offsets); return 0;
+}
+
 static void rich_format_view(View *v)
 {
     static const char *const actions[] = {"Bold", "Normal weight", "Italic", "Roman (not italic)",
         "Underline", "No underline", "Font family...", "Font size...", "Text colour..."};
     static const char *const specs[] = {"bold", "normal", "italic", "roman", "underline", "no-underline"};
-    char start[16] = "1", count[16] = "1", kind[EDIT_MAX+8], title[180], preview[120];
-    int a, n, action, chars = 0;
-    size_t pos = 0, len, begin = 0, end = 0;
+    char kind[EDIT_MAX+8], title[180];
+    int a, n, action;
     Cell *cell = book_cell(v->b, v->sh, v->row, v->col, NULL);
     Snap snap;
     if (!cell || !cell->text || !*cell->text) { strcpy(v->msg, "Select a text cell first"); return; }
-    if (book_bytes(v->b) > HISTORY_BYTES) {
-        strcpy(v->msg, "Workbook too large for undoable rich format");
-        return;
-    }
-    len = strlen(cell->text);
-    while (pos < len) { utfget(cell->text, len, &pos); chars++; }
-    snprintf(count, sizeof count, "%d", chars);
-    snprintf(title, sizeof title, "First character (1-%d): %.90s", chars, cell->text);
-    if (!prompt(v, title, start, sizeof start) || !positive(start, &a) || a > chars) return;
-    snprintf(count, sizeof count, "%d", chars-a+1);
-    if (!prompt(v, "Number of characters: ", count, sizeof count)) return;
-    if (!positive(count, &n) || n > chars-a+1) { strcpy(v->msg, "Invalid character range"); return; }
-    for (pos = 0; a > 1 && pos < len; a--) utfget(cell->text, len, &pos);
-    begin = pos;
-    for (action = 0; action < n && pos < len; action++) utfget(cell->text, len, &pos);
-    end = pos;
-    if (!positive(start, &a)) return;
-    snprintf(preview, sizeof preview, "%.*s", (int)(end-begin < 110 ? end-begin : 110), cell->text+begin);
-    snprintf(title, sizeof title, "Format characters %d-%d: %s", a, a+n-1, preview);
+    if (book_bytes(v->b) > HISTORY_BYTES) { strcpy(v->msg, "Workbook too large for undoable rich format"); return; }
+    if (!select_text_span(v, cell->text, &a, &n)) return;
+    snprintf(title, sizeof title, "Format characters %d-%d", a, a+n-1);
     action = choose_value(v, title, actions, 9, 0);
     if (action < 0) return;
     kind[0] = 0;
@@ -4847,7 +4967,7 @@ static void help_page(View *v)
         "# Editing and formatting",
         "Ctrl-C copies values, Ctrl-V pastes. Ctrl-X marks a pending Cut (same sheet, up to 256 cells); Paste commits the move. Delete clears selected contents, retaining styles. Ctrl-Z/Y undo/redo.",
         "Ctrl-F or F3 finds text; Alt-J or F6 repeats; Edit > Find previous searches backwards. Edit > Replace changes text in a cell.",
-        "Format > Properties (Alt-P/F11) opens a multi-property editor; select each field then OK to commit together; Font family and Font size offer presets and custom values; Cell Style (Alt-=, Alt-D/F9) picks a named style. Manage Styles creates, edits, renames, duplicates, reparents or deletes unused definitions. Alt-B/I and Ctrl-U toggle bold/italic/underline. Menu * marks the active cell state. Wrap text toggles wrapping. Clear direct formatting retains named styles. Number format and Colour offer pickers with examples and swatches. Format text span selects a character range and offers text emphasis, font and colour; F2 edits runs.",
+        "Format > Properties (Alt-P/F11) opens a multi-property editor; select each field then OK to commit together; Font family and Font size offer presets and custom values; Cell Style (Alt-=, Alt-D/F9) picks a named style. Manage Styles creates, edits, renames, duplicates, reparents or deletes unused definitions. Alt-B/I and Ctrl-U toggle bold/italic/underline. Menu * marks the active cell state. Wrap text toggles wrapping. Clear direct formatting retains named styles. Number format (including General) and Colour offer pickers with examples and swatches. Format text span highlights a character range (Shift-arrows or Space mark; Ctrl-A all) and offers text emphasis, font and colour; F2 edits runs.",
         "",
         "# Data",
         "Select a rectangular range then use Edit > Sort range. View filters hide rows locally; Filter by values offers a checkbox list for the current column. Native ODF filter saves a criterion and visibility; Reapply recalculates it. Clear filters before structural edits.",
@@ -4859,7 +4979,7 @@ static void help_page(View *v)
 static void about_page(View *v)
 {
     const char *lines[] = {
-        "Oddsheet 0.9pl11",
+        "Oddsheet 0.9pl12",
         "Won't be big and professional like GNU",
         "Bobbi + GPT6.2",
         "Structure-first OpenDocument spreadsheets",
@@ -4906,7 +5026,8 @@ static void keys_page(View *v)
 static int interactive(Book *b)
 {
     View v;
-    int k, done = 0, r, c, oldn, discard = 0;
+    int k, done = 0, r, c, oldn, discard = 0, managing = 0;
+    char selected_style[EDIT_MAX] = "";
     char buf[EDIT_MAX], search[EDIT_MAX];
     const char *p;
     search[0] = 0;
@@ -4925,8 +5046,14 @@ static int interactive(Book *b)
     snprintf(v.msg, sizeof v.msg, "%s", config_warning);
     offer_recovery(&v);
     while (!done && !stop) {
-        redraw(&v);
-        k = mapped_key(key());
+        if (managing) {
+            k = manage_styles(&v, selected_style, sizeof selected_style);
+            if (k == K_EOF) break;
+            if (k == K_ESC) { managing = 0; continue; }
+        } else {
+            redraw(&v);
+            k = mapped_key(key());
+        }
         v.msg[0] = 0;
         if (k == K_MOUSE)
             k = mouse_action(&v);
@@ -4949,8 +5076,9 @@ static int interactive(Book *b)
             k = k == K_SL ? K_LEFT : k == K_SR ? K_RIGHT : k == K_SU ? K_UP : K_DOWN;
         }
         if (k == K_MANAGE_STYLES) {
-            k = manage_styles(&v);
-            if (k == K_ESC) continue;
+            managing = 1;
+            selected_style[0] = 0;
+            continue;
         }
         switch (k) {
         case K_OPEN_BOOK:
@@ -5451,7 +5579,8 @@ static int interactive(Book *b)
                 char name[EDIT_MAX];
                 Snap snap;
                 FormatDraft *draft;
-                if (!pick_style_for(&v, name, sizeof name, "Edit named style", 0)) break;
+                if (managing) strcpy(name, selected_style);
+                else if (!pick_style_for(&v, name, sizeof name, "Edit named style", 0)) break;
                 if (book_bytes(b) > HISTORY_BYTES) { strcpy(v.msg, "Workbook too large for undoable style editing"); break; }
                 draft = calloc(1, sizeof *draft);
                 if (!draft) { strcpy(v.msg, "Not enough memory"); break; }
@@ -5483,6 +5612,7 @@ static int interactive(Book *b)
                     hist_commit(&v.undo, &snap);
                     hist_clear(&v.redo);
                     strcpy(v.msg, "Named style created; use Cell Style to apply it");
+                    if (managing) strcpy(selected_style, name);
                 } else {
                     snap_free(&snap);
                     snprintf(v.msg, sizeof v.msg, "%s", error_msg);
@@ -5497,7 +5627,8 @@ static int interactive(Book *b)
                 char name[EDIT_MAX], value[EDIT_MAX];
                 Snap snap;
                 int mode = k == K_REPARENT_STYLE ? 0 : k == K_RENAME_STYLE ? 1 : k == K_DUP_STYLE ? 3 : 2;
-                if (!pick_style_for(&v, name, sizeof name, mode == 0 ? "Reparent style" : mode == 1 ? "Rename style" : mode == 3 ? "Duplicate style" : "Delete unused style", 0))
+                if (managing) strcpy(name, selected_style);
+                else if (!pick_style_for(&v, name, sizeof name, mode == 0 ? "Reparent style" : mode == 1 ? "Rename style" : mode == 3 ? "Duplicate style" : "Delete unused style", 0))
                     break;
                 value[0] = 0;
                 if (mode == 2) {
@@ -5517,6 +5648,8 @@ static int interactive(Book *b)
                     hist_clear(&v.redo);
                     if (v.clip_styles)
                         clip_free(&v);
+                    if (managing && (mode == 1 || mode == 3)) strcpy(selected_style, value);
+                    if (managing && mode == 2) selected_style[0] = 0;
                     strcpy(v.msg, "Named style updated");
                 } else {
                     snap_free(&snap);
@@ -5780,7 +5913,7 @@ static int interactive(Book *b)
 
 static void usage(void)
 {
-    puts("Oddsheet 0.9pl11 - native ODS terminal spreadsheet\nUsage: oddsheet [workbook.ods [commands...]]\n  --default-config   --keybindings   --recoveries\n  --sheet NAME   --add-sheet NAME   --set A1 VALUE   --get A1\n  --rename-sheet NAME  --delete-sheet  --move-sheet POSITION\n  --insert-row A1  --delete-row A1  --insert-column A1  --delete-column A1\n  --format A1:B2 SPEC   --list-styles  --list-named-styles\n  --row-height A1 LINES|auto\n  --merge A1:B2  --unmerge A1\n  --rename-style OLD NEW  --reparent-style NAME PARENT  --delete-style NAME\n  --new-style NAME PARENT (use - for default)   --edit-style NAME SPEC\n  --print-ps FILE RANGE OPTIONS (auto or A1:D20; native,fit,landscape,grid,headings)\n  --clear A1:B2  --move-range A1:B2 D4\n  --import-csv PATH comma|semicolon|tab NAME\n  --export-csv PATH comma|semicolon|tab RANGE\n  --export-pdf PATH RANGE OPTIONS\n  --native-filter RANGE FIELD OP text|number VALUE header|noheader\n  --clear-native-filter  --reapply-native-filter\n  --page-setup RANGE PAPER ORIENTATION MARGINS SCALE FLAGS\n  --print-area RANGE   --rich-format A1 START COUNT SPEC (bold/italic/underline/font/size/fg and corresponding off values)\n  --rich-set A1 RUN TEXT  --rich-runs A1\n  --save         --save-as PATH    --list-sheets\nWithout a filename: new untitled workbook. Without commands: interactive editor. Batch changes are saved only with --save or --save-as.");
+    puts("Oddsheet 0.9pl12 - native ODS terminal spreadsheet\nUsage: oddsheet [workbook.ods [commands...]]\n  --default-config   --keybindings   --recoveries\n  --sheet NAME   --add-sheet NAME   --set A1 VALUE   --get A1\n  --rename-sheet NAME  --delete-sheet  --move-sheet POSITION\n  --insert-row A1  --delete-row A1  --insert-column A1  --delete-column A1\n  --format A1:B2 SPEC   --list-styles  --list-named-styles\n  --row-height A1 LINES|auto\n  --merge A1:B2  --unmerge A1\n  --rename-style OLD NEW  --reparent-style NAME PARENT  --delete-style NAME\n  --new-style NAME PARENT (use - for default)   --edit-style NAME SPEC\n  --print-ps FILE RANGE OPTIONS (auto or A1:D20; native,fit,landscape,grid,headings)\n  --clear A1:B2  --move-range A1:B2 D4\n  --import-csv PATH comma|semicolon|tab NAME\n  --export-csv PATH comma|semicolon|tab RANGE\n  --export-pdf PATH RANGE OPTIONS\n  --native-filter RANGE FIELD OP text|number VALUE header|noheader\n  --clear-native-filter  --reapply-native-filter\n  --page-setup RANGE PAPER ORIENTATION MARGINS SCALE FLAGS\n  --print-area RANGE   --rich-format A1 START COUNT SPEC (bold/italic/underline/font/size/fg and corresponding off values)\n  --rich-set A1 RUN TEXT  --rich-runs A1\n  --save         --save-as PATH    --list-sheets\nWithout a filename: new untitled workbook. Without commands: interactive editor. Batch changes are saved only with --save or --save-as.");
 }
 
 int main(int argc, char **argv)
@@ -5799,7 +5932,7 @@ int main(int argc, char **argv)
     if (argc >= 2 && !strcmp(argv[1], "--recoveries"))
         return recovery_list();
     if (argc >= 2 && !strcmp(argv[1], "--version")) {
-        puts("Oddsheet 0.9pl11");
+        puts("Oddsheet 0.9pl12");
         return 0;
     }
     if (argc >= 2 && !strcmp(argv[1], "--help")) {

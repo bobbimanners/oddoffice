@@ -370,7 +370,7 @@ class Oddsheet(unittest.TestCase):
                 try: out+=ch.read_nonblocking(65536,timeout=.2)
                 except pexpect.TIMEOUT: return out
         try:
-            initial=drain(); self.assertIn(b'Oddsheet 0.9pl11',initial)
+            initial=drain(); self.assertIn(b'Oddsheet 0.9pl12',initial)
             ch.send(b'\x1bf'); opening=drain(); self.assertIn(b'Save',re.sub(rb'\x1b\[[0-9;]*m',b'',opening))
             self.assertNotIn(b'DATA',opening); self.assertNotIn(b'\x1b[1;1H',opening)
             ch.send(b'\x1b[B'); down=drain(); plain=re.sub(rb'\x1b\[[0-9;]*m',b'',down); self.assertIn(b'New',plain)
@@ -1266,7 +1266,7 @@ class Oddsheet(unittest.TestCase):
         self.run_sheet('--set','A1','1234.5','--new-style','Money','-','--edit-style','Money','currency=2','--format','A1','style=Money','--save')
         ch=pexpect.spawn(str(EXE),[str(self.file)],encoding='utf-8',timeout=5,dimensions=(24,100))
         try:
-            ch.expect_exact('$1,234.50'); ch.send('\x1bm'); ch.send('n'); ch.expect_exact('Manage named cell styles'); ch.send('\x1b[B\r'); ch.expect_exact('Edit named style'); ch.send('\r'); ch.expect_exact('Named style properties'); ch.send('\x1b[F'); ch.send('\x1b[A'*2+'\r'); ch.expect_exact('Number format'); ch.send('\r'); ch.expect_exact('Number format - category'); ch.send('\x1b[B\r'); ch.expect_exact('Number format - decimal places'); ch.send('\x1b[A\r'); ch.expect_exact('Named style properties'); ch.send('\x1b[F\x1b[A\r'); ch.expect_exact('Named style updated'); ch.sendcontrol('s'); ch.expect_exact('Saved'); ch.sendcontrol('z'); ch.expect_exact('$1,234.50'); ch.sendcontrol('s'); ch.expect_exact('Saved'); ch.sendcontrol('y'); ch.expect_exact('$1,234.5'); ch.sendcontrol('s'); ch.expect_exact('Saved'); ch.sendcontrol('q'); ch.expect(pexpect.EOF)
+            ch.expect_exact('$1,234.50'); ch.send('\x1bm'); ch.send('n'); ch.expect_exact('Manage named cell styles'); ch.send('e'); ch.expect_exact('Named style properties'); ch.send('\x1b[F'); ch.send('\x1b[A'*2+'\r'); ch.expect_exact('Number format'); ch.send('\r'); ch.expect_exact('Number format - category'); ch.send('\x1b[B\r'); ch.expect_exact('Number format - decimal places'); ch.send('\x1b[A\r'); ch.expect_exact('Named style properties'); ch.send('\x1b[F\x1b[A\r'); ch.expect_exact('Named style updated'); ch.send('\x1b'); ch.expect_exact('Style: Money'); ch.sendcontrol('s'); ch.expect_exact('Saved'); ch.sendcontrol('z'); ch.expect_exact('$1,234.50'); ch.sendcontrol('s'); ch.expect_exact('Saved'); ch.sendcontrol('y'); ch.expect_exact('$1,234.5'); ch.sendcontrol('s'); ch.expect_exact('Saved'); ch.sendcontrol('q'); ch.expect(pexpect.EOF)
         finally: ch.close(force=True)
         with zipfile.ZipFile(self.file) as z: root=ET.fromstring(z.read('styles.xml'))
         name=next(x for x in root.iter(ST+'style') if x.get(ST+'name')=='Money').get(ST+'data-style-name')
@@ -1281,15 +1281,43 @@ class Oddsheet(unittest.TestCase):
         try:
             ch.expect_exact('Style: Money + direct')
             ch.send('\x1bm'); ch.send('n'); ch.expect_exact('Manage named cell styles')
-            ch.send('\x1b[B'*3+'\r'); ch.expect_exact('Duplicate style'); ch.send('\r')
+            ch.send('d')
             ch.expect_exact('New style name:'); ch.send('CopyMoney\r'); ch.expect_exact('Named style updated')
-            ch.send('\x1bm'); ch.send('s'); ch.expect_exact('Cell Style - choose named style'); ch.send('\x1b[B\r')
+            ch.send('\x1b'); ch.expect_exact('Style: Money + direct'); ch.send('\x1bm'); ch.send('s'); ch.expect_exact('Cell Style - choose named style'); ch.send('\x1b[B\r')
             ch.expect_exact('Style: CopyMoney'); ch.sendcontrol('s'); ch.expect_exact('Saved'); ch.sendcontrol('q'); ch.expect(pexpect.EOF)
         finally: ch.close(force=True)
         with zipfile.ZipFile(self.file) as z: root=ET.fromstring(z.read('styles.xml'))
         styles={x.get(ST+'name'):x for x in root.iter(ST+'style')}
         self.assertEqual(styles['Money'].get(ST+'data-style-name'),styles['CopyMoney'].get(ST+'data-style-name'))
         self.assertEqual(next(ET.fromstring(self.xml()).iter('{'+TAB+'}table-cell')).get('{'+TAB+'}style-name'),'CopyMoney')
+
+    def test_general_format_preserves_other_properties(self):
+        import pexpect
+        ST='{urn:oasis:names:tc:opendocument:xmlns:style:1.0}'
+        NUM='{urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0}'
+        self.run_sheet('--set','A1','1234.567','--new-style','Money','-', '--edit-style','Money','currency=2', '--format','A1','style=Money','--format','A1','bold','--format','A1','general','--save')
+        root=ET.fromstring(self.xml())
+        cell=next(root.iter('{'+TAB+'}table-cell'))
+        style=next(x for x in root.iter(ST+'style') if x.get(ST+'name')==cell.get('{'+TAB+'}style-name'))
+        self.assertEqual(style.get(ST+'parent-style-name'),'Money')
+        self.assertEqual(style.find(ST+'text-properties').get('{urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0}font-weight'),'bold')
+        data=next(x for x in root.iter(NUM+'number-style') if x.get(ST+'name')==style.get(ST+'data-style-name'))
+        self.assertIsNone(data.find(NUM+'number').get(NUM+'decimal-places'))
+        ch=pexpect.spawn(str(EXE),[str(self.file)],encoding='utf-8',timeout=5,dimensions=(24,100))
+        try:
+            ch.expect_exact('1234.567'); ch.sendcontrol('q'); ch.expect(pexpect.EOF)
+        finally: ch.close(force=True)
+
+    def test_visual_span_selection(self):
+        import pexpect
+        self.run_sheet('--set','A1','abcdef','--save')
+        ch=pexpect.spawn(str(EXE),[str(self.file)],encoding='utf-8',timeout=5,dimensions=(24,100))
+        try:
+            ch.expect_exact('abcdef'); ch.send('\x1bm'); ch.send('t'); ch.expect_exact('Format text span - select characters')
+            ch.send('\x1b[C \x1b[C\x1b[C'); ch.expect_exact('Characters 2-4 of 6'); ch.send('\r'); ch.expect_exact('Format characters 2-4'); ch.send('\r'); ch.expect_exact('Text span formatted'); ch.sendcontrol('s'); ch.expect_exact('Saved'); ch.sendcontrol('q'); ch.expect(pexpect.EOF)
+        finally: ch.close(force=True)
+        root=ET.fromstring(self.xml())
+        self.assertIn('bcd',[x.text for x in root.iter('{'+TXT+'}span')])
 
     def test_mouse_tabs_and_sheet_positions(self):
         import pexpect

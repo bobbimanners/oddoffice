@@ -424,6 +424,11 @@ int number_display(Book *b, int sh, int row, int col, double value, Buf *out)
                     N("decimal-replacement")))
                 goto fail;
             v = xml_attr(q, N("decimal-places"));
+            /* No fixed precision in a plain number style: use the normal
+             * numeric renderer instead of rounding to zero decimal places. */
+            if (!v && !strcmp(kind, N("number-style")) && q->next == NO_NODE && i == n->first &&
+                !xml_attr(q, N("grouping")) && !xml_attr(q, N("min-decimal-places")) &&
+                (!xml_attr(q, N("min-integer-digits")) || !strcmp(xml_attr(q, N("min-integer-digits")), "1"))) goto fail;
             dec = v ? atoi(v) : 0;
             v = xml_attr(q, N("min-decimal-places"));
             if (v && atoi(v) != dec)
