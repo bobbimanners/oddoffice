@@ -83,7 +83,7 @@ static int mouse_on;
 /* Enable or disable terminal mouse reporting without redundant escape sequences. */
 static void mouse_mode(int on)
 {
-    const char *s = on ? "\033[?1000h\033[?1002h\033[?1006h" : "\033[?1006l\033[?1002l\033[?1000l";
+    const char *s = appearance_mouse_sequence(on, 1);
     if (on != mouse_on) {
         write(1, s, strlen(s));
         mouse_on = on;
@@ -93,11 +93,7 @@ static void mouse_mode(int on)
 /* Choose mouse reporting from preferences and the terminal type. */
 static void configure_mouse(Editor *editor)
 {
-    const char *t = getenv("TERM");
-    int auto_on = t && (strstr(t, "xterm") || strstr(t, "rxvt") || strstr(t, "screen") || strstr(t, "tmux") ||
-        strstr(t,
-            "kitty") || strstr(t, "alacritty") || strstr(t, "foot"));
-    mouse_mode(editor->cfg.mouse == 1 || (editor->cfg.mouse == 0 && auto_on));
+    mouse_mode(appearance_mouse_enabled(editor->cfg.mouse));
 }
 
 /* Decode a terminal mouse report into the shared event structure. */
@@ -1196,7 +1192,11 @@ static void render(Editor *editor)
         editor->top = cl - height + 1;
     str(&out, "\033[?25l");
     color(editor, &buffer, C_BAR);
-    str(&buffer, "\033[2K Oddtext 0.9.9pl7 ");
+    str(&buffer, "\033[2K ");
+    color(editor, &buffer, C_APP_NAME);
+    str(&buffer, "Oddtext 0.9.9pl7");
+    color(editor, &buffer, C_BAR);
+    str(&buffer, " ");
     str(&buffer, editor->d->plain ? (doc_text_loss(editor->d) ? "[TXT+fmt] " : "[TXT] ") : "[ODT] ");
     if (editor->d->file) {
         const char *s = strrchr(editor->d->file, '/');
@@ -9135,7 +9135,7 @@ done:
 /* Explicit three-way choice: OK discards, Save preserves, Cancel stays. */
 static int confirm_changes(Editor *editor)
 {
-    const char *labels[] = {"[ OK ]", "[ Save ]", "[ Cancel ]"};
+    const char *labels[] = {"[ Discard ]", "[ Save ]", "[ Cancel ]"};
     int selected = 2, result = 2;
     if (editor->rev == editor->saved)
         return 1;
@@ -9160,13 +9160,13 @@ static int confirm_changes(Editor *editor)
         fmt(&out, "\033[%d;%dH", y + 1, x + 2);
         safe_text(editor, &out, "Unsaved changes.", w - 4);
         fmt(&out, "\033[%d;%dH", y + 2, x + 2);
-        safe_text(editor, &out, "OK discards; Save saves.", w - 4);
+        safe_text(editor, &out, "Discard changes or save them.", w - 4);
         /* Compact buttons also fit the minimum supported terminal width. */
         bx = x + 1;
         for (i = 0; i < 3; i++) {
-            const char *label = w < 30 ? (i == 0 ? "[OK]" : i == 1 ? "[Save]" : "[Cancel]") : labels[i];
+            const char *label = w < 30 ? (i == 0 ? "[No]" : i == 1 ? "[Save]" : "[Cancel]") : labels[i];
             fmt(&out, "\033[%d;%dH", y + 3, bx);
-            color(editor, &out, i == selected ? C_MENU_SEL : C_MENU);
+            color(editor, &out, i == selected ? C_BUTTON_SEL : C_BUTTON);
             str(&out, label);
             bx += strlen(label) + 1;
         }
@@ -9187,7 +9187,7 @@ static int confirm_changes(Editor *editor)
             selected = (selected + 1) % 3;
         else if (k == K_BTAB || k == K_LEFT || k == K_UP)
             selected = (selected + 2) % 3;
-        else if (k == 'o' || k == 'O' || k == 'n' || k == 'N') {
+        else if (k == 'd' || k == 'D' || k == 'o' || k == 'O' || k == 'n' || k == 'N') {
             result = 0;
             break;
         } else if (k == 's' || k == 'S' || k == 'y' || k == 'Y') {

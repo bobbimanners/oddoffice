@@ -1,7 +1,12 @@
 #ifndef ODD_APPEARANCE_H
 #define ODD_APPEARANCE_H
-#include "odf.h"
-enum { C_NORMAL, C_BAR, C_ACCENT, C_DIM, C_SELECT, C_MENU, C_HOT, C_DISABLED, C_MENU_SEL, C_COUNT};
+#include "bytebuf.h"
+enum { C_NORMAL, C_BAR, C_ACCENT, C_DIM, C_SELECT, C_MENU, C_HOT, C_DISABLED, C_MENU_SEL,
+    /* Extended shared roles for calendars, modals and underlined menus. */
+    C_DIALOG_HIGHLIGHT, C_WEEKEND, C_WEEKEND_HEAD, C_DIALOG, C_DIALOG_HEAD,
+    C_DIALOG_BORDER, C_BUTTON, C_BUTTON_SEL, C_DIALOG_ACCENT, C_DIALOG_DIM,
+    C_DIALOG_SEL, C_WEEKEND_GRID, C_PULL_SEL, C_PULL_HOT, C_PULL_HOT_SEL,
+    C_PULL_BORDER, C_APP_NAME, C_COUNT};
 typedef struct {
     const char *id, *label, *sgr[C_COUNT];
 } Theme;
@@ -11,6 +16,9 @@ extern const int theme_count;
 extern const char *border_names[BORDER_COUNT];
 int appearance_theme(const char *id);
 int appearance_mode(int preferred, int unicode_ok);
+/* Common mouse preference and reporting policy; drag tracking is optional. */
+int appearance_mouse_enabled(int preference);
+const char *appearance_mouse_sequence(int on, int drag);
 const char *appearance_glyph(char ch, int mode);
 void appearance_art(Buf *out, int mode, char ch, int n);
 /* Session-local choice. The callers apply it only on acceptance. */

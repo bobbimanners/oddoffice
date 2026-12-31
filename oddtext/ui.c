@@ -1,3 +1,4 @@
+#include "../common/suite.h"
 /* Command definitions, key bindings, terminal themes and configuration. */
 #include "oddtext.h"
 #include "ui.h"
@@ -342,7 +343,8 @@ void ui_load(UiConfig *config)
     const char *path = getenv("ODDTEXT_CONFIG"), *home = getenv("HOME");
     FILE *stream;
     char line[1024];
-    int line_number = 0;
+    int line_number = 0, pass;
+    char shared[4096];
     ui_defaults(config);
     if (path && *path)
         snprintf(config->path, sizeof config->path, "%s", path);
@@ -350,12 +352,14 @@ void ui_load(UiConfig *config)
         snprintf(config->path, sizeof config->path, "%s/.oddtextrc", home);
     else
         strcpy(config->path, ".oddtextrc");
-    stream = fopen(config->path, "r");
+    suite_config_path(shared, sizeof shared);
+    for (pass = 0; pass < 2; pass++) {
+    line_number = 0;
+    stream = fopen(pass ? config->path : shared, "r");
     if (!stream) {
-        if (errno != ENOENT)
+        if (pass && errno != ENOENT)
             snprintf(config->warning, sizeof config->warning, "Cannot read preferences: %s", strerror(errno));
-        autosave_override(config);
-        return;
+        continue;
     }
     while (fgets(line, sizeof line, stream)) {
         char *s = trim(line), *v;
@@ -423,11 +427,12 @@ void ui_load(UiConfig *config)
                     }
             }
         }
-        if (!ok && !*config->warning)
+        if (pass && !ok && !*config->warning)
             snprintf(config->warning, sizeof config->warning, "Preferences line %d ignored (invalid setting)",
                 line_number);
     }
     fclose(stream);
+    }
     autosave_override(config);
 }
 

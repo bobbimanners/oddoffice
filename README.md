@@ -1,16 +1,21 @@
 # Oddoffice
 
-**A small, native OpenDocument office suite for the terminal.**
+**A small, native office suite for the terminal.**
 
-Oddoffice is a pair of independent, keyboard-first applications for doing real
+Oddoffice is a collection of four independent, keyboard-first applications for doing real
 work on everything from a 486 running Linux to a modern computer. They edit
-ordinary OpenDocument files directly, without a graphical desktop, an office
+ordinary OpenDocument, iCalendar and Markdown files directly, without a graphical desktop, an office
 suite runtime, or an Internet connection.
 
 - **Oddtext** — a structure-first word processor for OpenDocument Text (ODT),
   with named styles, document structure and native typesetting.
 - **Oddsheet** — an OpenDocument Spreadsheet (ODS) editor with formulas, cell
   styles, sorting, filtering, CSV interchange and native printing.
+- **Oddcal** — a local iCalendar client with seven views, recurring events,
+  timezone selection, event history, undo, advanced search and a scriptable CLI.
+  Synchronisation with Google Calendar or other CalDAV services is delegated to vdirsyncer.
+- **Oddjob** — a lightweight Markdown notebook and checklist manager, with
+  editable notes, metadata, tags and hierarchical tasks.
 
 ## A little manifesto
 
@@ -40,6 +45,8 @@ The personal computer ought to be personal again.
 | --- | --- | --- |
 | **Oddtext** | [README](oddtext/README.md) | [Oddtext User's Guide (ODT)](oddtext/Oddtext-0.9.9pl4-User-Manual.odt) |
 | **Oddsheet** | [README](oddsheet/README.md) | [Oddsheet User's Guide (ODT)](oddsheet/Oddsheet-Users-Guide.odt) |
+| **Oddcal** | [README](oddcal/README.md) | See README |
+| **Oddjob** | [README](oddjob/README.md) | See README |
 
 The manuals are themselves native OpenDocument files, and can be read and
 edited in Oddtext.
@@ -48,7 +55,7 @@ edited in Oddtext.
 
 Oddoffice uses portable GNU89 C, POSIX interfaces and ANSI terminal escape
 sequences. It has no curses, X11 or GUI toolkit dependency. Oddtext links
-against libc; Oddsheet also uses libm. Both use the standard `zip` and
+against libc; Oddsheet also uses libm. The two OpenDocument applications use the standard `zip` and
 `unzip` utilities to work with OpenDocument packages.
 
 On Debian or Ubuntu, for example:
@@ -63,20 +70,70 @@ From the repository root:
 ```sh
 ./oddtext/oddtext document.odt
 ./oddsheet/oddsheet workbook.ods
+./oddcal/oddcal
+./oddjob/oddjob
 ```
 
-Use `make oddtext` or `make oddsheet` to build just one application, or build
-from its own subdirectory. `make install` installs both executables under
+Use `make oddtext`, `make oddsheet`, `make oddcal` or `make oddjob` to build just one application, or build
+from its own subdirectory. `make install` installs all four executables under
 `/usr/local/bin` by default (`PREFIX` and `DESTDIR` are configurable).
 
 Optional external tools include Ghostscript (`ps2pdf`) for PDF export,
 `gv` or another PostScript viewer, and a print spooler such as `lpr`.
 An 80×25 ANSI terminal is a good starting point.
 
+## Shared appearance and keyboard configuration
+
+The four programs compile a common palette, line-drawing chooser, mouse
+policy and suite preference helper directly into their independent binaries.
+The Classic theme uses a yellow application identifier and yellow selected
+confirmation buttons. Oddtext and Oddsheet retain mouse drag selection;
+Oddcal and Oddjob use click-only reporting.
+
+Each program starts with built-in defaults, reads `~/.oddofficerc`, then reads
+its own `~/.oddtextrc`, `~/.oddsheetrc`, `~/.oddcalrc` or `~/.oddjobrc`.
+The last valid assignment wins. Existing personal configurations remain valid.
+`ODDOFFICE_CONFIG` and the four corresponding application variables
+(`ODDTEXT_CONFIG`, `ODDSHEET_CONFIG`, `ODDCAL_CONFIG`, `ODDJOB_CONFIG`)
+may select alternative files. Copy [oddofficerc.example](oddofficerc.example)
+to get started; no configuration is required to run the programs.
+
+| Common action | Primary shortcut |
+| --- | --- |
+| New | Ctrl-N |
+| Quit | Alt-Q / Ctrl-Q |
+| Menu | Alt-; |
+| Search | Ctrl-F |
+| Help | F1 |
+| Refresh display | Ctrl-L |
+| Undo (where supported) | Ctrl-Z |
+| Cut / Copy / Paste (where supported) | Ctrl-X / Ctrl-C / Ctrl-V |
+
+Use `bind.action = Alt-X, F8` to replace that action's shortcuts, or
+`bind.action = none` to unbind it. A newly assigned shortcut removes it from
+any other action; later bindings take precedence. Application-specific actions
+that are unknown to other applications are ignored in the shared file.
+`bind.new` is an alias for Oddsheet's `bind.new-workbook`.
+Legacy shortcuts remain available unless explicitly replaced. F10, in
+particular, retains its existing application-specific meaning.
+Modal dialogs and text entry retain their contextual keyboard controls.
+Oddcal also uses its historical single-letter commands, as does Oddjob.
+Menu accelerators operate independently of globally bound shortcuts.
+
+Run any executable with `--default-config` to print a template or
+`--keybindings` to inspect the effective settings and supported action names.
+Application-specific bindings and settings may be placed in the corresponding
+local RC file. Oddjob saves appearance changes to its own RC; the other apps'
+existing appearance persistence behaviour is preserved. Edit the shared RC
+to set a suite-wide preference. Restart the program (or use Reload
+preferences where available) after changing it.
+
 ## Source organisation
 
 - `oddtext/` — word processing, document structure, styles and typesetting.
 - `oddsheet/` — spreadsheet model, formula evaluation, grid and printing.
+- `oddcal/` — local iCalendar data, recurrence, timezone and event operations.
+- `oddjob/` — local Markdown notes and checklists.
 - `common/` — shared XML, ZIP, text, terminal appearance and other small
   utilities.
 
@@ -87,7 +144,7 @@ The source targets older Linux systems as well as current ones, with particular
 attention to modest memory requirements and responsive terminal redraws.
 Use `make test` to run the regression suites (Python 3 and pexpect required).
 
-Oddoffice is not intended to be a complete replacement for LibreOffice.
+Oddoffice is not intended to be a complete replacement for LibreOffice or a hosted calendar service.
 The individual application documentation describes supported features,
 limitations and interoperability in more detail.
 

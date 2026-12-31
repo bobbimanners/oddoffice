@@ -1,0 +1,8 @@
+*.o
+__pycache__/
+*.pyc
+/oddtext/oddtext
+/oddtext/tests/xml_probe
+/oddsheet/oddsheet
+/oddcal/oddcal
+/oddjob/oddjob

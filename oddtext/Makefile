@@ -5,14 +5,14 @@ CPPFLAGS ?=
 INCLUDES = -I. -I../common
 LDFLAGS ?=
 LDLIBS ?=
-OBJ = main.o util.o document.o package.o editor.o format.o tree.o structure.o table.o ui.o filelist.o recovery.o postscript.o print.o psimage.o export.o diagnostics.o spell.o tabs.o clipboard.o imageedit.o buffer.o xmltree.o xmlparse.o zip.o printcmd.o appearance.o
+OBJ = main.o util.o document.o package.o editor.o format.o tree.o structure.o table.o ui.o filelist.o recovery.o postscript.o print.o psimage.o export.o diagnostics.o spell.o tabs.o clipboard.o imageedit.o buffer.o xmltree.o xmlparse.o zip.o printcmd.o appearance.o suite.o
 PREFIX ?= /usr/local
 all: oddtext
 oddtext: $(OBJ)
 	$(CC) $(LDFLAGS) -o $@ $(OBJ) $(LDLIBS)
-%.o: %.c ../common/appearance.h oddtext.h ui.h filelist.h ../common/odf.h ../common/keys.h ../common/odfzip.h
+%.o: %.c ../common/appearance.h ../common/suite.h ../common/bytebuf.h oddtext.h ui.h filelist.h ../common/odf.h ../common/keys.h ../common/odfzip.h
 	$(CC) $(CPPFLAGS) $(INCLUDES) $(CFLAGS) $(CSTD) -c -o $@ $<
-buffer.o xmltree.o xmlparse.o zip.o printcmd.o appearance.o: %.o: ../common/%.c ../common/appearance.h ../common/odf.h ../common/odfzip.h
+buffer.o xmltree.o xmlparse.o zip.o printcmd.o appearance.o suite.o: %.o: ../common/%.c ../common/appearance.h ../common/suite.h ../common/bytebuf.h ../common/odf.h ../common/odfzip.h
 	$(CC) $(CPPFLAGS) $(INCLUDES) $(CFLAGS) $(CSTD) -c -o $@ $<
 postscript.o: psmetrics.h psimage.h imageedit.h
 psimage.o: psimage.h

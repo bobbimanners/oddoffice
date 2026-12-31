@@ -27,16 +27,11 @@
 #define NS_MAN "urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"
 #define MAX_XML (32u*1024u*1024u)
 /* Growable, NUL-terminated byte buffer: n excludes the terminator. */
-typedef struct {
-    char *s;
-    size_t n, cap;
-} Buf;
+#include "bytebuf.h"
 void *xmalloc(size_t n);
 void *xrealloc(void *p, size_t n);
 char *xs(const char *s);
 char *xn(const char *s, size_t n);
-void add(Buf *b, const char *s, size_t n);
-void str(Buf *b, const char *s);
 void fmt(Buf *b, const char *f, ...);
 void utfput(Buf *b, uint32_t ch);
 uint32_t utfget(const char *s, size_t n, size_t *i);

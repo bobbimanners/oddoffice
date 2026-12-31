@@ -1,3 +1,4 @@
+#include "../common/suite.h"
 /* Small ANSI terminal spreadsheet. No curses or GUI dependencies. */
 #include "sheet.h"
 #include "keys.h"
@@ -141,7 +142,7 @@ static int raw_on, mouse_on, mx, my, mb, mrelease;
 static void mouse_mode(int on)
 {
     if (on != mouse_on) {
-        fputs(on ? "\033[?1000h\033[?1002h\033[?1006h" : "\033[?1006l\033[?1002l\033[?1000l", stdout);
+        fputs(appearance_mouse_sequence(on, 1), stdout);
         mouse_on = on;
     }
 }
@@ -969,8 +970,9 @@ static void redraw_active(View *v, int active)
     printf("\033[?25l\033[H");
     line(1);
     colour(C_BAR);
-    fmt(&text, " Oddsheet 0.9pl9  %s%s", v->b->path ? v->b->path : "Untitled", v->b->dirty ? " *" : "");
-    print_text(text.s, v->cols, 1, 0);
+    fputc(' ', stdout); colour(C_APP_NAME); fputs("Oddsheet 0.9pl9", stdout); colour(C_BAR);
+    fmt(&text, "  %s%s", v->b->path ? v->b->path : "Untitled", v->b->dirty ? " *" : "");
+    print_text(text.s, v->cols - 16, 1, 0);
     free(text.s);
     memset(&text, 0, sizeof text);
     printf("\033[0m");
@@ -2684,18 +2686,22 @@ static void preferences(void)
     const char *path = getenv("ODDSHEET_CONFIG"), *home = getenv("HOME");
     char file[4096], linebuf[1024], *p, *q, *end;
     FILE *f;
-    int i, n = 0, ok;
+    int i, n = 0, ok, pass;
+    char shared[4096];
     long val;
     preference_defaults();
     if (!path || !*path) {
         snprintf(file, sizeof file, "%s/.oddsheetrc", home ? home : ".");
         path = file;
     }
-    f = fopen(path, "r");
+    suite_config_path(shared, sizeof shared);
+    for (pass = 0; pass < 2; pass++) {
+    n = 0;
+    f = fopen(pass ? path : shared, "r");
     if (!f) {
-        if (errno != ENOENT)
+        if (pass && errno != ENOENT)
             snprintf(config_warning, sizeof config_warning, "Cannot read preferences: %s", strerror(errno));
-        return;
+        continue;
     }
     while (fgets(linebuf, sizeof linebuf, f)) {
         n++;
@@ -2742,10 +2748,11 @@ static void preferences(void)
                     ok = set_binding(i, q);
             }
         }
-        if (!ok)
+        if (pass && !ok)
             snprintf(config_warning, sizeof config_warning, "Invalid preference on line %d", n);
     }
     fclose(f);
+    }
 }
 
 static void key_name(int k, char *out, size_t cap)
@@ -2793,9 +2800,7 @@ static void print_config(int effective)
 
 static void configure_mouse(void)
 {
-    const char *t = getenv("TERM");
-    mouse_mode(mouse_pref == 1 || (mouse_pref == 0 && t && (strstr(t, "xterm") || strstr(t, "screen") || strstr(t,
-                    "tmux") || strstr(t, "rxvt"))));
+    mouse_mode(appearance_mouse_enabled(mouse_pref));
 }
 
 static void binding_label(int action, char *out, size_t cap)
@@ -3128,7 +3133,7 @@ static int confirm(View *v, const char *title, const char *message, int save)
     int at = save ? 2 : 1, n = save ? 3 : 2, w, x, y, i, k, bx, starts[3], ends[3], oldrows = 0, oldcols = 0,
         fresh;
     const char *labels[3];
-    labels[0] = "[ OK ]";
+    labels[0] = save ? "[ Discard ]" : "[ OK ]";
     labels[1] = save ? "[ Save ]" : "[ Cancel ]";
     labels[2] = "[ Cancel ]";
     for (; ;) {
@@ -3164,7 +3169,7 @@ static int confirm(View *v, const char *title, const char *message, int save)
         for (i = 0; i < n; i++) {
             starts[i] = bx;
             printf("\033[%d;%dH", y + 3, bx);
-            colour(i == at ? C_MENU_SEL : C_MENU);
+            colour(i == at ? C_BUTTON_SEL : C_BUTTON);
             fputs(labels[i], stdout);
             bx += strlen(labels[i]);
             ends[i] = bx;
@@ -4154,7 +4159,7 @@ static int open_view(View *v, int fresh)
     if (!fresh && (!file_picker(v, "Open ODS workbook: ", path, sizeof path, 3, 0) || !*path))
         return 0;
     if (v->b->dirty) {
-        k = confirm(v, "Unsaved changes.", "OK discards; Save saves.", 1);
+        k = confirm(v, "Unsaved changes.", "Discard changes or save them.", 1);
         if (k == 2)
             return 0;
         if (k == 1) {
@@ -5291,7 +5296,7 @@ static int interactive(Book *b)
             break;
         case CTRL('q'):
             if (b->dirty) {
-                k = confirm(&v, "Unsaved changes.", "OK discards; Save saves.", 1);
+                k = confirm(&v, "Unsaved changes.", "Discard changes or save them.", 1);
                 if (k == 1) {
                     if (save_view(&v)) {
                         recovery_clear();

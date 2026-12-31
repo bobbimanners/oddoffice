@@ -1,0 +1,22 @@
+# Copy to ~/.oddofficerc if desired. Application RC files override this.
+theme = classic
+borders = auto
+mouse = auto
+
+# Common defaults are already built in; uncomment to REPLACE all aliases.
+# bind.new = Ctrl-N
+# bind.quit = Alt-Q, Ctrl-Q
+# bind.menu = Alt-;
+# bind.find = Ctrl-F, F3
+# bind.help = F1
+# bind.redraw = Ctrl-L
+# bind.undo = Ctrl-Z
+# bind.cut = Ctrl-X
+# bind.copy = Ctrl-C
+# bind.paste = Ctrl-V
+#
+# Example: bind.find = Alt-Z
+# Example: bind.help = none
+#
+# Local data paths, calendar colour rules, etc. belong in app-specific RCs.
+# Run each program --keybindings for its effective configuration.

@@ -2,6 +2,9 @@
 #include "appearance.h"
 #include "keys.h"
 #include <strings.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #define S(x) "\033[" x "m"
 const Theme themes[] = {
     {
@@ -16,13 +19,57 @@ const Theme themes[] = {
             S("0;30;46"),
             S("0;1;34;46"),
             S("0;34;46"),
-            S("0;1;37;44")
+            S("0;1;37;44"),
+            S("0;30;43"),
+            S("0;37;40"),
+            S("0;1;33;40"),
+            S("0;30;46"),
+            S("0;1;30;46"),
+            S("0;30;46"),
+            S("0;37;44"),
+            S("0;1;30;43"),
+            S("0;1;34;46"),
+            S("0;34;46"),
+            S("0;37;44"),
+            S("0;36;40"),
+            S("0;1;37;44"),
+            S("0;30;46;4"),
+            S("0;1;37;44;4"),
+            S("0;30;46"),
+            S("0;1;33;44")
         }
     },
     {
         "terminal",
         "Terminal defaults",
-        {S("0"), S("0;7"), S("0;36"), S("0;2"), S("0;7"), S("0;7"), S("0;1;7"), S("0;2;7"), S("0;1;4")}
+        {
+            S("0"),
+            S("0;7"),
+            S("0;36"),
+            S("0;2"),
+            S("0;7"),
+            S("0;7"),
+            S("0;1;7"),
+            S("0;2;7"),
+            S("0;1;4"),
+            S("0;30;43"),
+            S("0;37;40"),
+            S("0;1;33;40"),
+            S("0;30;47"),
+            S("0;1;30;46"),
+            S("0;30;46"),
+            S("0;37;44"),
+            S("0;30;43"),
+            S("0;1;34;47"),
+            S("0;34;47"),
+            S("0;30;46"),
+            S("0;36;40"),
+            S("0;1;4"),
+            S("0;7;4"),
+            S("0;1;4;4"),
+            S("0;7"),
+            S("0;1;33")
+        }
     },
     {
         "light",
@@ -36,7 +83,24 @@ const Theme themes[] = {
             S("0;37;44"),
             S("0;1;36;44"),
             S("0;2;37;44"),
-            S("0;30;46")
+            S("0;30;46"),
+            S("0;30;43"),
+            S("0;37;40"),
+            S("0;1;33;40"),
+            S("0;30;47"),
+            S("0;1;37;44"),
+            S("0;37;44"),
+            S("0;37;44"),
+            S("0;30;43"),
+            S("0;1;34;47"),
+            S("0;34;47"),
+            S("0;30;46"),
+            S("0;36;40"),
+            S("0;30;46"),
+            S("0;37;44;4"),
+            S("0;30;46;4"),
+            S("0;37;44"),
+            S("0;1;34;47")
         }
     },
     {
@@ -51,6 +115,23 @@ const Theme themes[] = {
             S("0;30;43"),
             S("0;1;30;43"),
             S("0;2;30;43"),
+            S("0;1;33;40"),
+            S("0;30;43"),
+            S("0;2;33;40"),
+            S("0;1;33;40"),
+            S("0;33;40"),
+            S("0;1;30;43"),
+            S("0;30;43"),
+            S("0;33;40;4"),
+            S("0;1;30;43"),
+            S("0;1;33;40"),
+            S("0;2;33;40"),
+            S("0;30;43"),
+            S("0;2;33;40"),
+            S("0;1;33;40"),
+            S("0;30;43;4"),
+            S("0;1;33;40;4"),
+            S("0;30;43"),
             S("0;1;33;40")
         }
     },
@@ -66,6 +147,23 @@ const Theme themes[] = {
             S("0;30;47"),
             S("0;1;30;47"),
             S("0;2;30;47"),
+            S("0;1;37;40"),
+            S("0;30;47"),
+            S("0;2;37;40"),
+            S("0;1;37;40"),
+            S("0;37;40"),
+            S("0;1;30;47"),
+            S("0;30;47"),
+            S("0;37;40;4"),
+            S("0;1;30;47"),
+            S("0;1;37;40"),
+            S("0;2;37;40"),
+            S("0;30;47"),
+            S("0;2;37;40"),
+            S("0;1;37;40"),
+            S("0;30;47;4"),
+            S("0;1;37;40;4"),
+            S("0;30;47"),
             S("0;1;37;40")
         }
     }
@@ -99,6 +197,22 @@ int appearance_mode(int preferred, int unicode_ok)
         strstr(t, "ansi") || strstr(t, "kitty") || strstr(t, "alacritty") || strstr(t, "foot"))
         return BORDER_VT100;
     return BORDER_ASCII;
+}
+
+int appearance_mouse_enabled(int preference)
+{
+    const char *t = getenv("TERM");
+    if (preference != 0)
+        return preference == 1;
+    return t && (strstr(t, "xterm") || strstr(t, "rxvt") || strstr(t, "screen") ||
+        strstr(t, "tmux") || strstr(t, "kitty") || strstr(t, "alacritty") || strstr(t, "foot"));
+}
+
+const char *appearance_mouse_sequence(int on, int drag)
+{
+    if (drag)
+        return on ? "\033[?1000h\033[?1002h\033[?1006h" : "\033[?1006l\033[?1002l\033[?1000l";
+    return on ? "\033[?1000h\033[?1006h" : "\033[?1006l\033[?1000l";
 }
 
 const char *appearance_glyph(char ch, int mode)
@@ -177,6 +291,13 @@ static void label(Buf *b, const char *s, int w, int pad)
             str(b, " ");
 }
 
+static void position(Buf *b, int y, int x)
+{
+    char s[48];
+    sprintf(s, "\033[%d;%dH", y, x);
+    str(b, s);
+}
+
 void appearance_draw(Appearance *a, Buf *b, int rows, int cols, int theme, int border, int unicode_ok)
 {
     int full, i, j, w, y, mode, count = a->is_border ? BORDER_COUNT : theme_count, preview;
@@ -213,32 +334,32 @@ void appearance_draw(Appearance *a, Buf *b, int rows, int cols, int theme, int b
         i = a->top + j;
         if (!full && a->drawn_top == a->top && i != a->selected && i != a->drawn_selected)
             continue;
-        fmt(b, "\033[%d;2H", a->first + j);
+        position(b, a->first + j, 2);
         paint(b, theme, i == a->selected ? C_SELECT : C_NORMAL);
         label(b, a->is_border ? border_names[i] : themes[i].label, w, 1);
     }
     if (preview && (full || a->drawn_border != border)) {
         y = rows - 4;
         mode = appearance_mode(border, unicode_ok);
-        fmt(b, "\033[%d;2H", y);
+        position(b, y, 2);
         paint(b, theme, C_MENU);
         appearance_art(b, mode, 'l', 1);
         appearance_art(b, mode, 'q', 1);
         str(b, " Preview ");
         appearance_art(b, mode, 'q', w - 12);
         appearance_art(b, mode, 'k', 1);
-        fmt(b, "\033[%d;2H", y + 1);
+        position(b, y + 1, 2);
         appearance_art(b, mode, 'x', 1);
         paint(b, theme, C_MENU);
         label(b, " Menu and dialog borders", w - 2, 1);
         appearance_art(b, mode, 'x', 1);
-        fmt(b, "\033[%d;2H", y + 2);
+        position(b, y + 2, 2);
         appearance_art(b, mode, 'm', 1);
         appearance_art(b, mode, 'q', w - 2);
         appearance_art(b, mode, 'j', 1);
     }
     if (full) {
-        fmt(b, "\033[%d;1H", rows);
+        position(b, rows, 1);
         paint(b, theme, C_BAR);
         str(b, "\033[2K ");
         label(b, "Up/Down or click   Enter apply   Esc cancel", cols - 2, 0);

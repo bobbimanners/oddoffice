@@ -1,15 +1,21 @@
-all: oddtext oddsheet
-oddtext:
-	$(MAKE) -C oddtext
-oddsheet:
-	$(MAKE) -C oddsheet
-test: oddtext oddsheet
+APPS = oddtext oddsheet oddcal oddjob
+all: $(APPS)
+$(APPS):
+	$(MAKE) -C $@
+test: all
 	$(MAKE) -C oddtext test
 	$(MAKE) -C oddsheet test
-install: oddtext oddsheet
+	$(MAKE) -C oddcal test
+	$(MAKE) -C oddjob test
+	python3 tests/test_suite.py
+install: all
 	$(MAKE) -C oddtext install
 	$(MAKE) -C oddsheet install
+	$(MAKE) -C oddcal install
+	$(MAKE) -C oddjob install
 clean:
 	$(MAKE) -C oddtext clean
 	$(MAKE) -C oddsheet clean
-.PHONY: all oddtext oddsheet test install clean
+	$(MAKE) -C oddcal clean
+	$(MAKE) -C oddjob clean
+.PHONY: all $(APPS) test install clean
