@@ -131,9 +131,49 @@ static int parse_key(const char *s)
 static int theme = 0, mouse_pref = 0, autosave = 60, borders = 0;
 static char config_warning[256];
 static char print_command[512] = "lpr %s", preview_command[512] = "gv %s";
+/* Render grid lines to a disposable byte buffer when caching.  The
+ * buffer contains only line contents, never a terminal cursor position. */
+static Buf *grid_output;
+
+static void grid_puts(const char *s)
+{
+    if (grid_output) str(grid_output, s);
+    else fputs(s, stdout);
+}
+
+static void grid_putc(int c)
+{
+    char ch = (char)c;
+    if (grid_output) add(grid_output, &ch, 1);
+    else putchar(c);
+}
+
+/* All grid format strings below emit at most a few dozen bytes. */
+static void grid_printf(const char *f, ...)
+{
+    va_list a;
+    char tmp[128];
+    int n;
+    va_start(a, f);
+    if (!grid_output) vprintf(f, a);
+    else {
+        n = vsnprintf(tmp, sizeof tmp, f, a);
+        if (n >= 0 && n < (int)sizeof tmp) add(grid_output, tmp, (size_t)n);
+        else if (n >= (int)sizeof tmp) {
+            char *large = xmalloc((size_t)n + 1);
+            va_end(a);
+            va_start(a, f);
+            vsnprintf(large, (size_t)n + 1, f, a);
+            add(grid_output, large, (size_t)n);
+            free(large);
+        }
+    }
+    va_end(a);
+}
+
 static void colour(int role)
 {
-    fputs(themes[theme].sgr[role], stdout);
+    grid_puts(themes[theme].sgr[role]);
 }
 
 #define WIDTH 14
@@ -494,12 +534,12 @@ static int print_text(const char *s, int width, int pad, int right)
     }
     if (pad && right)
         for (i = 0; i < (right == 2 ? (width - used) / 2 : width - used); i++)
-            putchar(' ');
+            grid_putc(' ');
     if (buf.s)
-        fputs(buf.s, stdout);
+        grid_puts(buf.s);
     if (pad && right != 1)
         for (i = 0; i < (right == 2 ? width - used - (width - used) / 2 : width - used); i++)
-            putchar(' ');
+            grid_putc(' ');
     free(buf.s);
     return used;
 }
@@ -519,14 +559,14 @@ static void art(char ch, int n)
     if (n <= 0)
         return;
     if (mode == BORDER_VT100) {
-        fputs("\033(0", stdout);
+        grid_puts("\033(0");
         while (n--)
-            putchar(ch);
-        fputs("\033(B", stdout);
+            grid_putc(ch);
+        grid_puts("\033(B");
     } else {
         u = appearance_glyph(ch, mode);
         while (n--)
-            fputs(u, stdout);
+            grid_puts(u);
     }
 }
 
@@ -652,32 +692,32 @@ static void paint(CellStyle *st, int sel, int formula)
 {
     colour(C_NORMAL);
     if (st->bold)
-        printf("\033[1m");
+        grid_puts("\033[1m");
     if (st->italic)
-        printf("\033[3m");
+        grid_puts("\033[3m");
     if (st->underline)
-        printf("\033[4m");
+        grid_puts("\033[4m");
     if (st->fg >= 0)
-        printf("\033[%dm", 30 + ansi_colour(st->fg));
+        grid_printf("\033[%dm", 30 + ansi_colour(st->fg));
     else if (formula) {
         colour(C_ACCENT);
         if (st->bold)
-            printf("\033[1m");
+            grid_puts("\033[1m");
         if (st->italic)
-            printf("\033[3m");
+            grid_puts("\033[3m");
         if (st->underline)
-            printf("\033[4m");
+            grid_puts("\033[4m");
     }
     if (st->bg >= 0)
-        printf("\033[%dm", 40 + ansi_colour(st->bg));
+        grid_printf("\033[%dm", 40 + ansi_colour(st->bg));
     if (sel) {
         colour(C_SELECT);
         if (st->bold)
-            printf("\033[1m");
+            grid_puts("\033[1m");
         if (st->italic)
-            printf("\033[3m");
+            grid_puts("\033[3m");
         if (st->underline)
-            printf("\033[4m");
+            grid_puts("\033[4m");
     }
 }
 
@@ -968,6 +1008,95 @@ static const char *named_ancestor(Book *b, const char *name, int *direct)
  * into neighbouring cells and selection can change that overflow. */
 static int cursor_repaint, previous_row;
 
+/* Cache complete physical lines of unselected rows. A selected row is
+ * always rendered normally: selection can change text overflow and merges.
+ * Cache entries own bytes only; they never retain XML or cell pointers.
+ * The direct-mapped cache is limited to 256 * 4096 bytes of retained data. */
+#define ROW_PAINT_SLOTS 256
+#define ROW_PAINT_LIMIT 4096
+
+typedef struct {
+    int row, sub, valid;
+    Buf bytes;
+} RowPaint;
+static RowPaint row_paint[ROW_PAINT_SLOTS];
+static Buf row_scratch;
+static unsigned long row_paint_generation;
+static int row_paint_sheet = -1;
+
+/* Numeric display strings are independent of viewport geometry. Keep a
+ * small, fixed-size cache for horizontal scrolls and selected rows too. */
+#define VALUE_PAINT_SLOTS 512
+#define VALUE_PAINT_LIMIT 256
+static struct {
+    int valid, row, col, ok;
+    double value;
+    char text[VALUE_PAINT_LIMIT];
+} value_paint[VALUE_PAINT_SLOTS];
+
+static int value_display(View *v, int row, int col, double value, Buf *out,
+    int enabled, int *hits)
+{
+    unsigned long key = (unsigned long)row * 65599u + (unsigned long)col;
+    int i = (int)(key & (VALUE_PAINT_SLOTS - 1)), ok;
+    if (!enabled)
+        return number_display(v->b, v->sh, row, col, value, out);
+    if (value_paint[i].valid && value_paint[i].row == row &&
+        value_paint[i].col == col &&
+        !memcmp(&value_paint[i].value, &value, sizeof value)) {
+        if (value_paint[i].ok) str(out, value_paint[i].text);
+        (*hits)++;
+        return value_paint[i].ok;
+    }
+    ok = number_display(v->b, v->sh, row, col, value, out);
+    if (out->n < VALUE_PAINT_LIMIT) {
+        value_paint[i].valid = 1;
+        value_paint[i].row = row;
+        value_paint[i].col = col;
+        value_paint[i].ok = ok;
+        memcpy(&value_paint[i].value, &value, sizeof value);
+        if (ok) memcpy(value_paint[i].text, out->s ? out->s : "", out->n + 1);
+    }
+    return ok;
+}
+
+static void value_paint_clear(void)
+{
+    int i;
+    for (i = 0; i < VALUE_PAINT_SLOTS; i++) value_paint[i].valid = 0;
+}
+
+static void row_paint_clear(void)
+{
+    int i;
+    for (i = 0; i < ROW_PAINT_SLOTS; i++)
+        row_paint[i].valid = 0;
+}
+
+static RowPaint *row_paint_slot(int row, int sub)
+{
+    unsigned long key = (unsigned long)row * 31u + (unsigned long)sub;
+    return &row_paint[key & (ROW_PAINT_SLOTS - 1)];
+}
+
+static void row_paint_finish(RowPaint *slot, int row, int sub)
+{
+    if (!slot) return;
+    grid_output = NULL;
+    if (row_scratch.n) fwrite(row_scratch.s, 1, row_scratch.n, stdout);
+    if (row_scratch.cap <= ROW_PAINT_LIMIT) {
+        Buf old = slot->bytes;
+        slot->bytes = row_scratch;
+        row_scratch = old;
+        slot->row = row;
+        slot->sub = sub;
+        slot->valid = 1;
+    } else {
+        free(row_scratch.s);
+        memset(&row_scratch, 0, sizeof row_scratch);
+    }
+}
+
 static void redraw_active(View *v, int active)
 {
     int i, j, nr, nc, r, c, w[MAX_VISIBLE], k, span, align, formula, sel, sub, h, total, vr, vc, offset, lines_n, msr, msc,
@@ -983,13 +1112,29 @@ static void redraw_active(View *v, int active)
     Buf formatted = {0};
     ProfileSample sample, phase;
     int partial = cursor_repaint && active == -1;
+    int navigation = partial, row_cache, rows_reused = 0, rows_rendered = 0, value_hits = 0;
+    int value_cache;
+    RowPaint *slot;
     int oldtop = v->top, oldleft = v->left, oldrows = v->rows, oldcols = v->cols;
     int oldfr = v->fr, oldfc = v->fc;
     const char *full = getenv("ODDSHEET_FULL_REDRAW");
     const char *nocache = getenv("ODDSHEET_NOCACHE");
+    const char *norowcache = getenv("ODDSHEET_NOROWCACHE");
     cursor_repaint = 0;
     if ((full && *full && strcmp(full, "0")) || (nocache && *nocache && strcmp(nocache, "0")))
-        partial = 0;
+        partial = navigation = 0;
+    row_cache = active == -1 && !v->selecting && !filtered(v) &&
+        !(full && *full && strcmp(full, "0")) &&
+        !(nocache && *nocache && strcmp(nocache, "0")) &&
+        !(norowcache && *norowcache && strcmp(norowcache, "0"));
+    value_cache = row_cache;
+    if (!navigation || !row_cache || row_paint_generation != xml_tree_generation ||
+        row_paint_sheet != v->sh) {
+        row_paint_clear();
+        value_paint_clear();
+    }
+    row_paint_generation = xml_tree_generation;
+    row_paint_sheet = v->sh;
     geometry_active = !(nocache && *nocache && strcmp(nocache, "0"));
     profile_start(&sample);
     profile_start(&phase);
@@ -1025,8 +1170,12 @@ static void redraw_active(View *v, int active)
         v->left++;
         nc = widths(v, w);
     }
-    if (oldleft != v->left || oldfc != v->fc)
+    if (oldleft != v->left || oldfc != v->fc) {
         memset(edge_memo, 0, sizeof edge_memo);
+        row_paint_clear();
+    }
+    if (oldrows != v->rows || oldcols != v->cols)
+        row_paint_clear();
     v->nhit = nc;
     for (j = 0; j < nc; j++)
         v->hitwidth[j] = w[j];
@@ -1131,17 +1280,29 @@ static void redraw_active(View *v, int active)
             bodyline = sub - (edges&1 ? 1 : 0);
             edge = bodyline < 0 ? 1 : bodyline >= bodyh ? 2 : 0;
             line(i + 5);
+            slot = row_cache && r != v->row ? row_paint_slot(r, sub) : NULL;
+            if (slot && slot->valid && slot->row == r && slot->sub == sub) {
+                fwrite(slot->bytes.s, 1, slot->bytes.n, stdout);
+                rows_reused++;
+                continue;
+            }
+            rows_rendered++;
+            if (slot) {
+                row_scratch.n = 0;
+                if (row_scratch.s) row_scratch.s[0] = 0;
+                grid_output = &row_scratch;
+            }
             colour(C_BAR);
             if (!bodyline)
-                printf("%7d", r + 1);
+                grid_printf("%7d", r + 1);
             else
-                printf("%7s", "");
+                grid_puts("       ");
             colour(C_NORMAL);
             if (nc && has_border(v->b, v->sh, r, v->hitcols[0],
                     edge == 1 ? NS_FO "|border-top" : edge == 2 ? NS_FO "|border-bottom" : NS_FO "|border-left"))
                 art(edge == 1 ? 'l' : edge == 2 ? 'm' : 'x', 1);
             else
-                putchar(' ');
+                grid_putc(' ');
             if (edge) {
                 for (j = 0; j < nc; j++) {
                     c = v->hitcols[j];
@@ -1160,9 +1321,10 @@ static void redraw_active(View *v, int active)
                                 edge == 1 ? NS_FO "|border-top" : NS_FO "|border-bottom"))
                             art(edge == 1 ? 'l' : 'm', 1);
                         else
-                            putchar(' ');
+                            grid_putc(' ');
                     }
                 }
+                row_paint_finish(slot, r, sub);
                 continue;
             }
             for (j = 0; j < nc; j++) {
@@ -1186,7 +1348,7 @@ static void redraw_active(View *v, int active)
                 if (!cell_covered(v->b, cell) && (formula || (type && (!strcmp(type, "float") || !strcmp(type,
                                     "currency") || !strcmp(type, "percentage") || !strcmp(type, "date") || !strcmp(type, "time")))) &&
                     formula_eval(v->b, v->sh, ar, c, &numeric, 0) == E_OK) {
-                    if (number_display(v->b, v->sh, ar, c, numeric, &formatted)) {
+                    if (value_display(v, ar, c, numeric, &formatted, value_cache, &value_hits)) {
                         free(text.s);
                         text = formatted;
                         memset(&formatted, 0, sizeof formatted);
@@ -1277,19 +1439,22 @@ static void redraw_active(View *v, int active)
                         has_border(v->b, v->sh, r, v->hitcols[k + 1], NS_FO "|border-left")))
                     art('x', 1);
                 else
-                    putchar(' ');
+                    grid_putc(' ');
                 j = k;
                 if (text.s) {
                     text.n = 0;
                     text.s[0] = 0;
                 }
             }
+            row_paint_finish(slot, r, sub);
         }
     }
     if (!partial)
         for (; i < nr; i++)
             line(i + 5);
     profile_end(&phase, "redraw_grid");
+    if (profile_log) fprintf(profile_log, "row_cache reused=%d rendered=%d value_hits=%d\n",
+        rows_reused, rows_rendered, value_hits);
     profile_start(&phase);
     free(segment.s);
     free(text.s);
@@ -5537,6 +5702,10 @@ static int interactive(Book *b)
 {
     View v;
     int k, done = 0, r, c, oldn, discard = 0, managing = 0;
+    int pending_key = -1, repeats, next_key;
+    const char *no_coalesce = getenv("ODDSHEET_NOCOALESCE");
+    const char *full_redraw = getenv("ODDSHEET_FULL_REDRAW");
+    const char *no_cache = getenv("ODDSHEET_NOCACHE");
     char selected_style[EDIT_MAX] = "";
     char buf[EDIT_MAX], search[EDIT_MAX];
     const char *p;
@@ -5556,16 +5725,33 @@ static int interactive(Book *b)
     snprintf(v.msg, sizeof v.msg, "%s", config_warning);
     offer_recovery(&v);
     while (!done && !stop) {
+        repeats = 1;
         if (managing) {
             k = manage_styles(&v, selected_style, sizeof selected_style);
             if (k == K_EOF) break;
             if (k == K_ESC) { managing = 0; continue; }
         } else {
             redraw(&v);
-            k = mapped_key(key());
+            if (pending_key != -1) {
+                k = mapped_key(pending_key);
+                pending_key = -1;
+            } else k = mapped_key(key());
             previous_row = v.row;
             cursor_repaint = !v.selecting && !filtered(&v) &&
                 (k == K_LEFT || k == K_RIGHT || k == K_UP || k == K_DOWN || k == '\t');
+            if (cursor_repaint && !(no_coalesce && *no_coalesce && strcmp(no_coalesce, "0")) &&
+                !(full_redraw && *full_redraw && strcmp(full_redraw, "0")) &&
+                !(no_cache && *no_cache && strcmp(no_cache, "0"))) {
+                while (repeats < 32) {
+                    next_key = key_wait(0);
+                    if (next_key == -1) break;
+                    if (mapped_key(next_key) != k) {
+                        pending_key = next_key;
+                        break;
+                    }
+                    repeats++;
+                }
+            }
         }
         v.msg[0] = 0;
         if (k == K_MOUSE)
@@ -6322,23 +6508,25 @@ static int interactive(Book *b)
                 break;
             }
         case K_LEFT:
-            if (v.col > 0)
-                v.col--;
+            while (repeats-- > 0 && v.col > 0) v.col--;
             break;
         case K_RIGHT:
         case '\t':
-            if (v.col < COLMAX - 1)
-                v.col++;
+            while (repeats-- > 0 && v.col < COLMAX - 1) v.col++;
             break;
         case K_UP:
-            r = visible_row(&v, v.row - 1, -1);
-            if (r >= 0)
+            while (repeats-- > 0) {
+                r = visible_row(&v, v.row - 1, -1);
+                if (r < 0) break;
                 v.row = r;
+            }
             break;
         case K_DOWN:
-            r = visible_row(&v, v.row + 1, 1);
-            if (r < ROWMAX)
+            while (repeats-- > 0) {
+                r = visible_row(&v, v.row + 1, 1);
+                if (r >= ROWMAX) break;
                 v.row = r;
+            }
             break;
         case K_HOME:
             v.col = 0;
@@ -6454,6 +6642,8 @@ static int interactive(Book *b)
     clear_filter(&v);
     free(v.places);
     free(v.tabs);
+    for (r = 0; r < ROW_PAINT_SLOTS; r++) free(row_paint[r].bytes.s);
+    free(row_scratch.s);
     clip_free(&v);
     hist_clear(&v.undo);
     hist_clear(&v.redo);
