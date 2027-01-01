@@ -414,6 +414,89 @@ static char *editable(EditForm *f, int field, int *cap)
     }
 }
 
+/* Shared civil-date selector. The input itself remains editable in
+ * callers. A click selects a day; OK commits, Esc leaves it unchanged. */
+static int datepicker(char *value, Date base, int allowblank)
+{
+    Date a = parsedate(value, base);
+    long day, first, cell, min = civil(sizeof(long) == 4 ? 1902 : 1600, 1, 1),
+        max = civil(sizeof(long) == 4 ? 2037 : 9999, 12, 31);
+    int y, x, w, h, yy, mm, dd, i, j, k, delta, gx, gy, okx, cancelx;
+    char line[80], num[8];
+    day = a.kind >= 0 ? a.day : base.day;
+    if (day < min || day > max) day = today().day;
+    while (!stopflag) {
+        box(&y, &x, &w, &h, "Choose date", 38, 15);
+        if (w < 25 || h < 12) return 0;
+        ymd(day, &yy, &mm, &dd);
+        gx = x + (w-21)/2;
+        gy = y + 3;
+        first = civil(yy, mm, 1);
+        first -= weekday(first);
+        snprintf(line, sizeof line, "%s %d", monthnames[mm-1], yy);
+        put(y+1, x+2, 3, C_BUTTON, "[<]");
+        put(y+1, x+6, w-12, C_ACCENT, line);
+        put(y+1, x+w-5, 3, C_BUTTON, "[>]");
+        put(y+2, gx, 21, C_ACCENT, "Mo Tu We Th Fr Sa Su");
+        for (i = 0; i < 6; i++)
+            for (j = 0; j < 7; j++) {
+                cell = first+i*7+j;
+                if (cell < civil(yy, mm, 1) || cell >= civil(yy, mm, monthdays(yy,mm))+1)
+                    strcpy(num, "  ");
+                else {
+                    int cy, cm, cd;
+                    ymd(cell, &cy, &cm, &cd);
+                    snprintf(num, sizeof num, "%2d", cd);
+                }
+                put(gy+i, gx+3*j, 3, cell == day ? C_SELECT : j >= 5 ? C_WEEKEND_HEAD : C_NORMAL, num);
+            }
+        daystr(day, line);
+        put(y+9, x+2, w-4, C_ACCENT, line);
+        if (h >= 14) put(y+h-3, x+2, w-4, C_DIM, "Arrows / PgUp / PgDn / T today");
+        okx = x+2; cancelx = x+9;
+        put(y+h-2, okx, 6, C_BUTTON, "[ OK ]");
+        put(y+h-2, cancelx, 10, C_BUTTON, "[ Cancel ]");
+        if (allowblank && w >= 32) put(y+h-2, x+20, 9, C_BUTTON, "[ Clear ]");
+        k = key();
+        if (k == 27 || k == 3 || k == 'c' || k == 'C') return 0;
+        if (allowblank && (k == 21 || k == 'n' || k == 'N')) { value[0] = 0; return 1; }
+        if (k == MOUSE) {
+            if (wheel()) k = wheel() < 0 ? PGUP : PGDN;
+            else if (leftclick()) {
+                if (my == y+1 && mx >= x+2 && mx < x+5) k = PGUP;
+                else if (my == y+1 && mx >= x+w-5 && mx < x+w-2) k = PGDN;
+                else if (my >= gy && my < gy+6 && mx >= gx && mx < gx+21) {
+                    cell = first+(my-gy)*7+(mx-gx)/3;
+                    if (cell >= civil(yy,mm,1) && cell < civil(yy,mm,monthdays(yy,mm))+1) day = cell;
+                    continue;
+                } else if (my == y+h-2 && mx >= okx && mx < okx+6) k = 13;
+                else if (my == y+h-2 && mx >= cancelx && mx < cancelx+10) return 0;
+                else if (allowblank && w >= 32 && my == y+h-2 && mx >= x+20 && mx < x+29) { value[0]=0; return 1; }
+                else continue;
+            }
+        }
+        if (k == 13 || k == 10 || k == 'o' || k == 'O') { daystr(day, value); return 1; }
+        if (k == LEFT) day--;
+        else if (k == RIGHT) day++;
+        else if (k == UP) day -= 7;
+        else if (k == DOWN) day += 7;
+        else if (k == 't' || k == 'T' || k == HOME) day = today().day;
+        else if (k == PGUP || k == PGDN || k == 'y' || k == 'Y') {
+            delta = k == PGUP ? -1 : k == PGDN ? 1 : k == 'y' ? 12 : -12;
+            mm += delta;
+            while (mm < 1) { mm += 12; yy--; }
+            while (mm > 12) { mm -= 12; yy++; }
+            if (dd > monthdays(yy, mm)) dd = monthdays(yy, mm);
+            day = civil(yy, mm, dd);
+        }
+        if (day < min) day = min;
+        if (day > max) day = max;
+    }
+    return 0;
+}
+
+static int datefield_edit(int f) { return f == EF_SD || f == EF_ED; }
+
 #include "repeat.inc"
 
 static const char *showfield(EditForm *f, int field, char *s, size_t n)
@@ -435,7 +518,7 @@ static const char *showfield(EditForm *f, int field, char *s, size_t n)
     case EF_EZ:
         return f->all_day ? "(all day)" : f->ez;
     case EF_REPEAT:
-        if (f->scope == SCOPE_ONE) return "Individual occurrence";
+        if (f->scope == SCOPE_ONE) return "Individual occurrence (Enter for recurrence options)";
         if (*f->rule) {
             Date start = parsedate(f->sd, today());
             if (start.kind < 0) start = today();
@@ -918,9 +1001,22 @@ static void editor_buttons(int y, int x, int w, int existing, int field, int *bx
 
 static int draft_calendar = -1;
 
-static void edit_mode(int ei, Event *draft, int duplicate)
+/* A rule belongs to the series, never to a detached occurrence. Offer
+ * the scope explicitly rather than leaving the Repeat field inspector-only. */
+static int repeat_scope(int allow_inspect)
 {
-    EditForm f;
+    const char *opts[] = { "Edit recurrence for entire series",
+        "Edit recurrence from this occurrence onward",
+        "Inspect recurrence relation", "Cancel" };
+    const char *editopts[] = { "Entire series", "This and following occurrences", "Cancel" };
+    int k = choose("Recurrence options", allow_inspect ? opts : editopts,
+        allow_inspect ? 4 : 3, 0);
+    return k == 0 ? SCOPE_ALL : k == 1 ? SCOPE_FOLLOWING : k == 2 && allow_inspect ? SCOPE_ONE : -1;
+}
+
+static void edit_mode_ex(int ei, Event *draft, int duplicate, int forced_scope, int open_repeat)
+{
+    EditForm f, initial;
     Event *e = draft ? draft : ei >= 0 ? &events[ei] : NULL;
     Date a, z, ad, rid;
     EventChange change;
@@ -946,7 +1042,7 @@ static void edit_mode(int ei, Event *draft, int duplicate)
         if (nlist && occ[list[sel]].event == ei)
             occday = occ[list[sel]].day;
         if (recurring_event(ei)) {
-            scope = recurrence_scope("Edit recurring event");
+            scope = forced_scope >= 0 ? forced_scope : recurrence_scope("Edit recurring event");
             if (scope < 0)
                 return;
             if (scope != SCOPE_ONE) {
@@ -1042,7 +1138,17 @@ static void edit_mode(int ei, Event *draft, int duplicate)
     }
     if (ei >= 0 && nlist && occ[list[sel]].event == ei)
         occday = occ[list[sel]].day;
+    initial = f;
     pos = (int) strlen(f.title);
+    if (open_repeat) {
+        field = EF_REPEAT;
+        pos = 0;
+        ad = formdate(f.sd, f.st, f.sz, f.all_day);
+        if (e && ad.kind == 2 && !strcmp(ad.zone, e->start.zone))
+            ad.tzref = e->start.tzref;
+        if (ad.kind >= 0)
+            repeatpicker(f.rule, ad, draft ? NULL : e, rid);
+    }
     while (!stopflag) {
         parent_w = 0;
         box(&y, &x, &w, &h, draft ? (duplicate ? "Duplicate event" : "New from template") : e ? (scope == SCOPE_ONE
@@ -1115,12 +1221,12 @@ static void edit_mode(int ei, Event *draft, int duplicate)
                 while (v[off] && ((unsigned char) v[off] & 192) == 128)
                     off++;
             }
-            put(r, vx, historyfield(i) && !disabled && w >= 55 ? vw - 13 : timefield(i) && !disabled && w >= 35
+            put(r, vx, historyfield(i) && !disabled && w >= 55 ? vw - 13 : (timefield(i) || datefield_edit(i)) && !disabled && w >= 35
                 ? vw - 11 : vw, i == field ? C_SELECT : disabled ? C_DIM : C_NORMAL, v + off);
             if (historyfield(i) && !disabled && w >= 55)
                 put(r, x + w - 15, 13, C_BUTTON, "[History ^F]");
-            if (timefield(i) && !disabled && w >= 35)
-                put(r, x + w - 13, 11, C_BUTTON, "[Pick time]");
+            if ((timefield(i) || datefield_edit(i)) && !disabled && w >= 35)
+                put(r, x + w - 13, 11, C_BUTTON, datefield_edit(i) ? "[Pick date]" : "[Pick time]");
             if (i == field && editable(&f, i, &cap) && !disabled) {
                 cy = r;
                 cx = vx + titlecells(v, off, pos);
@@ -1143,7 +1249,8 @@ static void edit_mode(int ei, Event *draft, int duplicate)
         snprintf(scratch, sizeof scratch, "%s", *localmsg ? localmsg : field == EF_ATTENDEES ? "Email or ATTENDEE property per line | Enter newline"
             : field == EF_REMINDERS ? (e && e->other_alarms ? "Minutes before start; other alarm types preserved" : "Minutes before start, comma separated (0 = at start)"
             ) : field == EF_LOCATION ? "Ctrl-F history | Enter newline | Tab | Ctrl-S save" : historyfield(field) ? "Ctrl-F history | Tab fields | Ctrl-S save | Esc"
-            : timefield(field) ? "Type time | Enter picker | Tab | Ctrl-S save" : multilinefield(field) ? "Enter newline | Tab fields | Ctrl-S save | Esc"
+            : datefield_edit(field) ? "Type date | Enter picker | Tab | Ctrl-S save" : timefield(field) ? "Type time | Enter picker | Tab | Ctrl-S save" : multilinefield(field) ? "Enter newline | Tab fields | Ctrl-S save | Esc"
+            : field == EF_REPEAT && scope == SCOPE_ONE ? "Enter: edit series recurrence or inspect | Ctrl-S save"
             : "Tab fields | Enter choose | Ctrl-S save | Esc");
         put(y + h - 3, x + 2, w - 4, C_DIM, scratch);
         put(y + h - 4, x + 2, w - 4, C_DIM, f.all_day ? "All-day end date inclusive." : "Blank end = default duration; zones are wall-clock.");
@@ -1182,7 +1289,7 @@ static void edit_mode(int ei, Event *draft, int duplicate)
                     && tw >= 24) || (!multilinefield(i) && w >= 55));
                 if (historyclick)
                     k = 6;
-                else if (timefield(i) && !f.all_day && w >= 35 && mx >= x + w - 13 && mx < x + w - 2)
+                else if ((datefield_edit(i) || (timefield(i) && !f.all_day)) && w >= 35 && mx >= x + w - 13 && mx < x + w - 2)
                     k = F2;
                 else if (shown[i] && my > fieldrow[i]) {
                     pos = titleclick(p, tw, scroll[i] + my - fieldrow[i] - 1, mx > x + 2 ? mx - x - 2 : 0);
@@ -1224,6 +1331,17 @@ static void edit_mode(int ei, Event *draft, int duplicate)
                     strcpy(f.ez, f.sz);
                 pos = (int) strlen(p);
                 anchor = -1;
+            }
+            continue;
+        }
+        if (datefield_edit(field) && (k == 13 || k == 10 || k == F2)) {
+            ad = parsedate(f.sd, today());
+            if (ad.kind < 0) { ad = today(); ad.day = focus; }
+            if (datepicker(field == EF_SD ? f.sd : f.ed, ad, field == EF_ED)) {
+                if (field == EF_ED) follow_date = 0;
+                else default_end(&f, follow_date, follow_time);
+                p = editable(&f, field, &cap);
+                pos = (int)strlen(p); anchor = -1;
             }
             continue;
         }
@@ -1316,7 +1434,7 @@ static void edit_mode(int ei, Event *draft, int duplicate)
                     if (refreshed >= 0) {
                         parent_w = 0;
                         rebuild_keep();
-                        edit_mode(ei, NULL, 0);
+                        edit_mode_ex(ei, NULL, 0, -1, 0);
                         return;
                     }
                 }
@@ -1401,7 +1519,17 @@ static void edit_mode(int ei, Event *draft, int duplicate)
             break;
         case EF_REPEAT:
             if (scope == SCOPE_ONE) {
-                recurrence_details(e, f.rule, rid);
+                int target_scope = repeat_scope(1);
+                if (target_scope == SCOPE_ONE)
+                    recurrence_details(e, f.rule, rid);
+                else if (target_scope >= 0) {
+                    if (memcmp(&f, &initial, sizeof f) &&
+                        !confirm("Switch recurrence scope? Unsaved occurrence edits will be discarded."))
+                        break;
+                    parent_w = 0;
+                    edit_mode_ex(original, NULL, 0, target_scope, 1);
+                    return;
+                }
                 break;
             }
             ad = formdate(f.sd, f.st, f.sz, f.all_day);
@@ -1432,6 +1560,24 @@ static void edit_mode(int ei, Event *draft, int duplicate)
     }
     parent_w = 0;
     strcpy(msg, "Event editing cancelled.");
+}
+
+static void edit_mode(int ei, Event *draft, int duplicate)
+{
+    edit_mode_ex(ei, draft, duplicate, -1, 0);
+}
+
+static void edit_recurrence(int ei)
+{
+    int scope = SCOPE_ALL, r = refresh_appointment(ei);
+    if (r < 0) { strcpy(msg, error); return; }
+    if (r > 0) rebuild_keep();
+    if (readonly || events[ei].unsafe || !cals[files[events[ei].file].calendar].writable) {
+        strcpy(msg, "Protected or read-only event.");
+        return;
+    }
+    if (recurring_event(ei)) scope = repeat_scope(0);
+    if (scope >= 0) edit_mode_ex(ei, NULL, 0, scope, 1);
 }
 
 static void edit(int ei)

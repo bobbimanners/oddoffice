@@ -1378,6 +1378,46 @@ static int match(Rule *r, Date a, long d)
     return at && (inlist(r->pos, r->npos, at) || inlist(r->pos, r->npos, at - n - 1));
 }
 
+/* Count scheduled RRULE slots (including DTSTART), not exceptions.
+ * Keep a bounded scan for sparse rules and never touch the active view. */
+int recurrence_preview(Date start, const char *rule, int *count, Date *last)
+{
+    Rule r = ruleparse(rule);
+    Date a = start;
+    long d, limit, maxday;
+    int n = 1;
+    *count = 0;
+    *last = start;
+    if (start.kind < 0 || r.bad || !r.freq || (!r.count && r.until.kind < 0))
+        return 0;
+    maxday = civil(sizeof(long) == 4 ? 2037 : 9999, 12, 31);
+    if (r.count && r.freq == 1 && !r.nwd && !r.nmd && !r.nmo && !r.npos) {
+        /* Arithmetic shortcut for simple daily rules, with overflow guard. */
+        if ((long)(r.count-1) > (maxday-start.day)/r.interval) return -1;
+        last->day += (long)(r.count-1)*r.interval;
+        *count = r.count;
+        return 1;
+    }
+    limit = start.day + 36600L;
+    if (limit > maxday) limit = maxday;
+    if (r.until.kind >= 0 && limit > r.until.day + 2) limit = r.until.day + 2;
+    if (r.count == 1) { *count = 1; return 1; }
+    for (d = start.day+1; d <= limit; d++) {
+        a.day = d;
+        if (r.until.kind >= 0 && (r.until.kind == 3 ? d > r.until.day :
+            (d >= r.until.day-2 && epoch(a) > epoch(r.until)))) {
+            *count = n;
+            return 1;
+        }
+        if (!match(&r, start, d)) continue;
+        n++;
+        *last = a;
+        if (r.count && n >= r.count) { *count = n; return 1; }
+    }
+    if (r.until.kind >= 0 && limit >= r.until.day+(r.until.kind == 3 ? 0 : 2)) { *count = n; return 1; }
+    return -1;
+}
+
 #include "vtimezone.inc"
 
 static int equaldate(Date a, Date b)

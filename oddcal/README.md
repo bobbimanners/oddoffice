@@ -284,8 +284,13 @@ The recurrence form shows the actual proposed RRULE. Its iCalendar data
 entry displays the stored master RRULE, DTSTART, EXDATE, RDATE and detached
 RECURRENCE-ID values (including cancelled exceptions), together with the
 selected original slot. Date lists are displayed in normalized form.
-For this-occurrence edits, the Repeat field opens the relation inspector
-directly; it cannot give an individual occurrence a new RRULE.
+Use Event > Edit recurrence to open the recurrence editor directly for an
+existing appointment. For a recurring event, select Entire series or This
+and following occurrences. The Repeat field in a this-occurrence edit
+also offers those scopes, as well as Inspect recurrence relation. A scope
+switch asks before discarding unsaved occurrence edits; an individual
+occurrence cannot have its own RRULE. Save the recurrence form, then save
+the event (Ctrl-S twice) to commit the change.
 
 * This occurrence: a changed instance becomes a detached VEVENT with the
   same UID and the original RECURRENCE-ID, in the same resource. Moving it
@@ -704,3 +709,32 @@ Day background overrides cover calendar body, grid and date headings; explicit
 can refine them. Selection and today retain highlight colours, and coloured
 appointments retain their calendar colours. See the suite README for the
 complete list of palette roles.
+
+
+### Date and time pickers
+
+Appointment start and end date fields accept ISO dates, relative dates or
+the shared calendar picker (Enter, F2, or **Pick date**). The calendar
+picker uses arrow keys to move by day/week, PageUp/PageDown to change
+month, y/Y to change year, T to select today, and Enter to accept.
+Click a day and OK to accept with the mouse. Esc cancels. Where an empty
+date is permitted, Ctrl-U clears it. Time fields still accept direct
+typing or the hour/minute picker (Enter or F2).
+
+Go to Date, recurrence end dates and Add RDATE prompts offer F2 or a
+Pick date button while preserving ordinary typed input and Enter to
+accept. Timed RDATE prompts also offer F3 / Pick time; leaving the time
+unspecified retains the master event's time. In Advanced Search, Enter,
+F3 or the Pick date button opens the same date picker (F2 still toggles
+search mode).
+
+The recurrence editor displays both Occurrences and End date. Editing
+either field selects that end condition and calculates the other
+according to the proposed rule. An end date is inclusive; the actual
+last occurrence may fall earlier. Counts are generated RRULE slots,
+including DTSTART, before individual exceptions and additional dates.
+The preview uses the calendar matching engine, with a 100-year scan
+limit for complex or sparse rules (simple daily COUNT uses arithmetic).
+A rule extending beyond the preview range remains editable. WKST is
+preserved in guided rules; switching from an advanced custom RRULE to
+a guided frequency requires confirmation.

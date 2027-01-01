@@ -125,4 +125,5 @@ Date parsedate(const char *, Date);
 Date addminutes(Date, int);
 int samewall(Date, Date);
 int validrule(const char *);
+int recurrence_preview(Date, const char *, int *, Date *);
 #endif

@@ -752,15 +752,16 @@ static void advancedsearch(void)
                 off = i == field && pos >= vw ? pos - vw + 1 : 0;
                 while (off > 0 && ((unsigned char) values[i][off] & 192) == 128)
                     off--;
-                put(r, vx, vw, i == field ? C_SELECT : C_NORMAL, *values[i] ? values[i] + off : i <= 2 ? "(any date)"
+                put(r, vx, i <= 2 && vw >= 24 ? vw-11 : vw, i == field ? C_SELECT : C_NORMAL, *values[i] ? values[i] + off : i <= 2 ? "(any date)"
                     : "(any text)");
+                if (i <= 2 && vw >= 24) put(r, x+w-13, 11, C_BUTTON, "[Pick date]");
                 if (i == field)
                     screen_cursor(r, vx + pos - off);
             }
         }
         put(y + h - 3, x + 2, w - 4, C_DIM, regex ? "Regex (POSIX extended, case insensitive) | F2 keywords" : "All keywords; quoted text is an exact phrase. F2 regex"
             );
-        put(y + h - 2, x + 2, w - 4, C_BAR, *notice ? notice : "Tab fields | Ctrl-S search | Esc close");
+        put(y + h - 2, x + 2, w - 4, C_BAR, *notice ? notice : field == 1 || field == 2 ? "Type date | Enter/F3 picker | Ctrl-S search | Esc" : "Tab fields | Ctrl-S search | Esc close");
         k = key();
         screen_hide();
         notice[0] = 0;
@@ -777,7 +778,7 @@ static void advancedsearch(void)
                 field = first + my - y - 1;
                 pos = values[field] ? (int) strlen(values[field]) : 0;
                 anchor = -1;
-                if (!values[field])
+                if (!values[field] || (field <= 2 && vw >= 24 && mx >= x+w-13))
                     k = 13;
                 else
                     continue;
@@ -816,6 +817,16 @@ static void advancedsearch(void)
         }
         if (field == 0 && (k == 13 || k == 10 || k == ' ')) {
             calendar_checklist(mask, "Search calendars");
+            continue;
+        }
+        if ((field == 1 || field == 2) && (k == 13 || k == 10 || k == F3)) {
+            Date base = today();
+            base.day = focus;
+            if (field == 2 && *from) {
+                Date lower = parsedate(from, base);
+                if (lower.kind == 3) base = lower;
+            }
+            if (datepicker(values[field], base, 1)) { pos = (int)strlen(values[field]); anchor = -1; }
             continue;
         }
         if (k == 9 || k == DOWN || k == UP || k == BTAB || k == 13 || k == 10) {

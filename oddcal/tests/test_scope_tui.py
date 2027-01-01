@@ -29,7 +29,7 @@ with tempfile.TemporaryDirectory() as td:
         send(b"\r");assert has("Edit recurring event")
         send(b"1");assert has("Edit event - this occurrence")
         send(b"\x15Changed instance")
-        send(b"\t"*9);send(b"\r")
+        send(b"\t"*9);send(b"\r");assert has("Recurrence options");send(b"3")
         assert has("iCalendar recurrence relation") and has("Stored RRULE: FREQ=DAILY;COUNT=5")
         send(b"\x1b");send(b"\x13")
         assert "Changed instance" in cli("list","--from","2027-01-05","--days","1")

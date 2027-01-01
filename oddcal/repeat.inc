@@ -6,7 +6,8 @@ enum {
     RP_DAYS,
     RP_MONTH,
     RP_END,
-    RP_LIMIT,
+    RP_NUMBER,
+    RP_UNTIL,
     RP_RAW,
     RP_SOURCE,
     RP_SAVE,
@@ -14,7 +15,7 @@ enum {
     RP_COUNT
 };
 typedef struct {
-    int freq, interval, days, pattern, end, count;
+    int freq, interval, days, pattern, end, count, wkst;
     char until[32], raw[1024];
 } RepeatForm;
 static const char *freqs[] = { "Does not repeat", "Daily", "Weekly", "Monthly", "Yearly", "Custom RRULE" };
@@ -28,7 +29,8 @@ static const char *rfields[] = {
     "Weekdays",
     "Monthly by",
     "Ends",
-    "End value",
+    "Occurrences",
+    "End date",
     "Advanced rule",
     "iCalendar data",
     "Save",
@@ -53,6 +55,7 @@ static void repeat_parse(RepeatForm *f, const char *rule, Date start)
     Date u;
     memset(f, 0, sizeof *f);
     f->interval = 1;
+    f->wkst = -1;
     f->count = 10;
     f->days = 1 << weekday(start.day);
     daystr(start.day, f->until);
@@ -105,6 +108,9 @@ static void repeat_parse(RepeatForm *f, const char *rule, Date start)
                 if (u.kind != 3 && u.sec != 86399)
                     bad = 1;
             }
+        } else if (!strcmp(p, "WKST")) {
+            for (i = 0; i < 7; i++) if (!strcmp(eq, daycode[i])) break;
+            if (i == 7) bad = 1; else f->wkst = i;
         } else if (!strcmp(p, "BYDAY")) {
             sawdays = 1;
             f->days = 0;
@@ -158,7 +164,7 @@ static void repeat_summary(const char *rule, Date start, char *out, size_t cap)
     char b[256];
     int i, first = 1;
     repeat_parse(&f, rule, start);
-    if (f.freq == 5) { snprintf(out, cap, "Custom recurrence (Enter to inspect)"); return; }
+    if (f.freq == 5) { snprintf(out, cap, "Custom recurrence (Enter to edit)"); return; }
     if (!f.freq) { snprintf(out, cap, "Does not repeat"); return; }
     if (f.interval == 1) snprintf(b, sizeof b, "Every %s", units[f.freq]);
     else snprintf(b, sizeof b, "Every %d %ss", f.interval, units[f.freq]);
@@ -210,6 +216,10 @@ static int repeat_build(RepeatForm *f, Date a, char *dest)
         sprintf(b, ";BYDAY=%d%s", f->pattern == 2 ? -1 : (d - 1) / 7 + 1, daycode[weekday(a.day)]);
         strcat(dest, b);
     }
+    if (f->wkst >= 0) {
+        sprintf(b, ";WKST=%s", daycode[f->wkst]);
+        strcat(dest, b);
+    }
     if (f->end == 1) {
         sprintf(b, ";COUNT=%d", f->count);
         strcat(dest, b);
@@ -221,6 +231,7 @@ static int repeat_build(RepeatForm *f, Date a, char *dest)
             u.kind = a.kind;
             u.sec = 86399;
             strcpy(u.zone, a.zone);
+            u.tzref = a.tzref;
             if (u.kind == 1 || u.kind == 2) {
                 long t = epoch(u);
                 u.kind = 1;
@@ -359,12 +370,20 @@ static int repeatpicker(char *rule, Date a, const Event *source, Date rid)
 {
     RepeatForm f, initial;
     int y, x, w, h, room, field = 0, top = 0, k, i, n;
-    char line[1200], value[80], candidate[1024], notice[128] = "";
+    char line[1200], value[80], candidate[1024], previous[1024] = "", notice[128] = "";
+    int total = 0, preview = 0, valid, previous_valid = -1;
+    Date last;
     const char *v;
     repeat_parse(&f, rule, a);
     initial = f;
     while (!stopflag) {
-        box(&y, &x, &w, &h, "Repeat event", 66, 17);
+        valid = repeat_build(&f, a, candidate);
+        if (previous_valid != valid || (valid && strcmp(previous, candidate))) {
+            preview = valid ? recurrence_preview(a, candidate, &total, &last) : 0;
+            if (valid) strcpy(previous, candidate);
+            previous_valid = valid;
+        }
+        box(&y, &x, &w, &h, "Repeat event", 66, 18);
         room = h - 4;
         if (room < 1 || w < 20)
             return 0;
@@ -399,13 +418,22 @@ static int repeatpicker(char *rule, Date a, const Event *source, Date rid)
             case RP_END:
                 v = endnames[f.end];
                 break;
-            case RP_LIMIT:
-                if (f.end == 1)
-                    sprintf(line, "%d occurrences", f.count);
-                else if (f.end == 2)
-                    v = f.until;
+            case RP_NUMBER:
+                if (f.freq > 0 && f.freq < 5 && f.end == 1)
+                    sprintf(line, "%d (editable)", f.count);
+                else if (preview == 1)
+                    sprintf(line, "%d (calculated)", total);
                 else
-                    v = "(no end)";
+                    v = !f.freq ? "(not repeating)" : preview < 0 ? "(beyond preview range)" : "(no end)";
+                break;
+            case RP_UNTIL:
+                if (f.freq > 0 && f.freq < 5 && f.end == 2)
+                    snprintf(line, sizeof line, "%s (editable)", f.until);
+                else if (preview == 1) {
+                    daystr(last.day, value);
+                    snprintf(line, sizeof line, "%s (last occurrence)", value);
+                } else
+                    v = !f.freq ? "(not repeating)" : preview < 0 ? "(beyond preview range)" : "(no end)";
                 break;
             case RP_RAW:
                 v = repeat_build(&f, a, candidate) ? (*candidate ? candidate : "(none)") : "(invalid)";
@@ -427,7 +455,7 @@ static int repeatpicker(char *rule, Date a, const Event *source, Date rid)
             put(y + 1 + i - top, x + 2, 14, C_ACCENT, rfields[i]);
             put(y + 1 + i - top, x + 17, w - 19, i == field ? C_SELECT : C_NORMAL, v);
         }
-        put(y + h - 3, x + 2, w - 4, C_DIM, *notice ? notice : "Advanced rules are preserved unchanged until replaced.");
+        put(y + h - 3, x + 2, w - 4, C_DIM, *notice ? notice : "Edit count or end date; the other is calculated.");
         put(y + h - 2, x + 2, w - 4, C_BAR, "Enter change | Ctrl-S save | Esc cancel");
         k = key();
         notice[0] = 0;
@@ -469,8 +497,10 @@ static int repeatpicker(char *rule, Date a, const Event *source, Date rid)
                     strcpy(f.raw, candidate);
                 if (prompt("Advanced recurrence", "Complete RRULE without prefix", f.raw, sizeof f.raw))
                     f.freq = 5;
-            } else if (n >= 0)
-                f.freq = n;
+            } else if (n >= 0) {
+                if (f.freq != 5 || n == 5 || confirm("Replace custom RRULE with a guided recurrence? Advanced properties may be lost."))
+                    f.freq = n;
+            }
             break;
         case RP_INTERVAL:
             if (f.freq > 0 && f.freq < 5) {
@@ -493,18 +523,31 @@ static int repeatpicker(char *rule, Date a, const Event *source, Date rid)
         case RP_END:
             if (f.freq > 0 && f.freq < 5) {
                 n = choose("End condition", endnames, 3, f.end);
-                if (n >= 0)
+                if (n >= 0) {
+                    if (preview == 1 && n == 1 && f.end != 1) f.count = total;
+                    if (preview == 1 && n == 2 && f.end != 2) daystr(last.day, f.until);
                     f.end = n;
+                }
             }
             break;
-        case RP_LIMIT:
-            if (f.end == 1) {
-                sprintf(value, "%d", f.count);
-                if (prompt("Occurrence count", "Total occurrences", value, sizeof value) && (n = goodint(value,
-                    999999)) > 0)
-                    f.count = n;
-            } else if (f.end == 2)
-                prompt("Until date", "Last date (inclusive YYYY-MM-DD)", f.until, sizeof f.until);
+        case RP_NUMBER:
+            if (f.freq > 0 && f.freq < 5) {
+                sprintf(value, "%d", f.end != 1 && preview == 1 ? total : f.count);
+                if (prompt("Occurrence count", "Total occurrences", value, sizeof value) &&
+                    (n = goodint(value, 999999)) > 0) { f.count = n; f.end = 1; }
+            } else strcpy(notice, "Choose a guided frequency to edit the occurrence count.");
+            break;
+        case RP_UNTIL:
+            if (f.freq > 0 && f.freq < 5) {
+                if (f.end != 2 && preview == 1) daystr(last.day, value);
+                else strcpy(value, f.until);
+                if (date_prompt("Until date", "Last date (inclusive YYYY-MM-DD)", value, sizeof value, a, 0)) {
+                    Date until = parsedate(value, a);
+                    if (until.kind == 3 && until.day >= a.day) {
+                        daystr(until.day, f.until); f.end = 2;
+                    } else strcpy(notice, "Choose a date on or after the start date.");
+                }
+            } else strcpy(notice, "Choose a guided frequency to edit the end date.");
             break;
         case RP_SOURCE:
             if (!repeat_build(&f, a, candidate))

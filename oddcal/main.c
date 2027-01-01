@@ -30,6 +30,7 @@
 #define MOUSE K_MOUSE
 #define ALT 0x110100
 #define F2 K_F2
+#define F3 K_F3
 #define HOME K_HOME
 #define END K_END
 /* Application bindings and UI state. The shared suite code loads user overrides. */
@@ -1793,7 +1794,9 @@ static void draw(void)
 static void box(int *, int *, int *, int *, const char *, int, int);
 
 /* Reusable modal dialogs and pickers. */
-static int prompt(const char *title, const char *label, char *s, int cap)
+static int datepicker(char *, Date, int);
+static int timepicker(char *, const char *, int);
+static int prompt_mode(const char *title, const char *label, char *s, int cap, int pick, Date base)
 {
     int k, n = (int) strlen(s), p = n, off, y, x, w, h;
     while (!stopflag) {
@@ -1807,7 +1810,10 @@ static int prompt(const char *title, const char *label, char *s, int cap)
         while (off < n && ((unsigned char) s[off] & 192) == 128)
             off++;
         put(y + 2, x + 2, w - 4, C_SELECT, s + off);
-        put(y + h - 2, x + 2, w - 4, C_BAR, " Enter OK  Esc Cancel  Ctrl-U clear");
+        put(y + h - 2, x + 2, w - 4, C_BAR, pick == 2 ? "Enter OK | F2 date | F3 time | Esc" :
+            pick ? "Enter OK | F2 date picker | Esc" : " Enter OK  Esc Cancel  Ctrl-U clear");
+        if (pick && w >= 35) put(y+3, x+2, 11, C_BUTTON, "[Pick date]");
+        if (pick == 2 && w >= 35) put(y+3, x+14, 11, C_BUTTON, "[Pick time]");
         screen_cursor(y + 2, x + 2 + p - off);
         k = key();
         screen_hide();
@@ -1815,6 +1821,27 @@ static int prompt(const char *title, const char *label, char *s, int cap)
             return 0;
         if (k == 13 || k == 10)
             return 1;
+        if (pick && k == MOUSE && leftclick() && my == y+3 && mx >= x+2 && mx < x+13) k = F2;
+        if (pick == 2 && k == MOUSE && leftclick() && my == y+3 && mx >= x+14 && mx < x+25) k = F3;
+        if (pick && (k == F2 || (pick == 2 && k == F3))) {
+            Date d = parsedate(s, base);
+            char date[32], tm[32], complete[80];
+            int ok;
+            if (d.kind < 0) d = base;
+            daystr(d.day, date);
+            if (d.kind != 3) snprintf(tm, sizeof tm, "%02d:%02d:%02d", d.sec/3600, d.sec/60%60, d.sec%60);
+            else if (base.kind != 3) snprintf(tm, sizeof tm, "%02d:%02d", base.sec/3600, base.sec/60%60);
+            else strcpy(tm, "09:00");
+            if (k == F2) ok = datepicker(date, base, 0);
+            else ok = timepicker(tm, "09:00", 0);
+            if (ok) {
+                if (pick == 2 && (k == F3 || d.kind != 3))
+                    snprintf(complete, sizeof complete, "%sT%s%s", date, tm, d.kind == 1 ? "Z" : "");
+                else strcpy(complete, date);
+                if (strlen(complete) < (size_t)cap) { strcpy(s, complete); n = p = (int)strlen(s); }
+            }
+            continue;
+        }
         if (k == 3 || k == 24) {
             Buf text = {0}, rich = {0};
             char id[64];
@@ -1877,6 +1904,15 @@ static int prompt(const char *title, const char *label, char *s, int cap)
         }
     }
     return 0;
+}
+
+static int prompt(const char *title, const char *label, char *s, int cap)
+{
+    return prompt_mode(title, label, s, cap, 0, today());
+}
+static int date_prompt(const char *title, const char *label, char *s, int cap, Date base, int with_time)
+{
+    return prompt_mode(title, label, s, cap, with_time ? 2 : 1, base);
 }
 
 static void colour_preview(int r, int c, int w, int colour, int selected, const char *s)
@@ -2369,7 +2405,7 @@ static void recurrence_inspector(void)
             ok = 0;
             if (kind[k] == 2) {
                 daystr(focus, ds);
-                if (prompt("Add RDATE", "ISO date or date/time (date alone uses master time)", ds, sizeof ds)) {
+                if (date_prompt("Add RDATE", "ISO date or date/time (date alone uses master time)", ds, sizeof ds, e->start, e->start.kind != 3)) {
                     d = parsedate(ds, e->start);
                     if (d.kind == 3 && e->start.kind != 3) {
                         long day = d.day;
@@ -2617,7 +2653,7 @@ static void help(void)
         "",
         "# Events and recurrence",
         "New and Edit use the same form. Tab/Shift-Tab changes fields; Ctrl-S saves; Esc cancels. Enter opens pickers or inserts a newline in Location/Description.",
-        "For repeating appointments choose this occurrence, this and following, or the entire series. The Recurrence inspector shows the RRULE and exceptions; E manages exceptions.",
+        "For repeating appointments choose this occurrence, this and following, or the entire series. Edit the recurrence count or end date; the other is calculated. Date and time fields accept typing or Enter to open a picker. Event > Edit recurrence opens the rule editor directly. The Repeat field offers series scope when editing an individual occurrence. The Recurrence inspector shows the RRULE and exceptions; E manages exceptions.",
         "All-day end dates in the editor are inclusive. The stored iCalendar end is exclusive.",
         "",
         "# Search and productivity",
@@ -2707,9 +2743,9 @@ static int pull(int group, const char **items, const char *acc, int n)
     int selected = 0, top = 0, k, i, j, x, w, h, room, sep, role, off, len, sl, avail, idx, map[32];
     char label[128], hot[2], keylabel[32];
     const char *p, *q, *shortcut;
-    static const int acts[5][13] = {
+    static const int acts[5][14] = {
         { 'r', 'q' },
-        { 'n', 13, 'i', DEL, 24, 3, 22, 'b', 'j', 26, 'h', 0, 'm' },
+        { 'n', 13, 'i', DEL, 24, 3, 22, 'b', 'j', 26, 'h', 0, 'm', 0 },
         { '1', '2', '3', '4', '5', '6', '7', 't', 'g', 'c', '/', 'a' },
         { 0 },
         { F1, 0, 0 }
@@ -2927,7 +2963,7 @@ static void menu(int group)
         "Undo   Ctrl-Z",
         "Event history   H",
         "Save as template...",
-        "New from template..." }, *v[] = { "Agenda   1",
+        "New from template...", "Edit recurrence..." }, *v[] = { "Agenda   1",
         "Day   2",
         "Three day   3",
         "Week   4",
@@ -2959,8 +2995,8 @@ again:
         break;
     case 1:
         items = e;
-        acc = "neidtcpbjuhsm";
-        n = 13;
+        acc = "neidtcpbjuhsmr";
+        n = 14;
         break;
     case 2:
         items = v;
@@ -3014,6 +3050,10 @@ again:
         else if (k == 12)
             template_new();
         else if (nlist) {
+            if (k == 13) {
+                edit_recurrence(occ[list[sel]].event);
+                return;
+            }
             if (k == 7) {
                 duplicate_event();
                 return;
@@ -3046,7 +3086,7 @@ again:
             char s[80];
             Date a;
             daystr(focus, s);
-            if (prompt("Go to date", "ISO date, today, next monday, etc.", s, sizeof s)) {
+            if (date_prompt("Go to date", "ISO date, today, next monday, etc.", s, sizeof s, today(), 0)) {
                 a = parsedate(s, today());
                 if (a.kind >= 0) {
                     focus = a.day;
@@ -3555,7 +3595,7 @@ int main(int argc, char **argv)
         if (k == 'g') {
             char s[80];
             daystr(focus, s);
-            if (prompt("Go to date", "ISO date, today, next monday, etc.", s, sizeof s)) {
+            if (date_prompt("Go to date", "ISO date, today, next monday, etc.", s, sizeof s, today(), 0)) {
                 a = parsedate(s, today());
                 if (a.kind >= 0) {
                     focus = a.day;

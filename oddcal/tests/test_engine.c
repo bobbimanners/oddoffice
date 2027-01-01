@@ -1,12 +1,20 @@
 #include "cal.h"
 #include <assert.h>
 int main(int argc,char **argv) {
- int i,master=-1,trip=-1,newid=-1,moved=-1,*seconds;
+ int count,i,master=-1,trip=-1,newid=-1,moved=-1,*seconds;
  long *days;
  Date a,z;
  char path[4096]; FILE *f;
  (void)argc;
  zoneinit("America/Toronto");
+ a=dateparse("20270104",3,"");
+ assert(recurrence_preview(a,"FREQ=DAILY;WKST=SU;UNTIL=20270110",&count,&z)==1&&count==7&&z.day==civil(2027,1,10));
+ assert(recurrence_preview(a,"FREQ=WEEKLY;BYDAY=MO,WE;COUNT=5",&count,&z)==1&&count==5&&z.day==civil(2027,1,18));
+ a=dateparse("20270131",3,"");
+ assert(recurrence_preview(a,"FREQ=MONTHLY;COUNT=3",&count,&z)==1&&count==3&&z.day==civil(2027,5,31));
+ a=dateparse("20270312T090000",2,"America/Toronto");
+ assert(recurrence_preview(a,"FREQ=DAILY;UNTIL=20270315T035959Z",&count,&z)==1&&count==3&&z.day==civil(2027,3,14));
+ assert(recurrence_preview(a,"FREQ=DAILY",&count,&z)==0);
  assert(load(argv[1]));
  for(i=0;i<ne;i++){if(!strcmp(events[i].uid,"weekly")&&events[i].rid.kind<0)master=i;if(!strcmp(events[i].uid,"trip"))trip=i;if(!strcmp(events[i].uid,"weekly")&&events[i].rid.kind>=0)moved=i;}
  assert(master>=0&&trip>=0);assert(!strcmp(events[master].notes,"One\nTwo"));
