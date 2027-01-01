@@ -749,7 +749,7 @@ static void eventput(int r, int c, int w, int oi, int selected, const char *s)
     if (oi >= 0)
         colour = cals[files[events[occ[oi].event].file].calendar].colour;
     if (!use_colours || !colour || theme == 4) {
-        screen_text(r, c + xoff, w, selected ? bold_role_style(C_SELECT) : role_style(C_NORMAL), s);
+        screen_text(r, c + xoff, w, selected ? bold_role_style(C_SELECT) : role_style(weekday(hitday) >= 5 ? C_WEEKEND : C_WEEKDAY), s);
         return;
     }
     if (selected) {
@@ -1085,7 +1085,7 @@ static int agenda_entry(int oi, long day, int width, int maxrows, int row, int s
     if (row) {
         colour = cals[files[e->file].calendar].colour;
         style = use_colours && colour && theme != 4 ? event_style(colour, selected) : selected ? bold_role_style(C_SELECT)
-            : role_style(C_NORMAL);
+            : role_style(weekday(day) >= 5 ? C_WEEKEND : C_WEEKDAY);
     }
     while (n < maxrows) {
         ep = titleend(text, p, tw);
@@ -1163,7 +1163,7 @@ static void agenda(int start, int end)
         if (group && d != prev && r < end) {
             daystr(d, ds);
             snprintf(s, sizeof s, "%s  %s", weekdays[weekday(d)], ds);
-            put(r++, 2, width, weekday(d) >= 5 ? C_WEEKEND_HEAD : C_ACCENT, s);
+            put(r++, 2, width, weekday(d) >= 5 ? C_WEEKEND_HEAD : C_WEEKDAY_HEAD, s);
             prev = d;
         } else if (group && d != prev && j != sel)
             break;
@@ -1179,16 +1179,16 @@ static int weekend(long d)
     return weekday(d) >= 5;
 }
 
-static void weekend_area(int y, int x, int w, int h)
+static void day_area(int y, int x, int w, int h, int weekend_day)
 {
     int r, c, i;
     for (r = y; r < y + h && r <= sh; r++)
         for (c = x + xoff; c < x + xoff + w && c <= sw; c++) {
             i = (r - 1) * sw + c - 1;
             if (surface[i].style == role_style(C_NORMAL))
-                surface[i].style = (unsigned short) role_style(C_WEEKEND);
+                surface[i].style = (unsigned short) role_style(weekend_day ? C_WEEKEND : C_WEEKDAY);
             else if (surface[i].style == role_style(C_DIM))
-                surface[i].style = (unsigned short) role_style(C_WEEKEND_GRID);
+                surface[i].style = (unsigned short) role_style(weekend_day ? C_WEEKEND_GRID : C_WEEKDAY_GRID);
         }
 }
 
@@ -1227,9 +1227,8 @@ static void grid(int start, int end)
             hitday = day;
             hitadd(c, r, w - 1, h, HIT_DAY, -1, day);
             ymd(day, &y, &m, &d);
-            if (weekend(day))
-                weekend_area(r, c, w - 1, h);
-            role = day == focus ? C_SELECT : day == today().day ? C_BAR : weekend(day) ? C_WEEKEND_HEAD : C_ACCENT;
+            day_area(r, c, w - 1, h, weekend(day));
+            role = day == focus ? C_SELECT : day == today().day ? C_BAR : weekend(day) ? C_WEEKEND_HEAD : C_WEEKDAY_HEAD;
             if (w >= 12) {
                 daystr(day, ds);
                 snprintf(s, sizeof s, "%s %s", weekdays[weekday(day)], ds + 5);
@@ -1418,9 +1417,8 @@ static void schedule(int start, int end)
             hitadd(c, r, w - 1, h, HIT_DAY, -1, d);
             daystr(d, ds);
             snprintf(s, sizeof s, "%s %s", weekdays[weekday(d)], ds + 5);
-            if (weekend(d))
-                weekend_area(r, c, w - 1, h);
-            put(r, c, w - 1, d == focus ? C_SELECT : d == today().day ? C_BAR : weekend(d) ? C_WEEKEND_HEAD : C_ACCENT,
+            day_area(r, c, w - 1, h, weekend(d));
+            put(r, c, w - 1, d == focus ? C_SELECT : d == today().day ? C_BAR : weekend(d) ? C_WEEKEND_HEAD : C_WEEKDAY_HEAD,
                 s);
             if (view <= 4) {
                 int step = (finish - begin + body * 60 - 1) / (body * 60);
@@ -1644,7 +1642,7 @@ static void minimonth(int row, int col, int width, int y, int m)
             }
             d = civil(y, m, day);
             role = d == focus ? C_SELECT : d == now ? C_BAR : view == 6 && d >= lo && d < hi && yearmarks[d - lo]
-                ? C_ACCENT : weekend(d) ? C_WEEKEND_HEAD : C_NORMAL;
+                ? C_ACCENT : weekend(d) ? C_WEEKEND_HEAD : C_WEEKDAY;
             sprintf(s, "%2d", day);
             put(row + 2 + i, x, 2, role, s);
             hitadd(x, row + 2 + i, 2, 1, HIT_DAY, -1, d);
@@ -3212,6 +3210,8 @@ static void config(void)
                 *--end = 0;
             if (!strncmp(s, "bind.", 5))
                 suite_bind(bindings, NB, s + 5, v);
+            else if (!strncmp(s, "palette.", 8))
+                appearance_palette_config(s, v);
             else if (!strcmp(s, "clipboard"))
                 officeclip_config(v);
             else if (!strcmp(s, "path")) {
@@ -3319,6 +3319,7 @@ int main(int argc, char **argv)
             officeclip_config("auto");
         }
         printf("clipboard = %s\n", officeclip_mode());
+        if (!strcmp(argv[1], "--keybindings")) appearance_palette_print();
         printf("theme = %s\nborders = %s\nmouse = %s\n", themes[theme].id, border_names[borders], mouse_pref == 1
             ? "on" : mouse_pref == 2 ? "off" : "auto");
         if (!strcmp(argv[1], "--default-config"))

@@ -1231,6 +1231,7 @@ static void prefs(int writing) {
             end = v + strlen(v);
             while (end > v && isspace((unsigned char) end[ - 1])) * --end = 0;
             if (!strncmp(s, "bind.", 5)) suite_bind(bindings, NB, s + 5, v);
+            else if (!strncmp(s, "palette.", 8)) appearance_palette_config(s, v);
             else if (!strcmp(s, "clipboard")) officeclip_config(v);
             else if (!strcmp(s, "theme")) {
                 i = appearance_theme(v);
@@ -2098,6 +2099,7 @@ int main(int argc, char **argv) {
             officeclip_config("auto");
         }
         printf("clipboard = %s\n", officeclip_mode());
+        if (!strcmp(argv[1], "--keybindings")) appearance_palette_print();
         printf("theme = %s\nborders = %s\nmouse = %s\n", themes[theme].id, border_names[borders], mouse_pref == 1 ? "on": mouse_pref == 2 ? "off": "auto");
         suite_print(bindings, NB);
         return 0;

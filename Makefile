@@ -10,6 +10,7 @@ test: all
 	python3 tests/test_suite.py
 	python3 tests/test_papercuts.py
 	python3 tests/test_clipboard.py
+	python3 tests/test_palette.py
 install: all
 	$(MAKE) -C oddtext install
 	$(MAKE) -C oddsheet install

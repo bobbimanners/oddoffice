@@ -187,3 +187,40 @@ Oddsheet, Oddcal and Oddjob move items only within the original instance;
 pasting elsewhere copies the items without deleting their source.
 Oddjob confirms source removal after a successful paste. Older shared clipboard
 key-binding names remain accepted.
+
+## Custom theme palettes
+
+All four applications accept palette overrides in `~/.oddofficerc` and their
+app-specific RC files. The built-in themes remain selectable; overrides are
+associated with a named theme, independent of the order in which it is
+selected. For example:
+
+```ini
+theme = classic
+palette.classic.normal.fg = white
+palette.classic.normal.bg = blue
+palette.classic.weekday.bg = blue
+palette.classic.weekend.bg = black
+palette.classic.weekday-head.fg = white
+palette.classic.weekend-head.fg = yellow
+```
+
+The names are black, red, green, yellow, blue, magenta, cyan, white and
+default (terminal default). A full ANSI SGR sequence such as
+`palette.classic.accent = 0;1;37;44` replaces the role's foreground,
+background and attributes. Only basic ANSI colour and attribute codes are
+accepted. The `.fg` and `.bg` forms preserve the other attributes (including
+reverse video, if present).
+
+Roles: normal, bar, accent, dim, select, menu, hot, disabled, menu-selected,
+dialog-highlight, dialog, dialog-head, dialog-border, button,
+button-selected, dialog-accent, dialog-dim, dialog-selected, pull-selected,
+pull-hot, pull-hot-selected, pull-border, app-name, weekday, weekday-grid,
+weekday-head, weekend, weekend-grid, weekend-head. Oddcal's weekday and
+weekend background assignments also set their grid and header backgrounds;
+specific subsequent overrides can change those individually. Selected and
+today headers retain their highlight colours. Coloured appointments retain
+the separately configured per-calendar colours.
+
+App-specific overrides win over the shared RC. Use `--keybindings` to see
+the effective overrides in numeric form.

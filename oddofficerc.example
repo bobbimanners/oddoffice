@@ -22,3 +22,14 @@ clipboard = auto
 #
 # Local data paths, calendar colour rules, etc. belong in app-specific RCs.
 # Run each program --keybindings for its effective configuration.
+
+# Override a built-in theme's semantic colour roles (uncomment to customise).
+# Named colours: black red green yellow blue magenta cyan white default.
+# palette.classic.normal.fg = white
+# palette.classic.normal.bg = blue
+# palette.classic.weekday.bg = blue
+# palette.classic.weekend.bg = black
+# palette.classic.weekday-head.fg = white
+# palette.classic.weekend-head.fg = yellow
+# Full ANSI SGR sequences also work, e.g.:
+# palette.classic.accent = 0;1;37;44

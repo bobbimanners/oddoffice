@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #define S(x) "\033[" x "m"
-const Theme themes[] = {
+Theme themes[] = {
     {
         "classic",
         "Classic - white on blue, cyan menus",
@@ -36,7 +36,10 @@ const Theme themes[] = {
             S("0;30;46;4"),
             S("0;1;37;44;4"),
             S("0;30;46"),
-            S("0;1;33;44")
+            S("0;1;33;44"),
+            S("0;37;44"),
+            S("0;36;44"),
+            S("0;1;36;44")
         }
     },
     {
@@ -68,7 +71,10 @@ const Theme themes[] = {
             S("0;7;4"),
             S("0;1;4;4"),
             S("0;7"),
-            S("0;1;33")
+            S("0;1;33"),
+            S("0"),
+            S("0;2"),
+            S("0;36")
         }
     },
     {
@@ -100,7 +106,10 @@ const Theme themes[] = {
             S("0;37;44;4"),
             S("0;30;46;4"),
             S("0;37;44"),
-            S("0;1;34;47")
+            S("0;1;34;47"),
+            S("0;30;47"),
+            S("0;2;30;47"),
+            S("0;34;47")
         }
     },
     {
@@ -132,6 +141,9 @@ const Theme themes[] = {
             S("0;30;43;4"),
             S("0;1;33;40;4"),
             S("0;30;43"),
+            S("0;1;33;40"),
+            S("0;33;40"),
+            S("0;2;33;40"),
             S("0;1;33;40")
         }
     },
@@ -164,6 +176,9 @@ const Theme themes[] = {
             S("0;30;47;4"),
             S("0;1;37;40;4"),
             S("0;30;47"),
+            S("0;1;37;40"),
+            S("0;37;40"),
+            S("0;2;37;40"),
             S("0;1;37;40")
         }
     }
@@ -181,6 +196,117 @@ int appearance_theme(const char *id)
     if (!strcasecmp(id, "black"))
         return 4;
     return -1;
+}
+
+/* Semantic palette overrides. Fixed storage avoids changing the
+ * allocation requirements or lifetime of the built-in themes. */
+static const char *role_names[C_COUNT] = {
+    "normal", "bar", "accent", "dim", "select", "menu", "hot", "disabled", "menu-selected",
+    "dialog-highlight", "weekend", "weekend-head", "dialog", "dialog-head",
+    "dialog-border", "button", "button-selected", "dialog-accent", "dialog-dim",
+    "dialog-selected", "weekend-grid", "pull-selected", "pull-hot", "pull-hot-selected",
+    "pull-border", "app-name", "weekday", "weekday-grid", "weekday-head"
+};
+static char palette[sizeof themes / sizeof *themes][C_COUNT][96];
+static int colour_code(const char *value, int bg)
+{
+    static const char *names[] = {"black","red","green","yellow","blue","magenta","cyan","white"};
+    int i;
+    for (i = 0; i < 8; i++)
+        if (!strcasecmp(value, names[i])) return (bg ? 40 : 30)+i;
+    if (!strcasecmp(value, "default")) return bg ? 49 : 39;
+    return -1;
+}
+/* Full numeric SGR sequences are restricted to portable colour/attribute
+ * codes. The parser never accepts raw escape sequences. */
+static int sgr_valid(const char *value)
+{
+    const char *p = value;
+    char *end;
+    long n;
+    if (!*p || strlen(p) > 75) return 0;
+    for (;;) {
+        if (*p < '0' || *p > '9') return 0;
+        n = strtol(p, &end, 10);
+        if (!(n == 0 || n == 1 || n == 2 || n == 3 || n == 4 || n == 5 ||
+            n == 7 || n == 9 || n == 22 || n == 23 || n == 24 || n == 25 ||
+            n == 27 || n == 29 || (n >= 30 && n <= 37) || n == 39 ||
+            (n >= 40 && n <= 47) || n == 49)) return 0;
+        if (!*end) return 1;
+        if (*end != ';') return 0;
+        p = end+1;
+    }
+}
+static void palette_set(int t, int r, const char *value, int component, int code)
+{
+    char result[96];
+    const char *p;
+    char *end;
+    int n, used = 0;
+    if (!component) snprintf(result, sizeof result, value[0] == '0' && (value[1] == 0 || value[1] == ';') ? "\033[%sm" : "\033[0;%sm", value);
+    else {
+        p = themes[t].sgr[r]+2;
+        strcpy(result, "\033[");
+        used = 2;
+        while (*p >= '0' && *p <= '9') {
+            n = (int)strtol(p, &end, 10);
+            if (!(component == 1 ? (n >= 30 && n <= 39) : (n >= 40 && n <= 49))) {
+                if (used > 78) break;
+                used += snprintf(result+used, sizeof result-used, "%d;", n);
+            }
+            p = *end == ';' ? end+1 : end;
+        }
+        snprintf(result+used, sizeof result-used, "%dm", code);
+    }
+    strcpy(palette[t][r], result);
+    themes[t].sgr[r] = palette[t][r];
+}
+
+int appearance_palette_config(const char *key, const char *value)
+{
+    char name[96], *role, *component_name;
+    int t, r, component = 0, code = 0;
+    if (strncmp(key, "palette.", 8) || strlen(key+8) >= sizeof name) return 0;
+    strcpy(name, key+8);
+    role = strchr(name, '.');
+    if (!role) return 0;
+    *role++ = 0;
+    t = appearance_theme(name);
+    if (t < 0) return 0;
+    component_name = strchr(role, '.');
+    if (component_name) {
+        *component_name++ = 0;
+        if (!strcmp(component_name, "fg")) component = 1;
+        else if (!strcmp(component_name, "bg")) component = 2;
+        else return 0;
+        code = colour_code(value, component == 2);
+        if (code < 0) return 0;
+    } else if (!sgr_valid(value)) return 0;
+    for (r = 0; r < C_COUNT; r++) if (!strcmp(role, role_names[r])) break;
+    if (r == C_COUNT) return 0;
+    palette_set(t, r, value, component, code);
+    /* Day background applies to body, grid lines and date header;
+     * subsequent explicit grid/head assignments can override it. */
+    if (component == 2 && (r == C_WEEKDAY || r == C_WEEKEND)) {
+        palette_set(t, r == C_WEEKDAY ? C_WEEKDAY_GRID : C_WEEKEND_GRID, value, component, code);
+        palette_set(t, r == C_WEEKDAY ? C_WEEKDAY_HEAD : C_WEEKEND_HEAD, value, component, code);
+    }
+    return 1;
+}
+
+void appearance_palette_print(void)
+{
+    int t, r;
+    char value[96];
+    size_t n;
+    for (t = 0; t < theme_count; t++)
+        for (r = 0; r < C_COUNT; r++)
+            if (palette[t][r][0]) {
+                n = strlen(palette[t][r]+2);
+                memcpy(value, palette[t][r]+2, n-1);
+                value[n-1] = 0;
+                printf("palette.%s.%s = %s\n", themes[t].id, role_names[r], value);
+            }
 }
 
 int appearance_mode(int preferred, int unicode_ok)

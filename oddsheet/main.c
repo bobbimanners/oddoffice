@@ -3246,6 +3246,8 @@ static void preferences(void)
             } else if (!strcmp(p, "preview_command") && strlen(q) < sizeof preview_command) {
                 strcpy(preview_command, q);
                 ok = 1;
+            } else if (!strncmp(p, "palette.", 8)) {
+                ok = appearance_palette_config(p, q);
             } else if (!strcmp(p, "clipboard")) {
                 ok = officeclip_config(q);
             } else if (!strcmp(p, "column_char_points")) {
@@ -3299,6 +3301,7 @@ static void print_config(int effective)
         themes[theme].id, mouse_pref == 0 ? "auto" : mouse_pref == 1 ? "on" : "off", border_names[borders], autosave,
         print_command, preview_command);
     printf("clipboard = %s\n", officeclip_mode());
+    if (effective) appearance_palette_print();
     printf("# Physical ODS points per terminal column character (3-12).\ncolumn_char_points = %.12g\n", column_char_points);
     for (i = 0; i < NB; i++) {
         printf("bind.%s = ", bindings[i].name);

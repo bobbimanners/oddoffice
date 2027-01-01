@@ -379,6 +379,8 @@ void ui_load(UiConfig *config)
                 a = appearance_theme(v);
                 if (a >= 0)
                     config->theme = a, ok = 1;
+            } else if (!strncmp(s, "palette.", 8)) {
+                ok = appearance_palette_config(s, v);
             } else if (!strcmp(s, "clipboard")) {
                 ok = officeclip_config(v);
             } else if (!strcmp(s, "autosave")) {
@@ -472,6 +474,7 @@ void ui_print(const UiConfig *config)
         config->mouse == 0 ? "auto" : config->mouse == 1 ? "on" : "off",
         border_names[config->borders]);
     printf("clipboard = %s\n", officeclip_mode());
+    appearance_palette_print();
     printf("autosave = %d\nprint_command = %s\npreview_command = %s\n", config->autosave, config->print_command,
         config->preview_command);
     printf("spell_dictionary = %s\n", config->spell_dictionary);

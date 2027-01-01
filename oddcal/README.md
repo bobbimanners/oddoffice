@@ -686,3 +686,21 @@ remain available in the recurrence editor. Advanced Search provides a visible
 search-mode selector (F2 also works) and Clear criteria. Conflicting edits
 show excerpts of the draft and disk values for the first conflicting field;
 Cancel retains your draft and OK reloads the appointment.
+
+
+### Custom day backgrounds
+
+The shared palette settings can also be placed in `~/.oddcalrc`:
+
+```ini
+palette.classic.weekday.bg = blue
+palette.classic.weekend.bg = black
+palette.classic.weekday-head.fg = white
+palette.classic.weekend-head.fg = yellow
+```
+
+Day background overrides cover calendar body, grid and date headings; explicit
+`weekday-grid`, `weekday-head`, `weekend-grid` and `weekend-head` overrides
+can refine them. Selection and today retain highlight colours, and coloured
+appointments retain their calendar colours. See the suite README for the
+complete list of palette roles.
