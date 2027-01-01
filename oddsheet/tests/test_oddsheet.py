@@ -259,7 +259,7 @@ class Oddsheet(unittest.TestCase):
             ch.sendcontrol('s'); ch.expect('Saved')
             ch.sendcontrol('o'); ch.expect('Open ODS workbook:'); ch.expect('test.ods')
             ch.send('\t\x1b[B\r'); ch.expect('Workbook opened')
-            ch.sendcontrol('q'); ch.expect(pexpect.EOF)
+            ch.send('\x1bq'); ch.expect(pexpect.EOF)
         finally: ch.close(force=True)
         self.assertEqual(self.run_sheet('--get','A1','--get','A2','--get','B1').stdout.splitlines(),['','2','6'])
 
@@ -545,13 +545,13 @@ class Oddsheet(unittest.TestCase):
         env={**os.environ,'HOME':self.temp.name,'TERM':'xterm','ODDSHEET_CONFIG':str(rc)}
         ch=pexpect.spawn(str(EXE),[str(self.file)],encoding='utf-8',timeout=6,dimensions=(24,100),env=env)
         try:
-            ch.expect_exact('Sheet 1/1'); ch.send('\x1b[C'); ch.expect_exact('B1'); ch.send('\x1b[18~'); ch.expect_exact('Shared formatted cells copied'); ch.sendcontrol('q'); ch.expect(pexpect.EOF)
+            ch.expect_exact('Sheet 1/1'); ch.send('\x1b[C'); ch.expect_exact('B1'); ch.send('\x1b[18~'); ch.expect_exact('Copied 1 x 1 formatted cells'); ch.send('\x1bq'); ch.expect(pexpect.EOF)
         finally: ch.close(force=True)
         ch=pexpect.spawn(str(EXE),[str(dest)],encoding='utf-8',timeout=6,dimensions=(24,100),env=env)
         try:
-            ch.expect_exact('Sheet 1/1'); ch.sendcontrol('g'); ch.expect_exact('Go to cell:'); ch.send('D3\r'); ch.expect_exact('D3'); ch.send('\x1b[19~'); ch.expect_exact('Shared formatted cells pasted'); ch.sendcontrol('z'); ch.sendcontrol('s'); ch.expect_exact('Saved')
+            ch.expect_exact('Sheet 1/1'); ch.sendcontrol('g'); ch.expect_exact('Go to cell:'); ch.send('D3\r'); ch.expect_exact('D3'); ch.send('\x1b[19~'); ch.expect_exact('Formatted cells pasted'); ch.sendcontrol('z'); ch.sendcontrol('s'); ch.expect_exact('Saved')
             with zipfile.ZipFile(dest) as z: self.assertNotIn(b'Oddsheet_Shared_',z.read('content.xml'))
-            ch.sendcontrol('y'); ch.expect_exact('$22.00'); ch.sendcontrol('s'); ch.expect_exact('Saved'); ch.sendcontrol('q'); ch.expect(pexpect.EOF)
+            ch.sendcontrol('y'); ch.expect_exact('$22.00'); ch.sendcontrol('s'); ch.expect_exact('Saved'); ch.send('\x1bq'); ch.expect(pexpect.EOF)
         finally: ch.close(force=True)
         self.assertEqual(subprocess.check_output([str(EXE),str(dest),'--get','D3'],text=True).strip(),'22')
         with zipfile.ZipFile(dest) as z: root=ET.fromstring(z.read('content.xml'))
@@ -795,10 +795,10 @@ class Oddsheet(unittest.TestCase):
         rc=pathlib.Path(self.temp.name)/'.oddsheetrc'; rc.write_text('bind.shared-copy = F7\nbind.shared-paste = F8\n')
         env={**os.environ,'HOME':self.temp.name,'ODDSHEET_CONFIG':str(rc),'TERM':'xterm'}
         self.run_sheet('--set','A1','17','--save')
-        for path,seq,msg in [(self.file,'\x1b[18~','Shared values copied'),(pathlib.Path(self.temp.name)/'other.ods','\x1b[19~','Values pasted')]:
+        for path,seq,msg in [(self.file,'\x1b[18~','Copied 1 x 1 values'),(pathlib.Path(self.temp.name)/'other.ods','\x1b[19~','Values pasted')]:
             ch=pexpect.spawn(str(EXE),[str(path)],encoding='utf-8',timeout=5,dimensions=(24,100),env=env)
             try:
-                ch.expect('Oddsheet 0.9'); ch.send(seq); ch.expect(msg); ch.sendcontrol('s'); ch.expect('Saved|No changes'); ch.sendcontrol('q'); ch.expect(pexpect.EOF)
+                ch.expect('Oddsheet 0.9'); ch.send(seq); ch.expect(msg); ch.sendcontrol('s'); ch.expect('Saved|No changes'); ch.send('\x1bq'); ch.expect(pexpect.EOF)
             finally: ch.close(force=True)
         self.assertEqual(subprocess.check_output([str(EXE),str(path),'--get','A1'],text=True).strip(),'17')
     def test_large_sparse_axis_formats(self):
@@ -1065,7 +1065,7 @@ class Oddsheet(unittest.TestCase):
             ch.expect('Oddsheet 0.9'); ch.sendcontrol('g'); ch.expect('Go to cell:'); ch.send('B1\r'); ch.expect('B1')
             ch.send('\x1beo'); ch.expect('Copied 1 x 1 cells')
             ch.send('\x1b[B'); ch.expect('B2'); ch.sendcontrol('v'); ch.expect('Cells pasted')
-            ch.sendcontrol('s'); ch.expect('Saved'); ch.sendcontrol('q'); ch.expect(pexpect.EOF)
+            ch.sendcontrol('s'); ch.expect('Saved'); ch.send('\x1bq'); ch.expect(pexpect.EOF)
         finally: ch.close(force=True)
         self.assertEqual(self.run_sheet('--get','B2').stdout.strip(),'14')
         self.assertIn(b'osof:=[.A2]+[.$A$1]+[.A$1]+[.$A2]',self.xml())

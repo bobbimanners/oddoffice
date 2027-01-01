@@ -2,6 +2,8 @@
 theme = classic
 borders = auto
 mouse = auto
+# Oddtext and Oddsheet: auto, x11, file, local
+clipboard = auto
 
 # Common defaults are already built in; uncomment to REPLACE all aliases.
 # bind.new = Ctrl-N

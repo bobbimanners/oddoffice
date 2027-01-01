@@ -16,6 +16,7 @@
 #include "filelist.h"
 #include "spell.h"
 #include "clipboard.h"
+#include "officeclip.h"
 #include "imageedit.h"
 #include <limits.h>
 #include <sys/time.h>
@@ -75,6 +76,7 @@ typedef struct {
     size_t *pane_headings, pane_count, pane_top, pane_cap;
     Block *clip;
     size_t clipn, clipcount;
+    char clip_id[64];
     char **screen;
     int screenrows;
     int fast_redraw, reuse_rows;
@@ -1867,20 +1869,41 @@ static void clipfree(Editor *editor)
     free(editor->clip);
     editor->clip = NULL;
     editor->clipcount = editor->clipn = 0;
+    editor->clip_id[0] = 0;
 }
 
 /* Copy or cut the marked range into the internal clipboard. */
 static void clipboard(Editor *editor, int cut)
 {
     Pos position, z;
-    size_t i;
+    size_t i, j;
+    Buf text = {0}, rich = {0};
+    char id[64];
+    int approx, first = 1, portable;
     if (!selection(editor, &position, &z)) {
         message(editor, "Mark text first");
         return;
     }
     if (!range_safe(editor, position, z))
         return;
+    for (i = position.b; i <= z.b; i++) {
+        Block *b = &editor->d->b[i];
+        if (b->hidden) continue;
+        if (!first) str(&text, "\n");
+        first = 0;
+        for (j = i == position.b ? position.p : 0; j < (i == z.b ? z.p : b->n); j++)
+            utfput(&text, b->g[j].ch);
+    }
+    portable = shared_clip_export(editor->d, position.b, position.p, z.b, z.p, &rich, &approx);
+    if (!portable) { free(rich.s); memset(&rich, 0, sizeof rich); }
+    if (!officeclip_put(portable ? OFFCLIP_ODT : OFFCLIP_TEXT, &text, &rich, id)) {
+        free(text.s); free(rich.s);
+        message(editor, "%s", error_msg);
+        return;
+    }
+    free(text.s); free(rich.s);
     clipfree(editor);
+    strcpy(editor->clip_id, id);
     editor->clip = xmalloc((z.b - position.b + 1)*sizeof *editor->clip);
     for (i = position.b; i <= z.b; i++) {
         Block *block = &editor->d->b[i], c;
@@ -1984,52 +2007,33 @@ static int paste_contents(Editor *editor, const Block *clip, size_t count, size_
     return 1;
 }
 
-/* Internal clipboard retains exact document-local paths and style IDs. */
-static void paste(Editor *editor)
+/* Exact local styles are used only while this copy is still current.
+ * The portable representation is authoritative across documents/processes. */
+static void paste(Editor *editor, int plain)
 {
-    paste_contents(editor, editor->clip, editor->clipcount, editor->clipn, 0);
-}
-
-/* Shared commands intentionally do not change the internal clipboard. */
-static void copy_shared(Editor *editor, int cut)
-{
-    Pos first, last;
-    size_t glyphs;
-    int approx;
-    if (!selection(editor, &first, &last)) {
-        message(editor, "Mark text first");
-        return;
-    }
-    if (!range_safe(editor, first, last))
-        return;
-    if (!shared_clip_copy(editor->d, first.b, first.p, last.b, last.p, &glyphs, &approx)) {
-        message(editor, "%s", error_msg);
-        return;
-    }
-    if (cut)
-        delete_selection(editor);
-    else
-        editor->selecting = 0;
-    message(editor, "Shared clipboard: %s %lu characters%s", cut ? "cut" : "copied",
-        (unsigned long) glyphs, approx ? " (formatting approximated)" : "");
-}
-
-static void paste_shared(Editor *editor, int plain)
-{
+    OfficeClip data;
     Clip clip = {0};
     Pos first, last;
-    if (!editable(editor))
-        return;
-    if (selection(editor, &first, &last) && !range_safe(editor, first, last))
-        return;
-    if (!shared_clip_load(editor->d, &clip, plain)) {
+    int rich, ok;
+    if (!editable(editor)) return;
+    if (selection(editor, &first, &last) && !range_safe(editor, first, last)) return;
+    if (!officeclip_get(&data)) {
         message(editor, "%s", error_msg);
         return;
     }
-    if (paste_contents(editor, clip.b, clip.count, clip.glyphs, plain ? 2 : 1))
-        message(editor, "Shared clipboard: pasted %lu characters%s", (unsigned long) clip.glyphs,
-            plain ? " as text" : clip.approx ? " (formatting approximated)" : "");
+    if (!plain && editor->clipcount && *data.id && !strcmp(data.id, editor->clip_id)) {
+        paste_contents(editor, editor->clip, editor->clipcount, editor->clipn, 0);
+        officeclip_free(&data);
+        return;
+    }
+    rich = !plain && !editor->d->plain && data.kind == OFFCLIP_ODT && data.rich.n;
+    ok = rich ? shared_clip_import(editor->d, &clip, &data.rich) : shared_clip_text(&data.text, &clip);
+    if (ok)
+        paste_contents(editor, clip.b, clip.count, clip.glyphs, rich ? 1 : 2);
+    else
+        message(editor, "%s", error_msg);
     shared_clip_free(&clip);
+    officeclip_free(&data);
 }
 
 /* Ordinary text next to an immutable inline object remains editable.
@@ -7737,7 +7741,7 @@ static int available(Editor *editor, int a)
     case A_SHARED_TEXT:
         return !block->ro;
     case A_PASTE:
-        return editor->clipcount != 0 && !block->ro;
+        return !block->ro;
     case A_NEXT:
     case A_FIND_PREV:
         return editor->search != NULL;
@@ -7900,6 +7904,7 @@ static int menu_loop(Editor *editor, int m)
         A_CUT,
         A_COPY,
         A_PASTE,
+        A_SHARED_TEXT,
         A_FIND,
         A_NEXT,
         A_FIND_PREV,
@@ -7908,11 +7913,6 @@ static int menu_loop(Editor *editor, int m)
         A_DELETE,
         A_CANONICALIZE,
         A_SPELL,
-        A_NONE,
-        A_SHARED_CUT,
-        A_SHARED_COPY,
-        A_SHARED_PASTE,
-        A_SHARED_TEXT,
         A_SHARED_CLEAR
     };
     static const int view_items[] = {
@@ -8029,7 +8029,7 @@ static int menu_loop(Editor *editor, int m)
             if (!a) {
                 color(editor, &buffer, C_MENU);
                 box_rule(editor, &buffer, x, y + 4, w, 't', 'u',
-                    m == M_VIEW ? " Navigation " : m == M_EDIT ? " Shared clipboard " : NULL);
+                    m == M_VIEW ? " Navigation " : NULL);
                 continue;
             }
             role = top + y == sel ? C_MENU_SEL : available(editor, a) ? C_MENU : C_DISABLED;
@@ -8681,6 +8681,7 @@ static void keybindings(Editor *editor)
     for (a = 1; a < A_COUNT; a++) {
         Buf line = {0};
         ui_keys(&editor->cfg, a, keys, sizeof keys, 0);
+        if (!*keys && (a == A_SHARED_COPY || a == A_SHARED_CUT || a == A_SHARED_PASTE)) continue;
         if (a == A_CLEAR && !*keys)
             strcpy(keys, "Esc");
         fmt(&line, "%-26s %s", commands[a].label, *keys ? keys : "(menu only / unbound)");
@@ -8711,7 +8712,7 @@ static void help(Editor *e)
         "",
         "# Editing text",
         "Alt-K starts a mark; move the cursor to select. Shift-arrows also work on terminals that report them. Ctrl-A selects all. Esc clears the mark.",
-        "Ctrl-X/C/V cut, copy and paste exact local formatting. Use Edit > Copy shared, Cut shared, or Paste shared between Oddtext instances. Paste shared as text discards formatting. Shared clipboard contents are private to your account and persist until cleared.",
+        "Ctrl-X/C/V cut, copy and paste within and between Oddoffice instances or X11 applications. Paste as text discards formatting. Set clipboard = auto, x11, file or local in preferences.",
         "Ctrl-F finds; Alt-J finds next; Edit > Find previous searches backwards. Ctrl-G opens search/replace with Next/All scope. Both forms offer Ignore case and Whole words; repeat searches reuse the options. Edit > Spell check uses a configured local dictionary (spell_dictionary). Alt-Z canonicalizes safe spans.",
         "",
         "# Formatting",
@@ -9509,7 +9510,7 @@ static void new_open(Editor *editor, int open)
     editor->preferred = -1;
     editor->selecting = editor->typing = editor->group = 0;
     editor->layout_dirty = 1;
-    message(editor, open ? (next.plain ? "Opened text. Internal clipboard cleared." : "Opened ODT. Internal clipboard cleared.") : "New ODT document");
+    message(editor, open ? (next.plain ? "Opened text." : "Opened ODT.") : "New ODT document");
 }
 
 /* Never edit a range the author cannot see. Navigation can reveal targets,
@@ -9653,31 +9654,26 @@ static int execute(Editor *editor, int a)
     case A_CLEAR:
         editor->selecting = editor->typing = 0;
         break;
+    case A_SHARED_CUT:
     case A_CUT:
         clipboard(editor, 1);
         break;
+    case A_SHARED_COPY:
     case A_COPY:
         clipboard(editor, 0);
         break;
     case A_PASTE:
-        paste(editor);
-        break;
-    case A_SHARED_COPY:
-        copy_shared(editor, 0);
-        break;
-    case A_SHARED_CUT:
-        copy_shared(editor, 1);
-        break;
     case A_SHARED_PASTE:
-        paste_shared(editor, 0);
+        paste(editor, 0);
         break;
     case A_SHARED_TEXT:
-        paste_shared(editor, 1);
+        paste(editor, 1);
         break;
     case A_SHARED_CLEAR:
-        if (shared_clip_clear())
-            message(editor, "Shared clipboard cleared");
-        else
+        if (officeclip_clear()) {
+            clipfree(editor);
+            message(editor, "Clipboard cleared");
+        } else
             message(editor, "%s", error_msg);
         break;
     case A_FIND:

@@ -10,8 +10,8 @@ typedef struct {
     int approx;
 } Clip;
 void shared_clip_free(Clip *clip);
-int shared_clip_copy(Doc *src, size_t first, size_t start, size_t last,
-    size_t end, size_t *glyphs, int *approx);
-int shared_clip_load(Doc *dst, Clip *clip, int plain);
-int shared_clip_clear(void);
+int shared_clip_export(Doc *src, size_t first, size_t start, size_t last,
+    size_t end, Buf *xml, int *approx);
+int shared_clip_import(Doc *dst, Clip *clip, const Buf *xml);
+int shared_clip_text(const Buf *text, Clip *clip);
 #endif

@@ -100,8 +100,6 @@ char *recovery_candidate(const char *original);
 char *recovery_create(const char *original);
 void recovery_remove(char *path);
 int recovery_list(void);
-int shared_write(const Buf *data);
-int shared_read(Buf *data);
 void book_free(Book *b);
 void book_recalc(Book *b);
 Cell *book_cell(Book *b, int sheet, int row, int col, Row **rr);

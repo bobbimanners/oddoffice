@@ -2,6 +2,7 @@
 /* Command definitions, key bindings, terminal themes and configuration. */
 #include "oddtext.h"
 #include "ui.h"
+#include "officeclip.h"
 #include <ctype.h>
 #include <errno.h>
 const char *menu_names[M_COUNT] = {"File", "Edit", "Insert", "Format", "View", "Table", "Options", "Help"};
@@ -116,11 +117,11 @@ const Command commands[A_COUNT] = {
     C("markdown", "Export Markdown...", "", M_FILE, 'k'),
     C("diagnostics", "Formatting diagnostics...", "", M_VIEW, 'i'),
     C("spell-check", "Spell check...", "", M_EDIT, 's'),
-    C("copy-shared", "Copy to shared clipboard", "", M_EDIT, 'b'),
-    C("paste-shared", "Paste shared", "", M_EDIT, 'h'),
-    C("paste-shared-text", "Paste shared as text", "", M_EDIT, 'i'),
-    C("clear-shared", "Clear shared clipboard", "", M_EDIT, 'o'),
-    C("cut-shared", "Cut shared", "", M_EDIT, 'j'),
+    C("copy-shared", "Copy (legacy binding)", "", M_EDIT, 'b'),
+    C("paste-shared", "Paste (legacy binding)", "", M_EDIT, 'h'),
+    C("paste-as-text", "Paste as text", "", M_EDIT, 'i'),
+    C("clear-clipboard", "Clear clipboard", "", M_EDIT, 'o'),
+    C("cut-shared", "Cut (legacy binding)", "", M_EDIT, 'j'),
     C("merge-cells", "Merge cells...", "", M_TABLE, 'm'),
     C("split-cell", "Split merged cell", "", M_TABLE, 's'),
     C("table-format", "Table formatting...", "", M_TABLE, 'f'),
@@ -314,6 +315,7 @@ void ui_defaults(UiConfig *config)
 {
     int a, j;
     memset(config, 0, sizeof *config);
+    officeclip_config("auto");
     strcpy(config->print_command, "lpr %s");
     strcpy(config->preview_command, "gv %s");
     strcpy(config->spell_dictionary, "auto");
@@ -377,6 +379,8 @@ void ui_load(UiConfig *config)
                 a = appearance_theme(v);
                 if (a >= 0)
                     config->theme = a, ok = 1;
+            } else if (!strcmp(s, "clipboard")) {
+                ok = officeclip_config(v);
             } else if (!strcmp(s, "autosave")) {
                 char *end;
                 long seconds = strtol(v, &end, 10);
@@ -422,7 +426,9 @@ void ui_load(UiConfig *config)
                 }
             } else if (!strncmp(s, "bind.", 5)) {
                 for (a = 1; a < A_COUNT; a++)
-                    if (!strcmp(s + 5, commands[a].id)) {
+                    if (!strcmp(s + 5, commands[a].id) ||
+                        (a == A_SHARED_TEXT && !strcmp(s+5, "paste-shared-text")) ||
+                        (a == A_SHARED_CLEAR && !strcmp(s+5, "clear-shared"))) {
                         ok = bind(config, a, v);
                         break;
                     }
@@ -465,6 +471,7 @@ void ui_print(const UiConfig *config)
     printf("theme = %s\nmouse = %s\nborders = %s\n", themes[config->theme].id,
         config->mouse == 0 ? "auto" : config->mouse == 1 ? "on" : "off",
         border_names[config->borders]);
+    printf("clipboard = %s\n", officeclip_mode());
     printf("autosave = %d\nprint_command = %s\npreview_command = %s\n", config->autosave, config->print_command,
         config->preview_command);
     printf("spell_dictionary = %s\n", config->spell_dictionary);

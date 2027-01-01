@@ -153,3 +153,30 @@ limitations and interoperability in more detail.
 ---
 
 **Bobbi + GPT6.2**
+
+## Clipboard
+
+Oddtext and Oddsheet use the same Cut, Copy and Paste commands for local
+editing, other Oddoffice windows and ordinary X11 applications. Oddsheet's
+normal Copy retains its values-only semantics; Copy formulas and Copy
+formatted retain the corresponding richer data. Paste as text discards
+formatting and treats spreadsheet input as literal text. Cross-application
+transfers use plain text (tab-separated cells for spreadsheets).
+
+Set `clipboard = auto` in your `.oddofficerc` (the default), or select:
+
+- `x11`: require an X display and either the optional `xclip` or `xsel`
+  executable; no X libraries are linked into Oddoffice.
+- `file`: share the clipboard via a private, atomic packet in
+  `~/.oddoffice-clipboard/`, without X11.
+- `local`: keep the clipboard within this running process only.
+- `auto`: use X11 when available, otherwise the private file (or local
+  memory if that file cannot be written).
+
+Rich data is retained in the private packet; when using X11 it is reused
+only if its plain text matches the current X11 clipboard. An external copy
+of identical text cannot be distinguished from the original copy by these
+helpers. Each text and rich payload is limited to 512 KiB. Spreadsheet
+deferred cuts move cells only within the original instance; pasting elsewhere
+copies the cells without deleting their source. Older shared clipboard
+key-binding names remain accepted.

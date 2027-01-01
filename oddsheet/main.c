@@ -1,6 +1,7 @@
 #include "../common/suite.h"
 /* Small ANSI terminal spreadsheet. No curses or GUI dependencies. */
 #include "sheet.h"
+#include "officeclip.h"
 #include "keys.h"
 #include "filelist.h"
 #include <unistd.h>
@@ -235,6 +236,7 @@ typedef struct {
     char *cut_xml;
     int cut_sh, cut_r0, cut_c0, cut_r1, cut_c1;
     int clip_rows, clip_cols, clip_r, clip_c, clip_sh, clip_formulas;
+    char clip_id[64];
     Hist undo, redo;
     char msg[512];
 } View;
@@ -2251,6 +2253,7 @@ static void clip_free(View *v)
     v->clip = NULL;
     v->clip_styles = NULL;
     v->clip_rows = v->clip_cols = 0;
+    v->clip_id[0] = 0;
 }
 
 static int copy_values(View *v, int formulas)
@@ -2449,43 +2452,66 @@ static int shared_formula(const char *s)
     return !strncmp(s, "of:=", 4) || !strncmp(s, "osof:=", 6);
 }
 
-static void copy_shared(View *v, int mode)
+/* Quote TSV fields when a cell includes a literal tab, newline or quote. */
+static void tsv_field(Buf *out, const char *s)
 {
-    Buf out = {0}, style = {0};
-    int i, ok = 0;
+    int quote = strpbrk(s, "\t\r\n\"") != NULL;
+    if (quote) str(out, "\"");
+    for (; *s; s++) {
+        if (quote && *s == '"') str(out, "\"");
+        add(out, s, 1);
+    }
+    if (quote) str(out, "\"");
+}
+
+static int copy_shared(View *v, int mode)
+{
+    Buf out = {0}, style = {0}, text = {0}, cell = {0};
+    int i, ok, portable = 1, selected = v->selecting;
+    char id[64];
     if (!copy_values(v, mode))
-        return;
+        return 0;
+    for (i = 0; i < v->clip_rows*v->clip_cols; i++) {
+        if (i) str(&text, i % v->clip_cols ? "\t" : "\n");
+        cell_display(v->b, v->clip_sh, v->clip_r + i / v->clip_cols,
+            v->clip_c + i % v->clip_cols, &cell);
+        tsv_field(&text, cell.s ? cell.s : "");
+        free(cell.s);
+        memset(&cell, 0, sizeof cell);
+    }
     if (mode)
         fmt(&out, "ODDSHEET2 %d %d %d %d %d\n", v->clip_rows, v->clip_cols, v->clip_r, v->clip_c, mode);
     else
         fmt(&out, "ODDSHEET1 %d %d\n", v->clip_rows, v->clip_cols);
     for (i = 0; i < v->clip_rows*v->clip_cols; i++) {
         if (mode && shared_formula(v->clip[i]) && !formula_shared(v->b, v->clip[i], v->sh)) {
-            err("Shared formulas must use supported local-sheet references");
-            goto done;
+            portable = 0;
+            break;
         }
         shared_field(&out, v->clip[i]);
         if (mode == 2) {
-            if (!clip_style_export(v->b, v->sh, v->clip_r + i / v->clip_cols, v->clip_c + i % v->clip_cols,
-                    &style))
-                goto done;
+            if (!clip_style_export(v->b, v->sh, v->clip_r + i / v->clip_cols, v->clip_c + i % v->clip_cols, &style)) {
+                portable = 0;
+                break;
+            }
             shared_field(&out, style.s);
             free(style.s);
             memset(&style, 0, sizeof style);
         }
-        if (out.n > 512u*1024u) {
-            err("Shared clipboard too large");
-            goto done;
-        }
+        if (out.n > OFFCLIP_LIMIT) { portable = 0; break; }
     }
-    ok = shared_write(&out);
-done:
-    if (ok)
-        strcpy(v->msg, mode == 2 ? "Shared formatted cells copied" : mode == 1 ? "Shared formulas copied" : "Shared values copied");
-    else
+    if (!portable) { free(out.s); memset(&out, 0, sizeof out); }
+    ok = officeclip_put(portable ? OFFCLIP_ODS : OFFCLIP_TEXT, &text, &out, id);
+    if (ok) {
+        strcpy(v->clip_id, id);
+        if (!portable)
+            strcpy(v->msg, "Copied cells (external paste uses text)");
+    } else {
+        v->selecting = selected;
         snprintf(v->msg, sizeof v->msg, "%s", error_msg);
-    free(out.s);
-    free(style.s);
+    }
+    free(out.s); free(style.s); free(text.s);
+    return ok;
 }
 
 /* For the new clipboard, generated style definitions and pasted cells belong
@@ -2545,7 +2571,7 @@ done:
         hist_commit(&v->undo, &snap);
         hist_clear(&v->redo);
         v->selecting = 0;
-        strcpy(v->msg, mode == 2 ? "Shared formatted cells pasted" : "Shared formulas pasted");
+        strcpy(v->msg, mode == 2 ? "Formatted cells pasted" : "Cells pasted");
     } else {
         snprintf(v->msg, sizeof v->msg, "Paste cancelled: %.450s", error_msg);
         book_parse(v->b, snap.xml, snap.n);
@@ -2557,14 +2583,12 @@ done:
     free(spec.s);
 }
 
-static void paste_shared(View *v)
+static void paste_shared(View *v, const Buf *data)
 {
-    Buf in = {0};
+    Buf in = *data;
     int r, c, n = 0, i, used = 0, sr = 0, sc = 0, mode = 0, ns = 0;
     char *p, **values = NULL, **styles = NULL;
     size_t left;
-    if (!shared_read(&in))
-        goto bad;
     if (!strncmp(in.s, "ODDSHEET2 ", 10)) {
         if (sscanf(in.s, "ODDSHEET2 %d %d %d %d %d%n", &r, &c, &sr, &sc, &mode, &used) != 5 || mode < 1 || mode > 2 ||
             sr < 0 || sr >= ROWMAX || sc < 0 || sc >= COLMAX)
@@ -2615,7 +2639,6 @@ static void paste_shared(View *v)
     goto done;
 invalid:
     err("Invalid shared clipboard");
-bad:
     snprintf(v->msg, sizeof v->msg, "%s", error_msg);
 done:
     for (i = 0; i < n; i++)
@@ -2624,7 +2647,103 @@ done:
         free(styles[i]);
     free(values);
     free(styles);
-    free(in.s);
+}
+
+/* A rectangular TSV paste uses one undo transaction. External formula-like
+ * text is literal, never interpreted as an executable spreadsheet formula. */
+static void paste_text(View *v, const Buf *data, int literal)
+{
+    char *values[256];
+    int n = 0, rows = 1, cols = 0, width = 0, quote, i, bad = 0, end;
+    size_t at = 0, start, check = 0;
+    uint32_t cp;
+    Buf field = {0}, input = {0};
+    View *tmp;
+    if (!data->n) { strcpy(v->msg, "Clipboard empty"); return; }
+    while (check < data->n) {
+        start = check;
+        cp = utfget(data->s, data->n, &check);
+        if ((cp == 0xfffd && (check-start != 3 || memcmp(data->s+start, "\xef\xbf\xbd", 3))) ||
+            (cp < 32 && cp != '\t' && cp != '\r' && cp != '\n') ||
+            (cp >= 127 && cp <= 159) || cp == 0xfffe || cp == 0xffff) {
+            strcpy(v->msg, "Clipboard is not valid UTF-8 text");
+            return;
+        }
+    }
+    while (at < data->n || (!n || (at && data->s[at-1] == '\t'))) {
+        if (n == 256) { bad = 1; break; }
+        quote = at < data->n && data->s[at] == '"';
+        if (quote) at++;
+        while (at < data->n) {
+            char c = data->s[at];
+            if (quote && c == '"') {
+                at++;
+                if (at < data->n && data->s[at] == '"') { add(&field, "\"", 1); at++; continue; }
+                quote = 0;
+                if (at < data->n && !strchr("\t\r\n", data->s[at])) bad = 1;
+                break;
+            }
+            if (!quote && strchr("\t\r\n", c)) break;
+            if ((unsigned char)c < 32 && c != '\t' && c != '\r' && c != '\n') { bad = 1; break; }
+            add(&field, &c, 1);
+            at++;
+        }
+        if (quote || bad) { bad = 1; break; }
+        if (field.n && (literal || field.s[0] == '=' || field.s[0] == '\'' || shared_formula(field.s)))
+            str(&input, "'");
+        if (field.n) add(&input, field.s, field.n);
+        values[n++] = xs(input.s ? input.s : "");
+        free(field.s); memset(&field, 0, sizeof field);
+        free(input.s); memset(&input, 0, sizeof input);
+        cols++;
+        end = at == data->n;
+        if (end || data->s[at] != '\t') {
+            if (!width) width = cols;
+            if (cols != width) { bad = 1; break; }
+            cols = 0;
+            if (end) break;
+            if (data->s[at++] == '\r' && at < data->n && data->s[at] == '\n') at++;
+            if (at == data->n) break;
+            rows++;
+        } else at++;
+    }
+    if (!bad && width && rows * width == n) {
+        tmp = xmalloc(sizeof *tmp);
+        *tmp = *v;
+        tmp->clip = values;
+        tmp->clip_styles = NULL;
+        tmp->clip_rows = rows;
+        tmp->clip_cols = width;
+        tmp->clip_formulas = 0;
+        paste_values(tmp);
+        v->undo = tmp->undo;
+        v->redo = tmp->redo;
+        v->selecting = tmp->selecting;
+        snprintf(v->msg, sizeof v->msg, "%s", tmp->msg);
+        free(tmp);
+    } else strcpy(v->msg, "Clipboard text must be rectangular TSV (up to 256 cells)");
+    for (i = 0; i < n; i++) free(values[i]);
+    free(field.s); free(input.s);
+}
+
+static void paste_cut(View *v);
+static void paste_clipboard(View *v, int plain)
+{
+    OfficeClip data;
+    if (!officeclip_get(&data)) {
+        snprintf(v->msg, sizeof v->msg, "%s", error_msg);
+        return;
+    }
+    if (!plain && *data.id && !strcmp(data.id, v->clip_id) && (v->clip || v->cut_xml) && (!v->cut_xml || v->sh == v->cut_sh)) {
+        if (v->cut_xml) paste_cut(v);
+        else paste_values(v);
+    } else {
+        /* A newer copy in another app cancels an outstanding local move. */
+        if (v->cut_xml) clip_free(v);
+        if (!plain && data.kind == OFFCLIP_ODS && data.rich.n) paste_shared(v, &data.rich);
+        else paste_text(v, &data.text, plain);
+    }
+    officeclip_free(&data);
 }
 
 typedef struct {
@@ -2692,6 +2811,7 @@ static const Item file_items[] = {
 #define K_DELETE_ROW 4003
 #define K_DELETE_COL 4004
 #define K_COPY_FORMATTED 4005
+#define K_PASTE_TEXT 4094
 #define K_FILL_DOWN 4030
 #define K_FILL_RIGHT 4031
 #define K_FIND 4032
@@ -2719,6 +2839,7 @@ static const Item edit_items[] = {
     {"Copy formulas", CTRL('f'), 'o'},
     {"Copy formatted cells", K_COPY_FORMATTED, 'y'},
     {"Paste", CTRL('v'), 'p'},
+    {"Paste as text", K_PASTE_TEXT, 'h'},
     {"Find...", K_FIND, 'f'},
     {"Find next", K_FIND_NEXT, 'n'},
     {"Find previous", K_FIND_PREV, 'v'},
@@ -2733,10 +2854,6 @@ static const Item edit_items[] = {
     {"Fill down", K_FILL_DOWN, 'i'},
     {"Fill right", K_FILL_RIGHT, 'g'},
     {"Sort range...", K_SORT, 's'},
-    {"Copy values to shared clipboard", K_SHARED_COPY, 'b'},
-    {"Copy shared formulas", K_SHARED_FORMULAS, 0},
-    {"Copy shared formatted cells", K_SHARED_FORMATTED, 0},
-    {"Paste shared cells", K_SHARED_PASTE, 'h'},
     {NULL, 0, 0}
 };
 static const Item insert_items[] = {
@@ -2903,6 +3020,7 @@ static Binding bindings[] = {
     B("help", "Alt-?, F1", ALT('?')),
     B("bold", "Alt-B, Ctrl-B", K_FORMAT_BOLD),
     B("italic", "Alt-I", K_FORMAT_ITALIC),
+    B("paste-as-text", "", K_PASTE_TEXT),
     B("shared-copy", "", K_SHARED_COPY),
     B("shared-copy-formulas", "", K_SHARED_FORMULAS),
     B("shared-copy-formatted", "", K_SHARED_FORMATTED),
@@ -3055,6 +3173,7 @@ static void preference_defaults(void)
 {
     int i, j;
     theme = 0;
+    officeclip_config("auto");
     mouse_pref = 0;
     autosave = 60;
     column_char_points = DEFAULT_COLUMN_CHAR_POINTS;
@@ -3127,6 +3246,8 @@ static void preferences(void)
             } else if (!strcmp(p, "preview_command") && strlen(q) < sizeof preview_command) {
                 strcpy(preview_command, q);
                 ok = 1;
+            } else if (!strcmp(p, "clipboard")) {
+                ok = officeclip_config(q);
             } else if (!strcmp(p, "column_char_points")) {
                 points = strtod(q, &end);
                 if (end != q && !*end && points >= 3.0 && points <= 12.0)
@@ -3177,6 +3298,7 @@ static void print_config(int effective)
     printf("theme = %s\nmouse = %s\nborders = %s\nautosave = %d\nprint_command = %s\npreview_command = %s\n",
         themes[theme].id, mouse_pref == 0 ? "auto" : mouse_pref == 1 ? "on" : "off", border_names[borders], autosave,
         print_command, preview_command);
+    printf("clipboard = %s\n", officeclip_mode());
     printf("# Physical ODS points per terminal column character (3-12).\ncolumn_char_points = %.12g\n", column_char_points);
     for (i = 0; i < NB; i++) {
         printf("bind.%s = ", bindings[i].name);
@@ -4013,8 +4135,8 @@ static int apply_format_draft(View *v, FormatDraft *draft, const char *name,
 /* Separators are visual only: keyboard indices still refer to commands. */
 static int menu_gap(int group, int i)
 {
-    return (group == 0 && (i == 4 || i == 6 || i == 8 || i == 12)) || (group == 1 && (i == 3 || i == 5 || i == 10 ||
-            i == 14 || i == 17 || i == 21 || i == 24)) ||
+    return (group == 0 && (i == 4 || i == 6 || i == 8 || i == 12)) || (group == 1 && (i == 3 || i == 5 || i == 11 ||
+            i == 15 || i == 18 || i == 22)) ||
         (group == 3 && (i == 7 || i == 10 || i == 15)) || (group == 4 && (i == 2 || i == 4 ||
                 i == 7)) ||
         (group == 5 && (i == 3 || i == 4 || i == 7)) || (group == 6 && i == 3);
@@ -4313,7 +4435,23 @@ static void cut_range(View *v)
         strcpy(v->msg, "Cut limited to 256 cells in an undoable workbook");
         return;
     }
-    clip_free(v);
+    if (!copy_shared(v, 2)) {
+        Buf text = {0}, cell = {0}, rich = {0};
+        char id[64];
+        int r, c, ok;
+        for (r = r0; r <= r1; r++)
+            for (c = c0; c <= c1; c++) {
+                if (r != r0 || c != c0) str(&text, c == c0 ? "\n" : "\t");
+                cell_display(v->b, v->sh, r, c, &cell);
+                tsv_field(&text, cell.s ? cell.s : "");
+                free(cell.s); memset(&cell, 0, sizeof cell);
+            }
+        ok = officeclip_put(OFFCLIP_TEXT, &text, &rich, id);
+        free(text.s);
+        if (!ok) { snprintf(v->msg, sizeof v->msg, "%s", error_msg); return; }
+        clip_free(v);
+        strcpy(v->clip_id, id);
+    }
     v->cut_xml = xn(v->b->tree.raw[0], v->b->tree.len[0]);
     v->cut_sh = v->sh;
     v->cut_r0 = r0;
@@ -5705,7 +5843,7 @@ static void help_page(View *v)
         "File > Export PostScript writes the live worksheet; Ctrl-P opens that dialog. Print/preview use configured commands (lpr/gv by default); PDF needs ps2pdf. Recovery copies are separate.",
         "",
         "# Editing and formatting",
-        "Ctrl-C copies values, Ctrl-V pastes. Ctrl-X marks a pending Cut (same sheet, up to 256 cells); Paste commits the move. Delete clears selected contents, retaining styles. Ctrl-Z/Y undo/redo.",
+        "Ctrl-C copies values; Edit also offers Copy formulas and Copy formatted cells. Ctrl-V pastes from Oddoffice or X11. Paste as text discards formatting. Ctrl-X marks a pending same-sheet move (up to 256 cells); Paste commits it. Elsewhere Cut pastes a copy. Delete clears contents; Ctrl-Z/Y undo/redo.",
         "Ctrl-F or F3 finds stored cell text or formula source, with optional case-insensitivity and selection scope. Alt-J or F6 repeats; Edit > Find previous searches backwards. Replace changes ordinary text in the current cell or all matching cells in scope (up to 256; one undo). Formulas and rich text are not replaced.",
         "Format > Properties (Alt-P/F11) opens a multi-property editor; shows active-cell values and their sources; select a field to set an override or inherit, then OK to commit together; Font family and Font size offer presets and custom values; Cell Style (Alt-=, Alt-D/F9) picks a named style. Manage Styles creates, edits, renames, duplicates, reparents or deletes unused definitions. Alt-B/I and Ctrl-U toggle bold/italic/underline. A menu pip marks the active cell state. Wrap text toggles wrapping. Clear direct formatting retains named styles. Number format (including General) and Colour offer pickers with examples and swatches. Format text span highlights a character range (Shift-arrows or Space mark; Ctrl-A all) and offers text emphasis, font and colour; F2 edits runs.",
         "",
@@ -6059,7 +6197,7 @@ static int interactive(Book *b)
             copy_shared(&v, k == K_SHARED_COPY ? 0 : k == K_SHARED_FORMULAS ? 1 : 2);
             break;
         case K_SHARED_PASTE:
-            paste_shared(&v);
+            paste_clipboard(&v, 0);
             break;
         case K_RECOVERY:
             if (b->dirty)
@@ -6158,13 +6296,13 @@ static int interactive(Book *b)
             }
             break;
         case CTRL('c'):
-            copy_values(&v, 0);
+            copy_shared(&v, 0);
             break;
         case CTRL('f'):
-            copy_values(&v, 1);
+            copy_shared(&v, 1);
             break;
         case K_COPY_FORMATTED:
-            copy_values(&v, 2);
+            copy_shared(&v, 2);
             break;
         case K_CUT:
             cut_range(&v);
@@ -6172,11 +6310,11 @@ static int interactive(Book *b)
         case K_CLEAR_RANGE:
             clear_contents(&v);
             break;
+        case K_PASTE_TEXT:
+            paste_clipboard(&v, 1);
+            break;
         case CTRL('v'):
-            if (v.cut_xml)
-                paste_cut(&v);
-            else
-                paste_values(&v);
+            paste_clipboard(&v, 0);
             break;
         case CTRL('l'):
             break;

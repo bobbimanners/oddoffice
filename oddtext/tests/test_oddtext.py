@@ -628,14 +628,17 @@ class Oddtext(unittest.TestCase):
         a = open_editor(self.p, dimensions=(35,110), home=self.p.parent)
         b = open_editor(dest, dimensions=(35,110), home=self.p.parent)
         try:
-            a.sendcontrol('a'); a.send("\x1beb"); a.expect('Shared clipboard: copied')
-            clipboard = self.p.parent/'.oddtext-clipboard'/'content.xml'
+            a.sendcontrol('a'); a.sendcontrol("c"); a.expect('characters(?:, [0-9]+ paragraphs)? copied')
+            clipboard = self.p.parent/'.oddoffice-clipboard'/'packet'
             self.assertEqual(clipboard.stat().st_mode & 0o777, 0o600)
             self.assertEqual(clipboard.parent.stat().st_mode & 0o777, 0o700)
-            fragment = ET.fromstring(clipboard.read_bytes())
+            header, payload = clipboard.read_bytes().split(b"\n", 1)
+            _, kind, _, length, rich, _ = header.split()
+            self.assertEqual(kind, b"1")
+            fragment = ET.fromstring(payload[int(length):])
             self.assertEqual(len(fragment.findall('.//text:h',NS)),1)
             self.assertNotIn(b'OldItalic', clipboard.read_bytes())
-            b.send('\x1b[1;5F'); b.send("\x1beh"); b.expect('Shared clipboard: pasted')
+            b.send('\x1b[1;5F'); b.sendcontrol("v"); b.expect('Pasted [0-9]+ characters')
             b.sendcontrol('z'); b.expect('Undo')
             save(b)
             self.assertEqual(dump(dest).strip(), 'Original')
@@ -675,12 +678,12 @@ class Oddtext(unittest.TestCase):
         a = open_editor(source, config=cfg, home=self.p.parent)
         b = open_editor(dest, config=cfg, home=self.p.parent)
         try:
-            a.sendcontrol('a'); a.sendcontrol('c'); a.expect('Shared clipboard: copied')
-            b.send('\x1b[F'); b.sendcontrol('v'); b.expect('Shared clipboard: pasted')
+            a.sendcontrol('a'); a.sendcontrol('c'); a.expect('characters(?:, [0-9]+ paragraphs)? copied')
+            b.send('\x1b[F'); b.sendcontrol('v'); b.expect('Pasted [0-9]+ characters')
             save(b)
             self.assertEqual(dest.read_text(),'Prefix One\nTwo café')
-            b.send("\x1beo"); b.expect('Shared clipboard cleared')
-            self.assertFalse((self.p.parent/'.oddtext-clipboard'/'content.xml').exists())
+            b.send("\x1beo"); b.expect('Clipboard cleared')
+            self.assertFalse((self.p.parent/'.oddoffice-clipboard'/'packet').exists())
             b.sendcontrol('v'); b.expect('Shared clipboard empty')
         finally:
             quit_editor(a); quit_editor(b)
@@ -688,27 +691,28 @@ class Oddtext(unittest.TestCase):
     def test_shared_clipboard_rejects_unsafe_or_malformed_file(self):
         source = self.p.with_suffix('.txt')
         source.write_text('Safe text')
-        ch = open_editor(source, home=self.p.parent, dimensions=(35,110))
-        directory = self.p.parent/'.oddtext-clipboard'
+        cfg = self.p.with_name("strict.rc"); cfg.write_text("clipboard = file\n")
+        ch = open_editor(source, config=cfg, home=self.p.parent, dimensions=(35,110))
+        directory = self.p.parent/'.oddoffice-clipboard'
         directory.mkdir(mode=0o700)
-        file = directory/'content.xml'
+        file = directory/'packet'
         victim = self.p.with_name('victim')
         victim.write_text('Do not overwrite')
         file.symlink_to(victim)
         try:
-            ch.sendcontrol('a'); ch.send("\x1beb"); ch.expect('Unsafe shared clipboard file')
+            ch.sendcontrol('a'); ch.sendcontrol("c"); ch.expect('Unsafe shared clipboard file')
             self.assertEqual(victim.read_text(),'Do not overwrite')
             self.assertTrue(file.is_symlink())
             file.unlink()
             file.write_text('<invalid/>'); file.chmod(0o600)
-            ch.send("\x1beh"); ch.expect('Invalid, unsupported or oversized')
+            ch.sendcontrol("v"); ch.expect('Invalid Oddoffice clipboard packet')
             file.chmod(0o644)
-            ch.send("\x1beh"); ch.expect('Unsafe shared clipboard file')
+            ch.sendcontrol("v"); ch.expect('Unsafe shared clipboard file')
             file.unlink()
-            ch.sendcontrol('a'); ch.send("\x1beb"); ch.expect('Shared clipboard: copied')
+            ch.sendcontrol('a'); ch.sendcontrol("c"); ch.expect('characters copied')
             valid = file.read_bytes()
             file.write_bytes(valid.replace(b'Safe',b'<text:s text:c="9999999"/>'))
-            ch.send("\x1beh"); ch.expect('Invalid, unsupported or oversized')
+            ch.sendcontrol("v"); ch.expect('Invalid Oddoffice clipboard packet')
             self.assertEqual(source.read_text(),'Safe text')
         finally:
             quit_editor(ch)
@@ -718,25 +722,26 @@ class Oddtext(unittest.TestCase):
         source.write_text('Keep me')
         dest = self.p.with_name('dest.txt')
         dest.write_text('')
-        a = open_editor(source, home=self.p.parent, dimensions=(35,110))
-        b = open_editor(dest, home=self.p.parent, dimensions=(35,110))
-        directory = self.p.parent/'.oddtext-clipboard'
+        cfg = self.p.with_name("strict.rc"); cfg.write_text("clipboard = file\n")
+        a = open_editor(source, config=cfg, home=self.p.parent, dimensions=(35,110))
+        b = open_editor(dest, config=cfg, home=self.p.parent, dimensions=(35,110))
+        directory = self.p.parent/'.oddoffice-clipboard'
         directory.mkdir(mode=0o755)
         try:
-            a.sendcontrol('a'); a.send("\x1bej"); a.expect('Shared clipboard directory must be private')
+            a.sendcontrol('a'); a.sendcontrol("x"); a.expect('Shared clipboard directory must be private')
             directory.chmod(0o700)
             # The failed cut leaves both the text and the selection intact.
-            a.send("\x1bej"); a.expect('Shared clipboard: cut 7 characters')
+            a.sendcontrol("x"); a.expect('7 characters cut')
             a.sendcontrol('z'); a.expect('Undo')
             save(a)
             self.assertEqual(source.read_text(),'Keep me')
-            b.send("\x1beh"); b.expect('Shared clipboard: pasted 7 characters')
+            b.sendcontrol("v"); b.expect('Pasted 7 characters')
             save(b)
             self.assertEqual(dest.read_text(),'Keep me')
         finally:
             quit_editor(a); quit_editor(b)
 
-    def test_shared_clipboard_paste_as_text_preserves_internal_clip(self):
+    def test_unified_clipboard_last_copy_wins(self):
         prefix = CONTENT.split("<office:text>")[0] + "<office:text>"
         suffix = '</office:text></office:body></office:document-content>'
         fixture(self.p, prefix+'<text:p text:style-name="Body"><text:span text:style-name="OldItalic">Styled</text:span></text:p>'+suffix)
@@ -745,14 +750,14 @@ class Oddtext(unittest.TestCase):
         a = open_editor(self.p, home=self.p.parent)
         b = open_editor(dest, home=self.p.parent)
         try:
-            a.sendcontrol('a'); a.send("\x1beb"); a.expect('Shared clipboard: copied')
             b.sendcontrol('a'); b.sendcontrol('c'); b.expect('characters copied')
-            b.send("\x1bei"); b.expect('Shared clipboard: pasted 6 characters as text')
-            b.sendcontrol('v'); b.expect('Pasted 6 characters')
+            a.sendcontrol('a'); a.sendcontrol("c"); a.expect('characters copied')
+            b.send("\x1bei"); b.expect('Pasted 6 characters')
+            b.sendcontrol('v'); b.expect('StyledStyled')
             save(b)
-            self.assertEqual(dest.read_text(),'Local StyledLocal ')
+            self.assertEqual(dest.read_text(),'Local StyledStyled')
         finally:
-            quit_editor(a); quit_editor(b)
+            a.close(force=True); b.close(force=True)
 
     def test_postscript_geometry_styles_and_breaks(self):
         prefix = CONTENT.split("<office:text>")[0] + "<office:text>"
@@ -1605,9 +1610,9 @@ class Oddtext(unittest.TestCase):
         save(ch);quit_editor(ch)
         self.assertEqual(dump(self.p).strip(),"two two")
 
-    def test_shared_clipboard_menu_separator(self):
+    def test_unified_clipboard_menu(self):
         ch=open_editor(self.p)
-        ch.send("\x1be");ch.expect("Shared clipboard")
+        ch.send("\x1be");ch.expect("Paste as text")
         ch.send("\x1b");ch.expect_exact("\x1b[?25h")
         quit_editor(ch)
 
