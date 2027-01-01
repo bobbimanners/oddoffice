@@ -694,6 +694,21 @@ static int key(void) {
                 }
                 break;
             }
+            if (a == ';' && n == 1) {
+                unsigned char modifier, final;
+                if (more() && read(0, &modifier, 1) == 1 &&
+                    more() && read(0, &final, 1) == 1 && modifier == '2') {
+                    switch (final) {
+                    case 'A': return K_SU;
+                    case 'B': return K_SD;
+                    case 'C': return K_SR;
+                    case 'D': return K_SL;
+                    case 'H': return ALT('[');
+                    case 'F': return ALT(']');
+                    }
+                }
+                break;
+            }
             if (a < '0' || a > '9' || n > 99) break;
             n = n * 10 + a - '0';
         }
@@ -774,7 +789,8 @@ static int confirm(const char *message);
 static void builtin(const char *name) {
     char p[4096], *s, *v, b[4096];
     size_t n, pos = 0, first = 0, i, j, a, z, col;
-    int k, y, hanging, dirty = 0, all = 0;
+    size_t anchor = (size_t)-1, lo, hi, from, to;
+    int k, y, hanging, dirty = 0, selecting = 0, marked;
     path(p, name);
     s = load(p, &n);
     if (!s) {
@@ -815,6 +831,9 @@ static void builtin(const char *name) {
             i = next;
         }
         while (y >= height) { first = wrap_next(s, first, cols - 1); y--; }
+        marked = anchor != (size_t)-1 && anchor != pos;
+        lo = marked && anchor < pos ? anchor : pos;
+        hi = marked && anchor > pos ? anchor : pos;
         line(1, 1, cols, C_BAR, name);
         i = first;
         for (y = 2; y < rows - 1; y++) {
@@ -826,15 +845,34 @@ static void builtin(const char *name) {
             memset(b, ' ', hanging);
             memcpy(b + hanging, s + i, j); b[hanging + j] = 0;
             line(y, 1, cols, C_NORMAL, b);
+            if (marked && hi > i && lo < i + j + (s[z] == '\n')) {
+                size_t left = lo > i ? lo - i : 0;
+                size_t right = hi - i < j ? hi - i : j;
+                /* Include the newline as a single highlighted blank. */
+                if (hi > z && s[z] == '\n' && j + hanging < sizeof b - 1) {
+                    b[hanging + j] = ' ';
+                    b[hanging + j + 1] = 0;
+                    right = j + 1;
+                }
+                if (right > left && hanging + left < (size_t)cols) {
+                    if (right + hanging > (size_t)cols) right = cols - hanging;
+                    if (right > left)
+                        line(y, 1 + hanging + (int)left, (int)(right-left),
+                             C_SELECT, b + hanging + left);
+                }
+            }
             if (i == n) {
                 for (y++; y < rows - 1; y++) line(y, 1, cols, C_NORMAL, "");
                 break;
             }
             i = wrap_next(s, i, cols - 1);
         }
-        line(rows - 1, 1, cols, C_BAR, " Ctrl-S Save and close   Esc Cancel   Arrows Move");
+        line(rows - 1, 1, cols, C_BAR, " Ctrl-S Save  Esc Cancel  Shift+Arrow Select  Ctrl-X/C/V  F8 Mark");
         snprintf(b, sizeof b, " Byte %lu/%lu | Column %lu%s", (unsigned long)pos, (unsigned long)n, (unsigned long)(pos-a+1), dirty ? " | Modified" : "");
-        if (all) strncat(b, " | All selected", sizeof b - strlen(b) - 1);
+        if (marked) {
+            size_t used = strlen(b);
+            snprintf(b + used, sizeof b - used, " | %lu selected", (unsigned long)(hi-lo));
+        } else if (selecting) strncat(b, " | Mark", sizeof b - strlen(b) - 1);
         line(rows, 1, cols, *suite_status_text(&status, NULL) ? C_BAR : C_NORMAL,
             *suite_status_text(&status, NULL) ? suite_status_text(&status, NULL) : b);
         for (i = first, y = 2; i < visual; y++) i = wrap_next(s, i, cols - 1);
@@ -853,26 +891,33 @@ static void builtin(const char *name) {
             msg("Save failed.");
             continue;
         }
-        if (k == 1) { all = 1; continue; }
+        if (k == 1) { anchor = 0; pos = n; selecting = 0; continue; }
+        if (k == K_F8) {
+            if (selecting || marked) { anchor = (size_t)-1; selecting = 0; }
+            else { anchor = pos; selecting = 1; }
+            continue;
+        }
         if (k == 3 || k == 24) {
             Buf text = {0}, rich = {0};
             char id[64];
-            size_t from = all ? 0 : a, to = all ? n : endline(s, pos);
+            from = marked ? lo : a; to = marked ? hi : endline(s, pos);
             add(&text, s+from, to-from);
             if (officeclip_put(OFFCLIP_TEXT, &text, &rich, id)) {
                 msg(k == 24 ? "Text cut." : "Text copied.");
                 if (k == 24 && to > from) {
                     memmove(s+from, s+to, n-to+1);
                     n -= to-from; pos = from; dirty = 1;
+                    anchor = (size_t)-1; selecting = 0;
                 }
             } else msg(error_msg);
-            free(text.s); all = 0;
+            free(text.s);
             continue;
         }
         if (k == 22) {
             OfficeClip c;
             if (officeclip_get(&c)) {
-                size_t from = all ? 0 : pos, to = all ? n : pos, l = c.text.n;
+                size_t l = c.text.n;
+                from = marked ? lo : pos; to = marked ? hi : pos;
                 if (n-(to-from)+l <= 4194304 && (v = realloc(s, n-(to-from)+l+1))) {
                     s = v;
                     memmove(s+from+l, s+to, n-to+1);
@@ -881,13 +926,37 @@ static void builtin(const char *name) {
                         s[from+i] = (ch < 32 && ch != '\n' && ch != '\t' && ch != '\r') || ch == 127 ? ' ' : ch;
                     }
                     n = n-(to-from)+l; pos = from+l; dirty = 1; msg("Text pasted.");
+                    anchor = (size_t)-1; selecting = 0;
                 } else msg("Clipboard text does not fit.");
                 officeclip_free(&c);
             } else msg(error_msg);
-            all = 0;
             continue;
         }
-        all = 0;
+        if (k == K_SL || k == K_SR || k == K_SU || k == K_SD ||
+            k == ALT('[') || k == ALT(']')) {
+            if (anchor == (size_t)-1) anchor = pos;
+            k = k == K_SL ? K_LEFT : k == K_SR ? K_RIGHT :
+                k == K_SU ? K_UP : k == K_SD ? K_DOWN :
+                k == ALT('[') ? K_HOME : K_END;
+        } else if (k == K_LEFT || k == K_RIGHT || k == K_UP ||
+                   k == K_DOWN || k == K_HOME || k == K_END) {
+            if (!selecting) {
+                anchor = (size_t)-1;
+                if (marked && (k == K_LEFT || k == K_RIGHT)) {
+                    pos = k == K_LEFT ? lo : hi;
+                    continue;
+                }
+            }
+        } else if (marked && (k == K_DEL || k == 127 || k == 8 ||
+                   k == 10 || k == 13 || k == 9 || (k >= 32 && k <= 255))) {
+            memmove(s + lo, s + hi, n - hi + 1);
+            n -= hi - lo; pos = lo; dirty = 1;
+            anchor = (size_t)-1; selecting = 0;
+            if (k == K_DEL || k == 127 || k == 8) continue;
+            a = startline(s, pos);
+        } else {
+            anchor = (size_t)-1; selecting = 0;
+        }
         if (k == K_LEFT && pos) pos--;
         else if (k == K_RIGHT && pos < n) pos++;
         else if (k == K_HOME) pos = a;
