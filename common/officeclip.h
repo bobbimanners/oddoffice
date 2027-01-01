@@ -5,6 +5,9 @@
 #define OFFCLIP_TEXT 0
 #define OFFCLIP_ODT 1
 #define OFFCLIP_ODS 2
+#define OFFCLIP_EVENT 3
+#define OFFCLIP_NOTE 4
+extern char error_msg[512];
 typedef struct {
     int kind, x11;
     char id[64];

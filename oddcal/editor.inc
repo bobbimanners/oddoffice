@@ -153,13 +153,16 @@ static int insertkey(char *s, int cap, int *pos, int k)
     return 0;
 }
 
-static char *textclip;
+
 
 static int textkey(char *s, int cap, int *pos, int *anchor, int k, int multiline)
 {
     int a, b, n = (int) strlen(s), p = *pos;
     size_t size, i;
     char *copy;
+    OfficeClip clip;
+    Buf text = {0}, rich = {0};
+    char id[64];
     if (k == SHIFTLEFT || k == SHIFTRIGHT) {
         if (*anchor < 0)
             *anchor = p;
@@ -182,10 +185,13 @@ static int textkey(char *s, int cap, int *pos, int *anchor, int k, int multiline
             a = 0;
             b = n;
         }
-        free(textclip);
-        textclip = grow(NULL, (size_t)(b - a) + 1);
-        memcpy(textclip, s + a, b - a);
-        textclip[b - a] = 0;
+        add(&text, s + a, b - a);
+        if (!officeclip_put(OFFCLIP_TEXT, &text, &rich, id)) {
+            free(text.s);
+            snprintf(msg, sizeof msg, "%.255s", error_msg);
+            return 1;
+        }
+        free(text.s);
         if (k == 24) {
             memmove(s + a, s + b, n - b + 1);
             *pos = a;
@@ -194,12 +200,11 @@ static int textkey(char *s, int cap, int *pos, int *anchor, int k, int multiline
         return 1;
     }
     if (k == 22) {
-        if (!textclip)
-            return 1;
-        size = strlen(textclip);
+        if (!officeclip_get(&clip)) return 1;
+        size = clip.text.n;
         copy = grow(NULL, size + 1);
         for (i = 0; i < size; i++)
-            copy[i] = !multiline && (textclip[i] == '\n' || textclip[i] == '\r') ? ' ' : textclip[i];
+            copy[i] = ((unsigned char)clip.text.s[i] < 32 && (!multiline || (clip.text.s[i] != '\n' && clip.text.s[i] != '\t'))) || clip.text.s[i] == 127 ? ' ' : clip.text.s[i];
         copy[size] = 0;
         if (n - (b - a) + (int) size < cap) {
             memmove(s + a + size, s + b, n - b + 1);
@@ -208,6 +213,7 @@ static int textkey(char *s, int cap, int *pos, int *anchor, int k, int multiline
             *anchor = -1;
         }
         free(copy);
+        officeclip_free(&clip);
         return 1;
     }
     if (a != b && (k == 8 || k == 127 || k == DEL || k == 21 || (k >= 32 && k < 256) || k == '\n')) {

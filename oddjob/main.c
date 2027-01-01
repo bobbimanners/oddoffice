@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #define _GNU_SOURCE
 #include "../common/suite.h"
+#include "../common/officeclip.h"
 #include <locale.h>
 #include <wchar.h>
 #include <stdio.h>
@@ -34,6 +35,9 @@ static SuiteBinding bindings[] = {
     {"redraw", 12, "Ctrl-L", {0}},
     {"edit", 13, "Enter", {0}},
     {"external-editor", 'e', "e", {0}},
+    {"cut", 24, "Ctrl-X", {0}},
+    {"copy", 3, "Ctrl-C", {0}},
+    {"paste", 22, "Ctrl-V", {0}},
     {"delete", 'd', "Delete, d", {0}},
     {"metadata", 'm', "m", {0}},
     {"pin", 'p', "p", {0}},
@@ -720,7 +724,7 @@ static int confirm(const char *message);
 static void builtin(const char *name) {
     char p[4096], *s, *v, b[4096];
     size_t n, pos = 0, first = 0, i, j, a, z, col;
-    int k, y, dirty = 0;
+    int k, y, dirty = 0, all = 0;
     path(p, name);
     s = load(p, &n);
     if (!s) {
@@ -777,6 +781,7 @@ static void builtin(const char *name) {
         }
         line(rows - 1, 1, cols, C_BAR, " Ctrl-S Save and close   Esc Cancel   Arrows Move");
         snprintf(b, sizeof b, " Byte %lu/%lu | Column %lu%s", (unsigned long)pos, (unsigned long)n, (unsigned long)(pos-a+1), dirty ? " | Modified" : "");
+        if (all) strncat(b, " | All selected", sizeof b - strlen(b) - 1);
         line(rows, 1, cols, C_NORMAL, b);
         for (i = first, y = 2; i < visual; y++) i = wrap_next(s, i, cols - 1);
         printf("\033[%d;%luH\033[?25h", y, (unsigned long)(col + 1));
@@ -794,6 +799,40 @@ static void builtin(const char *name) {
             msg("Save failed. Press key.");
             continue;
         }
+        if (k == 1) { all = 1; continue; }
+        if (k == 3 || k == 24) {
+            Buf text = {0}, rich = {0};
+            char id[64];
+            size_t from = all ? 0 : a, to = all ? n : endline(s, pos);
+            add(&text, s+from, to-from);
+            if (officeclip_put(OFFCLIP_TEXT, &text, &rich, id)) {
+                if (k == 24 && to > from) {
+                    memmove(s+from, s+to, n-to+1);
+                    n -= to-from; pos = from; dirty = 1;
+                }
+            } else msg(error_msg);
+            free(text.s); all = 0;
+            continue;
+        }
+        if (k == 22) {
+            OfficeClip c;
+            if (officeclip_get(&c)) {
+                size_t from = all ? 0 : pos, to = all ? n : pos, l = c.text.n;
+                if (n-(to-from)+l <= 4194304 && (v = realloc(s, n-(to-from)+l+1))) {
+                    s = v;
+                    memmove(s+from+l, s+to, n-to+1);
+                    for (i = 0; i < l; i++) {
+                        unsigned char ch = c.text.s[i];
+                        s[from+i] = (ch < 32 && ch != '\n' && ch != '\t' && ch != '\r') || ch == 127 ? ' ' : ch;
+                    }
+                    n = n-(to-from)+l; pos = from+l; dirty = 1;
+                } else msg("Clipboard text does not fit. Press key.");
+                officeclip_free(&c);
+            } else msg(error_msg);
+            all = 0;
+            continue;
+        }
+        all = 0;
         if (k == K_LEFT && pos) pos--;
         else if (k == K_RIGHT && pos < n) pos++;
         else if (k == K_HOME) pos = a;
@@ -1065,6 +1104,34 @@ static int confirm(const char *message) {
     return confirm_detail(message, NULL, NULL);
 }
 
+static int fieldclip(char *out, size_t cap, int k)
+{
+    Buf text = {0}, rich = {0};
+    OfficeClip c;
+    char id[64];
+    size_t i;
+    if (k == 3 || k == 24) {
+        str(&text, out);
+        if (officeclip_put(OFFCLIP_TEXT, &text, &rich, id)) {
+            if (k == 24) *out = 0;
+        } else msg(error_msg);
+        free(text.s);
+        return 1;
+    }
+    if (k != 22) return 0;
+    if (!officeclip_get(&c)) { msg(error_msg); return 1; }
+    if (strlen(out) + c.text.n < cap) {
+        size_t n = strlen(out);
+        for (i = 0; i < c.text.n; i++) {
+            unsigned char ch = c.text.s[i];
+            out[n+i] = ch < 32 || ch == 127 ? ' ' : ch;
+        }
+        out[n+c.text.n] = 0;
+    } else msg("Clipboard text does not fit. Press key.");
+    officeclip_free(&c);
+    return 1;
+}
+
 static int prompt(const char *label, char *out, size_t cap) {
     size_t n;
     int k, w = cols > 64 ? 64: cols - 2, x = (cols - w) / 2 + 1, y = rows / 2 - 3;
@@ -1077,6 +1144,7 @@ static int prompt(const char *label, char *out, size_t cap) {
         k = key();
         if (k == K_ESC || k == K_EOF) return 0;
         if (k == 13 || k == 10) return 1;
+        if (fieldclip(out, cap, k)) continue;
         if ((k == 127 || k == 8) && n) out[n - 1] = 0;
         else if (k >= 32 && k < 256 && n + 1 < cap) {
             out[n] = k;
@@ -1163,6 +1231,7 @@ static void prefs(int writing) {
             end = v + strlen(v);
             while (end > v && isspace((unsigned char) end[ - 1])) * --end = 0;
             if (!strncmp(s, "bind.", 5)) suite_bind(bindings, NB, s + 5, v);
+            else if (!strcmp(s, "clipboard")) officeclip_config(v);
             else if (!strcmp(s, "theme")) {
                 i = appearance_theme(v);
                 if (i >= 0) theme = i;
@@ -1288,6 +1357,7 @@ static void help_page(void)
         "M or F2 on a category opens Rename/Merge. Right-click a category for the same action. Drag the divider or use [ and ] to resize the panes.", "",
         "# Notes and checklists",
         "New opens a title dialog. Enter on a note opens the built-in Markdown editor. Ctrl-S saves and closes; Esc cancels. Long lines soft-wrap in the editor and preview. E opens the external editor.",
+        "Ctrl-X/C/V cut, copy and paste notes. In the editor Ctrl-A selects all; otherwise copy/cut operates on the current line. Text prompts copy/cut the whole field.",
         "Space in the right pane toggles a checkbox. J/K move sibling checklist subtrees; </> outdent or indent. Z resets checkboxes after confirmation. Show completed items before moving or indenting.", "",
         "# Properties and organisation",
         "M on a note opens Note Properties: title, labels, colour, pin and archive. A note with multiple labels appears in multiple categories but remains a single file.",
@@ -1354,11 +1424,11 @@ static int checklist_menu(void) {
 }
 
 static int menu(int g) {
-    static const char *items[5][8] = {
+    static const char *items[5][11] = {
         {
             "New note", "Reload", "Quit"
         }, {
-            "Edit note", "External editor", "Note Properties", "Delete", "Pin", "Archive", "Manage Labels...", "Checklist commands..."
+            "Edit note", "External editor", "Note Properties", "Delete", "Pin", "Archive", "Manage Labels...", "Checklist commands...", "Cut note", "Copy note", "Paste note"
         }, {
             "Search...", "Filter tag...", "Archived notes", "Hide completed", "Checklist progress"
         }, {
@@ -1368,15 +1438,15 @@ static int menu(int g) {
         }
     };
     static const char *actions[] = {
-        "nrq", "\remdpaL!", "/gvhC", "tbl", ""
+        "nrq", "\remdpaL!\030\003\026", "/gvhC", "tbl", ""
     };
     static int ns[] = {
-        3, 8, 5, 3, 3
+        3, 11, 5, 3, 3
     }, xs[] = {
         1, 8, 15, 22, 32
     };
     static const char *acc[] = {
-        "nrq", "exmdpalc", "sfahc", "clm", "uka"
+        "nrq", "exmdpalctoy", "sfahc", "clm", "uka"
     };
     int i, k, j = 0, x, w = 32;
     char lab[64], keylabel[32];
@@ -1410,7 +1480,7 @@ static int menu(int g) {
             const char *p = items[g][i];
             int checked = (g == 1 && note_selected() && ((i == 4 && meta[sel].pinned) || (i == 5 && meta[sel].archived))) || (g == 2 && ((i == 0 && *query) || (i == 1 && *tag) || (i == 2 && archived) || (i == 3 && hide_done) || (i == 4 && progress))) || (g == 3 && i == 2 && appearance_mouse_enabled(mouse_pref));
             char hot[2];
-            suite_shortcut(bindings, NB, g == 1 ? "\remdpaL!"[i]: g == 4 ? (i == 0 ? K_F1: i == 1 ? K_F4: 'i'): actions[g][i], keylabel, sizeof keylabel);
+            suite_shortcut(bindings, NB, g == 1 ? "\remdpaL!\030\003\026"[i]: g == 4 ? (i == 0 ? K_F1: i == 1 ? K_F4: 'i'): actions[g][i], keylabel, sizeof keylabel);
             if ((int)(strlen(p) + strlen(keylabel) + 2) < w - 4) snprintf(lab, sizeof lab, "%-*s%s", w - 4 - (int) strlen(keylabel), p, keylabel);
             else snprintf(lab, sizeof lab, "%s", p);
             printf("\033[%d;%dH%s%s ", 4 + i, x + 1, themes[theme].sgr[i == j ? C_PULL_SEL : C_MENU],
@@ -1450,7 +1520,7 @@ static int menu(int g) {
             }
         }
         if (k == 13 || k == 10) {
-            if (g == 1) return "\remdpaL!"[j];
+            if (g == 1) return "\remdpaL!\030\003\026"[j];
             if (g == 4) return j == 0 ? K_F1: j == 1 ? K_F4: 'i';
             return actions[g][j];
         }
@@ -1929,6 +1999,89 @@ static void create(void) {
     }
 }
 
+static char cut_id[64], cut_path[4096];
+static void notecopy(int cut)
+{
+    char p[4096], id[64];
+    char *s;
+    size_t n;
+    Buf text = {0}, rich = {0};
+    Meta m;
+    if (!note_selected()) { msg("No note selected. Press key."); return; }
+    path(p, names[sel]);
+    s = load(p, &n);
+    if (!s) { msg("Cannot read note. Press key."); return; }
+    m = parse(s, names[sel]);
+    str(&text, m.title); str(&text, "\n"); str(&text, s+m.body);
+    /* Prefix title to native text so filename-only notes retain their title. */
+    str(&rich, m.title); str(&rich, "\n"); add(&rich, s, n);
+    if (!officeclip_put(OFFCLIP_NOTE, &text, &rich, id)) msg(error_msg);
+    else {
+        cut_id[0] = 0;
+        if (cut) {
+            strcpy(cut_id, id); strcpy(cut_path, p);
+            msg("Note cut (pending move). Paste to move; press key.");
+        }
+    }
+    free(s); free(text.s); free(rich.s);
+}
+
+static void notepaste(void)
+{
+    OfficeClip c;
+    char title[256], name[256], p[4096];
+    const char *body, *nl;
+    size_t n, i;
+    int fd, k, ok;
+    if (!officeclip_get(&c)) { msg(error_msg); return; }
+    body = c.kind == OFFCLIP_NOTE ? c.rich.s : c.text.s;
+    if (!body) goto done;
+    nl = strchr(body, '\n');
+    n = nl ? (size_t)(nl-body) : strlen(body);
+    if (n > sizeof title-1) n = sizeof title-1;
+    memcpy(title, body, n); title[n] = 0;
+    if (!*title) strcpy(title, "Pasted note");
+    for (i = 0; title[i]; i++)
+        if (title[i] == '/' || title[i] == '\\' || (unsigned char)title[i] < 32 || title[i] == 127) title[i] = '_';
+    if (title[0] == '.') title[0] = '_';
+    if (!prompt("Paste note filename", title, sizeof title) || !*title) goto done;
+    for (i = 0; title[i]; i++)
+        if (title[i] == '/' || title[i] == '\\' || (unsigned char)title[i] < 32 || title[i] == 127) title[i] = '_';
+    if (title[0] == '.') title[0] = '_';
+    for (k = 0; k < 10000; k++) {
+        if (k) snprintf(name, sizeof name, "%.220s-%d.md", title, k);
+        else snprintf(name, sizeof name, "%.220s.md", title);
+        path(p, name);
+        fd = open(p, O_WRONLY|O_CREAT|O_EXCL, 0600);
+        if (fd >= 0 || errno != EEXIST) break;
+    }
+    if (fd < 0) { msg("Cannot create pasted note. Press key."); goto done; }
+    close(fd);
+    if (c.kind == OFFCLIP_NOTE && nl) {
+        body = nl+1;
+        ok = savefile(p, body, strlen(body));
+    } else {
+        Meta m = parse("", name);
+        snprintf(m.title, sizeof m.title, "%.255s", title);
+        ok = write_meta(p, body, strlen(body), m);
+    }
+    if (!ok) { unlink(p); msg("Cannot save pasted note. Press key."); }
+    else {
+        if (*cut_id && !strcmp(cut_id, c.id) && c.kind == OFFCLIP_NOTE && nl) {
+            size_t oldn;
+            char *old = load(cut_path, &oldn);
+            if (old && oldn == strlen(body) && !memcmp(old, body, oldn)) {
+                if (confirm("Remove original note after move?") && unlink(cut_path))
+                    msg("Original kept; removal failed. Press key.");
+            } else msg("Original changed; copied instead. Press key.");
+            free(old); cut_id[0] = 0;
+        }
+        query[0] = tag[0] = 0; archived = 0; scan(); offset = cursor = 0;
+    }
+done:
+    officeclip_free(&c);
+}
+
 /* Application setup and main event loop. */
 int main(int argc, char **argv) {
     const char *home = getenv("HOME");
@@ -1942,7 +2095,9 @@ int main(int argc, char **argv) {
             theme = 0;
             borders = 0;
             mouse_pref = 0;
+            officeclip_config("auto");
         }
+        printf("clipboard = %s\n", officeclip_mode());
         printf("theme = %s\nborders = %s\nmouse = %s\n", themes[theme].id, border_names[borders], mouse_pref == 1 ? "on": mouse_pref == 2 ? "off": "auto");
         suite_print(bindings, NB);
         return 0;
@@ -2021,6 +2176,8 @@ int main(int argc, char **argv) {
                 continue;
             }
         }
+        if (k == 3 || k == 24) { notecopy(k == 24); continue; }
+        if (k == 22) { notepaste(); continue; }
         if (k == 12) {
             fputs("\033[2J\033[H", stdout);
             continue;

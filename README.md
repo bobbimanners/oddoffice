@@ -156,12 +156,18 @@ limitations and interoperability in more detail.
 
 ## Clipboard
 
-Oddtext and Oddsheet use the same Cut, Copy and Paste commands for local
+All four applications use the same Cut, Copy and Paste commands for local
 editing, other Oddoffice windows and ordinary X11 applications. Oddsheet's
 normal Copy retains its values-only semantics; Copy formulas and Copy
 formatted retain the corresponding richer data. Paste as text discards
 formatting and treats spreadsheet input as literal text. Cross-application
 transfers use plain text (tab-separated cells for spreadsheets).
+Oddcal copies a calendar occurrence with its dates, title, location, notes,
+availability, visibility, attendees and supported reminders. Paste creates
+a new occurrence at the focused date, not a recurring series. Oddjob
+copies a complete Markdown note including front matter and checklist state;
+plain text pasted into the notebook creates a note. Text-entry dialogs and
+the built-in note editor also use the shared clipboard.
 
 Set `clipboard = auto` in your `.oddofficerc` (the default), or select:
 
@@ -176,7 +182,8 @@ Set `clipboard = auto` in your `.oddofficerc` (the default), or select:
 Rich data is retained in the private packet; when using X11 it is reused
 only if its plain text matches the current X11 clipboard. An external copy
 of identical text cannot be distinguished from the original copy by these
-helpers. Each text and rich payload is limited to 512 KiB. Spreadsheet
-deferred cuts move cells only within the original instance; pasting elsewhere
-copies the cells without deleting their source. Older shared clipboard
+helpers. Each text and rich payload is limited to 512 KiB. Deferred cuts in
+Oddsheet, Oddcal and Oddjob move items only within the original instance;
+pasting elsewhere copies the items without deleting their source.
+Oddjob confirms source removal after a successful paste. Older shared clipboard
 key-binding names remain accepted.

@@ -1,4 +1,5 @@
 #include "cal.h"
+#include "../common/officeclip.h"
 #include "../common/appearance.h"
 #include "../common/keys.h"
 #include "../common/suite.h"
@@ -1805,10 +1806,33 @@ static int prompt(const char *title, const char *label, char *s, int cap)
         screen_cursor(y + 2, x + 2 + p - off);
         k = key();
         screen_hide();
-        if (k == 27 || k == 3)
+        if (k == 27)
             return 0;
         if (k == 13 || k == 10)
             return 1;
+        if (k == 3 || k == 24) {
+            Buf text = {0}, rich = {0};
+            char id[64];
+            str(&text, s);
+            if (officeclip_put(OFFCLIP_TEXT, &text, &rich, id) && k == 24)
+                s[0] = 0, n = p = 0;
+            free(text.s);
+            continue;
+        }
+        if (k == 22) {
+            OfficeClip c;
+            if (officeclip_get(&c)) {
+                if (c.text.n < (size_t)(cap-n)) {
+                    size_t i;
+                    memmove(s+p+c.text.n, s+p, n-p+1);
+                    for (i = 0; i < c.text.n; i++)
+                        s[p+i] = (unsigned char)c.text.s[i] < 32 || c.text.s[i] == 127 ? ' ' : c.text.s[i];
+                    p += c.text.n; n += c.text.n;
+                }
+                officeclip_free(&c);
+            }
+            continue;
+        }
         if (k == MOUSE && leftclick() && my == y + 2 && mx >= x + 2 && mx < x + w - 2) {
             p = off + mx - x - 2;
             if (p > n)
@@ -3181,6 +3205,8 @@ static void config(void)
                 *--end = 0;
             if (!strncmp(s, "bind.", 5))
                 suite_bind(bindings, NB, s + 5, v);
+            else if (!strcmp(s, "clipboard"))
+                officeclip_config(v);
             else if (!strcmp(s, "path")) {
                 if (!strncmp(v, "~/", 2))
                     snprintf(root, sizeof root, "%s/%s", home, v + 2);
@@ -3283,7 +3309,9 @@ int main(int argc, char **argv)
             theme = 0;
             borders = 0;
             mouse_pref = 0;
+            officeclip_config("auto");
         }
+        printf("clipboard = %s\n", officeclip_mode());
         printf("theme = %s\nborders = %s\nmouse = %s\n", themes[theme].id, border_names[borders], mouse_pref == 1
             ? "on" : mouse_pref == 2 ? "off" : "auto");
         if (!strcmp(argv[1], "--default-config"))
@@ -3578,7 +3606,7 @@ int main(int argc, char **argv)
     }
     view_state(1);
     clipclear();
-    free(textclip);
+
     free(hits);
     free(list);
     free(calmask);

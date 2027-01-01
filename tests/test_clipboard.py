@@ -10,6 +10,8 @@ import pexpect
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 TEXT = ROOT / 'oddtext/oddtext'
 SHEET = ROOT / 'oddsheet/oddsheet'
+CAL = ROOT / 'oddcal/oddcal'
+JOB = ROOT / 'oddjob/oddjob'
 
 class Clipboard(unittest.TestCase):
     def setUp(self):
@@ -20,7 +22,8 @@ class Clipboard(unittest.TestCase):
         self.rc.write_text('clipboard = auto\n')
         self.env = {**os.environ, 'HOME': str(self.home), 'TERM': 'xterm',
                     'LC_ALL': 'C.UTF-8', 'ODDOFFICE_CONFIG': str(self.rc),
-                    'ODDTEXT_CONFIG': str(self.rc), 'ODDSHEET_CONFIG': str(self.rc)}
+                    'ODDTEXT_CONFIG': str(self.rc), 'ODDSHEET_CONFIG': str(self.rc),
+                    'ODDCAL_CONFIG': str(self.rc), 'ODDJOB_CONFIG': str(self.rc)}
         self.env.pop('DISPLAY', None)
 
     def open(self, exe, path, ready):
@@ -49,6 +52,83 @@ class Clipboard(unittest.TestCase):
         c.sendcontrol('s'); c.expect('Saved')
         self.assertEqual(dest.read_text(), 'Hello')
         self.assertEqual((self.home / '.oddoffice-clipboard/packet').stat().st_mode & 0o777, 0o600)
+
+    def test_calendar_copy_between_instances(self):
+        directory = self.home / 'personal'
+        directory.mkdir()
+        args = [str(CAL), '--path', str(directory), '--timezone', 'UTC']
+        subprocess.check_output(args + ['new', '--title', 'Clipboard appointment',
+            '--start', '2027-01-04T09:00', '--end', '2027-01-04T10:00',
+            '--location', 'Room 12', '--notes', 'Bring notes'], env=self.env)
+        def calendar(day):
+            ch = pexpect.spawn(args[0], args[1:] + ['--date', day], env=self.env,
+                               encoding='utf-8', timeout=5, dimensions=(45,140))
+            self.addCleanup(ch.close, force=True)
+            ch.expect('Oddcal')
+            return ch
+        a = calendar('2027-01-04')
+        a.expect('Clipboard appointment')
+        a.sendcontrol('c'); a.expect('Occurrence copied')
+        b = calendar('2027-01-05')
+        b.sendcontrol('v'); b.expect('Event copied')
+        out = subprocess.check_output(args + ['list', '--from', '2027-01-04',
+                                          '--days', '3'], env=self.env, text=True)
+        self.assertIn('2027-01-05T09:00', out)
+        self.assertEqual(out.count('Clipboard appointment'), 2)
+        dest = self.home / 'calendar.txt'
+        dest.touch()
+        c = self.open(TEXT, dest, 'Opened text document')
+        c.sendcontrol('v'); c.expect('Clipboard appointment')
+        c.sendcontrol('s'); c.expect('Saved')
+        self.assertIn('Room 12', dest.read_text())
+
+    def test_note_copy_between_instances(self):
+        source = self.home / 'source'
+        target = self.home / 'target'
+        source.mkdir(); target.mkdir()
+        content = '---\ntitle: "Task"\ntags: [work]\ncolour: "green"\n---\n- [x] Done\n- [ ] Next\n'
+        (source / 'Task.md').write_text(content)
+        a = self.open(JOB, source, 'Oddjob')
+        a.expect('Task')
+        # Select the note below the category header.
+        a.send('\x1b[B')
+        a.sendcontrol('c')
+        packet = self.home / '.oddoffice-clipboard/packet'
+        import time
+        for _ in range(20):
+            if packet.exists(): break
+            time.sleep(.05)
+        self.assertTrue(packet.exists())
+        b = self.open(JOB, target, 'Oddjob')
+        b.sendcontrol('v'); b.expect('Paste note filename')
+        b.sendline('')
+        b.expect('Task')
+        for _ in range(20):
+            if (target / 'Task.md').exists() and (target / 'Task.md').read_text() == content: break
+            time.sleep(.05)
+        self.assertEqual((target / 'Task.md').read_text(), content)
+        self.assertEqual((source / 'Task.md').read_text(), content)
+
+    def test_note_text_prompt_and_plain_paste(self):
+        source = self.home / 'input.txt'
+        source.write_text('Clipboard title')
+        a = self.open(TEXT, source, 'Opened text document')
+        a.sendcontrol('a'); a.sendcontrol('c'); a.expect('characters copied')
+        target = self.home / 'notes'
+        target.mkdir()
+        b = self.open(JOB, target, 'Oddjob')
+        b.sendcontrol('v'); b.expect('Paste note filename')
+        b.sendline('')
+        b.expect('Clipboard title')
+        import time
+        path = target / 'Clipboard title.md'
+        for _ in range(20):
+            if path.exists() and 'Clipboard title' in path.read_text(): break
+            time.sleep(.05)
+        self.assertIn('Clipboard title', path.read_text())
+        b.sendcontrol('n'); b.expect('New note title')
+        b.sendcontrol('v'); b.expect('Clipboard title')
+        b.send('\x1b')
 
     def test_mock_x11_external_replacement(self):
         helper = self.home / 'xclip'

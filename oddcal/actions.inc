@@ -1,10 +1,11 @@
 /* Search and event clipboard. Clipboard owns text, never borrows event pointers
  * across reloads. Cut is a pending move, not an eager deletion. */
 static struct {
-    char *title, *location, *notes, *rule, *transp, *privacy, *uid, *path, *raw;
+    char *title, *location, *notes, *rule, *transp, *privacy, *attendees, *reminders, *uid, *path, *raw;
     Date start, end;
     long displayed_day;
     int cut, valid;
+    char id[64];
 } eclip;
 
 static void clipclear(void)
@@ -15,10 +16,87 @@ static void clipclear(void)
     free(eclip.rule);
     free(eclip.transp);
     free(eclip.privacy);
+    free(eclip.attendees);
+    free(eclip.reminders);
     free(eclip.uid);
     free(eclip.path);
     free(eclip.raw);
     memset(&eclip, 0, sizeof eclip);
+}
+
+/* Length-prefixed fields make the portable occurrence independent of ABI. */
+static void clipfield(Buf *b, const char *v)
+{
+    char n[32];
+    snprintf(n, sizeof n, "%lu:", (unsigned long)strlen(v));
+    str(b, n);
+    str(b, v);
+}
+static char *takefield(const char **p, const char *end)
+{
+    char *q, *v;
+    unsigned long n;
+    if (*p >= end || **p < '0' || **p > '9') return NULL;
+    n = strtoul(*p, &q, 10);
+    if (q >= end || *q != ':' || n > (unsigned long)(end-q-1)) return NULL;
+    v = grow(NULL, n+1);
+    memcpy(v, q+1, n);
+    v[n] = 0;
+    *p = q+1+n;
+    return v;
+}
+static int eventpublish(void)
+{
+    Buf text = {0}, rich = {0};
+    char a[32], b[32], d[32];
+    int ok;
+    datestr(eclip.start, a);
+    datestr(eclip.end, b);
+    daystr(eclip.start.day, d);
+    str(&text, eclip.title);
+    str(&text, "\n"); str(&text, d);
+    if (eclip.start.kind != 3) { str(&text, " "); str(&text, a+9); }
+    str(&text, " - "); daystr(eclip.end.day, d); str(&text, d);
+    if (eclip.end.kind != 3) { str(&text, " "); str(&text, b+9); }
+    if (*eclip.location) { str(&text, "\n"); str(&text, eclip.location); }
+    if (*eclip.notes) { str(&text, "\n"); str(&text, eclip.notes); }
+    clipfield(&rich, a); clipfield(&rich, eclip.start.zone);
+    clipfield(&rich, b); clipfield(&rich, eclip.end.zone);
+    snprintf(d, sizeof d, "%ld", eclip.displayed_day);
+    clipfield(&rich, d);
+    clipfield(&rich, eclip.title); clipfield(&rich, eclip.location);
+    clipfield(&rich, eclip.notes); clipfield(&rich, eclip.transp);
+    clipfield(&rich, eclip.privacy);
+    clipfield(&rich, eclip.attendees); clipfield(&rich, eclip.reminders);
+    ok = officeclip_put(OFFCLIP_EVENT, &text, &rich, eclip.id);
+    free(text.s); free(rich.s);
+    return ok;
+}
+static int eventimport(OfficeClip *c)
+{
+    char *v[12] = {0}, *tail;
+    const char *p = c->rich.s, *end = p ? p+c->rich.n : p;
+    int i, ok = 0;
+    Date a, b;
+    long day;
+    if (c->kind != OFFCLIP_EVENT || !p) return 0;
+    for (i = 0; i < 12; i++) if (!(v[i] = takefield(&p, end))) goto done;
+    a = dateparse(v[0], *v[1] ? 2 : 0, v[1]);
+    b = dateparse(v[2], *v[3] ? 2 : 0, v[3]);
+    day = strtol(v[4], &tail, 10);
+    if (p != end || *tail || a.kind < 0 || b.kind < 0 ||
+        day < a.day-2 || day > a.day+2) goto done;
+    clipclear();
+    eclip.start = a; eclip.end = b; eclip.displayed_day = day;
+    eclip.title = dupstr(v[5]); eclip.location = dupstr(v[6]);
+    eclip.notes = dupstr(v[7]); eclip.transp = dupstr(v[8]);
+    eclip.privacy = dupstr(v[9]);
+    eclip.attendees = dupstr(v[10]); eclip.reminders = dupstr(v[11]); eclip.rule = dupstr("");
+    strcpy(eclip.id, c->id); eclip.valid = 1;
+    ok = 1;
+done:
+    for (i = 0; i < 12; i++) free(v[i]);
+    return ok;
 }
 
 static void eventcopy(int cut)
@@ -48,6 +126,8 @@ static void eventcopy(int cut)
     eclip.notes = dupstr(e->notes);
     eclip.transp = dupstr(e->transp);
     eclip.privacy = dupstr(e->visibility);
+    eclip.attendees = dupstr(e->attendees ? e->attendees : "");
+    eclip.reminders = dupstr(e->reminders ? e->reminders : "");
     eclip.rule = dupstr("");
     eclip.uid = dupstr(e->uid);
     eclip.path = dupstr(f->path);
@@ -64,6 +144,11 @@ static void eventcopy(int cut)
     eclip.displayed_day = o->day;
     eclip.cut = cut;
     eclip.valid = 1;
+    if (!eventpublish()) {
+        clipclear();
+        snprintf(msg, sizeof msg, "%.255s", error_msg);
+        return;
+    }
     strcpy(msg, cut ? "Event cut (pending move). Go to new date; Ctrl-V." : "Occurrence copied. Go to date; Ctrl-V creates a new event.");
 }
 
@@ -72,14 +157,21 @@ static void eventpaste(void)
     Date a, b;
     int i, ei = -1, ci;
     long delta;
+    OfficeClip c;
     if (readonly) {
         strcpy(msg, "Read-only mode");
         return;
     }
-    if (!eclip.valid) {
-        strcpy(msg, "Event clipboard is empty.");
+    if (!officeclip_get(&c)) {
+        snprintf(msg, sizeof msg, "%.255s", error_msg);
         return;
     }
+    if ((!eclip.valid || strcmp(eclip.id, c.id)) && !eventimport(&c)) {
+        officeclip_free(&c);
+        strcpy(msg, "Clipboard has no event. Paste text in an event field.");
+        return;
+    }
+    officeclip_free(&c);
     a = eclip.start;
     b = eclip.end;
     delta = focus - eclip.displayed_day;
@@ -108,14 +200,24 @@ static void eventpaste(void)
         if (ci < 0)
             return;
     }
-    if (save_event_full(ei, ci, a, b, eclip.title, eclip.location, eclip.notes, eclip.rule, eclip.cut ? NULL : eclip.transp,
-        eclip.cut ? NULL : eclip.privacy)) {
+    {
+    EventChange change;
+    memset(&change, 0, sizeof change);
+    change.start = a; change.end = b;
+    change.title = eclip.title; change.location = eclip.location; change.notes = eclip.notes;
+    change.rule = eclip.rule;
+    if (!eclip.cut) {
+        change.transp = eclip.transp; change.visibility = eclip.privacy;
+        change.attendees = eclip.attendees; change.reminders = eclip.reminders;
+    }
+    if (mutate_event(ei, ci, SCOPE_ALL, a, &change)) {
         if (eclip.cut)
             clipclear();
         reload_saved(ci, a);
         strcpy(msg, ei >= 0 ? "Event moved." : "Event copied to focused date.");
     } else
         strcpy(msg, error);
+    }
 }
 
 static long search_anchor;

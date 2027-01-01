@@ -9,6 +9,27 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <errno.h>
+#ifdef OFFCLIP_STANDALONE
+/* Calendar and notebook already supply byte-buffer allocation. */
+char error_msg[512];
+void err(const char *f, ...)
+{
+    va_list a;
+    va_start(a, f);
+    vsnprintf(error_msg, sizeof error_msg, f, a);
+    va_end(a);
+}
+void fmt(Buf *b, const char *f, ...)
+{
+    char tmp[8192];
+    va_list a;
+    int n;
+    va_start(a, f);
+    n = vsnprintf(tmp, sizeof tmp, f, a);
+    va_end(a);
+    if (n >= 0 && n < (int)sizeof tmp) add(b, tmp, (size_t)n);
+}
+#endif
 #define CLIP_BYTES (2u*OFFCLIP_LIMIT+256u)
 static char *clip_path(int create)
 {
@@ -201,7 +222,7 @@ static int packet(const Buf *b, OfficeClip *c)
     int n = 0, kind, x11;
     char id[64];
     if (!b->s || sscanf(b->s, "ODDOFFICE2 %d %63s %lu %lu %d%n", &kind, id, &nt, &nr, &x11, &n) != 5 ||
-        kind < 0 || kind > 2 || x11 < 0 || x11 > 1 || nt > OFFCLIP_LIMIT || nr > OFFCLIP_LIMIT ||
+        kind < 0 || kind > OFFCLIP_NOTE || x11 < 0 || x11 > 1 || nt > OFFCLIP_LIMIT || nr > OFFCLIP_LIMIT ||
         n < 0 || (size_t)n >= b->n || b->s[n] != '\n' ||
         nt + nr != b->n - n - 1 || memchr(b->s+n+1, 0, nt+nr)) {
         err("Invalid Oddoffice clipboard packet");
