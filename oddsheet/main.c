@@ -877,13 +877,12 @@ static const char *visual_line(const char *s, int width, int wrap, Buf *out)
 }
 
 /* A terminal border occupies a line of its own rather than overwriting text. */
-static int has_border(Book *b, int sh, int r, int c, const char *side)
-{
-    const char *v = cell_print_border(b, sh, r, c, side);
-    char dim[64];
-    return v && strcmp(v, "none") && strcmp(v, "hidden") && sscanf(v, "%63s", dim) == 1 && print_length(dim,
-        0.5) > 0;
-}
+/* Private styles.c terminal projection; keep shared headers unchanged. */
+extern int terminal_border_mask(Book *b, int sh, int row, int col, int sides);
+#define BORDER_TOP 1
+#define BORDER_BOTTOM 2
+#define BORDER_LEFT 4
+#define BORDER_RIGHT 8
 
 static int row_edges(View *v, int row)
 {
@@ -892,10 +891,7 @@ static int row_edges(View *v, int row)
         return edge_memo[slot].value;
     for (j = 0; j < v->nhit; j++) {
         c = v->hitcols[j];
-        if (has_border(v->b, v->sh, row, c, NS_FO "|border-top"))
-            flags |= 1;
-        if (has_border(v->b, v->sh, row, c, NS_FO "|border-bottom"))
-            flags |= 2;
+        flags |= terminal_border_mask(v->b, v->sh, row, c, BORDER_TOP | BORDER_BOTTOM);
         if (flags == 3)
             break;
     }
@@ -1298,27 +1294,27 @@ static void redraw_active(View *v, int active)
             else
                 grid_puts("       ");
             colour(C_NORMAL);
-            if (nc && has_border(v->b, v->sh, r, v->hitcols[0],
-                    edge == 1 ? NS_FO "|border-top" : edge == 2 ? NS_FO "|border-bottom" : NS_FO "|border-left"))
+            if (nc && terminal_border_mask(v->b, v->sh, r, v->hitcols[0],
+                    edge == 1 ? BORDER_TOP : edge == 2 ? BORDER_BOTTOM : BORDER_LEFT))
                 art(edge == 1 ? 'l' : edge == 2 ? 'm' : 'x', 1);
             else
                 grid_putc(' ');
             if (edge) {
                 for (j = 0; j < nc; j++) {
                     c = v->hitcols[j];
-                    if (has_border(v->b, v->sh, r, c,
-                            edge == 1 ? NS_FO "|border-top" : NS_FO "|border-bottom")) {
+                    if (terminal_border_mask(v->b, v->sh, r, c,
+                            edge == 1 ? BORDER_TOP : BORDER_BOTTOM)) {
                         art('q', w[j]);
-                        if (j + 1 < nc && has_border(v->b, v->sh, r, v->hitcols[j + 1],
-                                edge == 1 ? NS_FO "|border-top" : NS_FO "|border-bottom"))
-                            art((has_border(v->b, v->sh, r, c, NS_FO "|border-right") || has_border(v->b, v->sh, r,
-                                        v->hitcols[j + 1], NS_FO "|border-left")) ? (edge == 1 ? 'w' : 'v') : 'q', 1);
+                        if (j + 1 < nc && terminal_border_mask(v->b, v->sh, r, v->hitcols[j + 1],
+                                edge == 1 ? BORDER_TOP : BORDER_BOTTOM))
+                            art((terminal_border_mask(v->b, v->sh, r, c, BORDER_RIGHT) || terminal_border_mask(v->b, v->sh, r,
+                                        v->hitcols[j + 1], BORDER_LEFT)) ? (edge == 1 ? 'w' : 'v') : 'q', 1);
                         else
                             art(edge == 1 ? 'k' : 'j', 1);
                     } else {
                         print_text("", w[j], 1, 0);
-                        if (j + 1 < nc && has_border(v->b, v->sh, r, v->hitcols[j + 1],
-                                edge == 1 ? NS_FO "|border-top" : NS_FO "|border-bottom"))
+                        if (j + 1 < nc && terminal_border_mask(v->b, v->sh, r, v->hitcols[j + 1],
+                                edge == 1 ? BORDER_TOP : BORDER_BOTTOM))
                             art(edge == 1 ? 'l' : 'm', 1);
                         else
                             grid_putc(' ');
@@ -1379,8 +1375,8 @@ static void redraw_active(View *v, int active)
                                         next))))
                             break;
                         cell_style(v->b, v->sh, r, v->hitcols[k + 1], &ns);
-                        if (ns.bg >= 0 || has_border(v->b, v->sh, r, v->hitcols[k], NS_FO "|border-right") ||
-                            has_border(v->b, v->sh, r, v->hitcols[k + 1], NS_FO "|border-left"))
+                        if (ns.bg >= 0 || terminal_border_mask(v->b, v->sh, r, v->hitcols[k], BORDER_RIGHT) ||
+                            terminal_border_mask(v->b, v->sh, r, v->hitcols[k + 1], BORDER_LEFT))
                             break;
                         span += 1 + w[++k];
                     }
@@ -1435,8 +1431,8 @@ static void redraw_active(View *v, int active)
                     segment.s[0] = 0;
                 }
                 colour(C_NORMAL);
-                if (k + 1 == v->fc || has_border(v->b, v->sh, r, c, NS_FO "|border-right") || (k + 1 < nc &&
-                        has_border(v->b, v->sh, r, v->hitcols[k + 1], NS_FO "|border-left")))
+                if (k + 1 == v->fc || terminal_border_mask(v->b, v->sh, r, c, BORDER_RIGHT) || (k + 1 < nc &&
+                        terminal_border_mask(v->b, v->sh, r, v->hitcols[k + 1], BORDER_LEFT)))
                     art('x', 1);
                 else
                     grid_putc(' ');

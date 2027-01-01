@@ -59,7 +59,7 @@ static int parse_date(const char *p, double *out)
     return 1;
 }
 
-int date_epoch(Book *b, double *epoch)
+static int scan_date_epoch(Book *b, double *epoch)
 {
     size_t i;
     const char *s;
@@ -70,6 +70,32 @@ int date_epoch(Book *b, double *epoch)
             return parse_date(s, epoch);
         }
     return 1;
+}
+
+/* The null-date is workbook-wide. Keep only its numeric projection (and
+ * failure status), never a pointer into XML. Reparse/undo/open invalidate
+ * via the same generation used by the style caches. */
+int date_epoch(Book *b, double *epoch)
+{
+    static int enabled = -1, valid, ok;
+    static Book *book;
+    static XmlNode *nodes;
+    static unsigned long generation;
+    static double value;
+    if (enabled < 0) {
+        const char *v = getenv("ODDSHEET_NOCACHE");
+        enabled = !(v && *v && strcmp(v, "0"));
+    }
+    if (!enabled) return scan_date_epoch(b, epoch);
+    if (!valid || book != b || nodes != b->tree.n || generation != xml_tree_generation) {
+        ok = scan_date_epoch(b, &value);
+        book = b;
+        nodes = b->tree.n;
+        generation = xml_tree_generation;
+        valid = 1;
+    }
+    *epoch = value;
+    return ok;
 }
 
 int date_value(Book *b, const char *s, double *v)

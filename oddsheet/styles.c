@@ -67,6 +67,8 @@ static XmlNode *find_style_scan(Book *b, const char *family, const char *name, X
 #define PROP_SLOTS 1024u
 #define CELL_STYLE_SLOTS 256u
 #define DATA_SLOTS 256u
+#define BORDER_STYLE_SLOTS 256u
+#define BORDER_CELL_SLOTS 1024u
 #define NAME_CAP 96u
 #define KEY_CAP 128u
 
@@ -90,6 +92,18 @@ typedef struct {
     char name[NAME_CAP];
     CellStyle style;
 } CellStyleEntry;
+/* Terminal borders are a four-bit projection; printing still consumes
+ * the complete inherited ODF property. Coordinate memo avoids repeated
+ * cell/style-name lookups for the same neighbours during rendering. */
+typedef struct {
+    int used, mask;
+    const char *name;
+} BorderStyleEntry;
+typedef struct {
+    int used, sh, row, col, mask;
+} BorderCellEntry;
+static BorderStyleEntry border_style_cache[BORDER_STYLE_SLOTS];
+static BorderCellEntry border_cell_cache[BORDER_CELL_SLOTS];
 static CellStyleEntry cell_style_cache[CELL_STYLE_SLOTS];
 static StyleEntry style_index[STYLE_SLOTS];
 static PropertyEntry property_cache[PROP_SLOTS];
@@ -103,6 +117,15 @@ static unsigned long hash_string(unsigned long h, const char *s)
 {
     if (s) while (*s) h = (h ^ (unsigned char)*s++) * 16777619UL;
     return (h ^ 255UL) * 16777619UL;
+}
+
+/* Expanded XML group/property names have long, mostly identical namespace
+ * prefixes. Hash only the last 16 bytes and length; full string equality
+ * below remains authoritative, so even identical suffixes cannot alias. */
+static unsigned long hash_property_key(unsigned long h, const char *s, size_t n)
+{
+    h = (h ^ (unsigned long)n) * 16777619UL;
+    return hash_string(h, s + (n > 16 ? n - 16 : 0));
 }
 
 static int same_name(const char *a, const char *b)
@@ -122,6 +145,8 @@ static int cache_prepare(Book *b)
         cache_content != b->tree.n || cache_styles != b->styles.n) {
         PROFILE_COUNT(PROF_CACHE_RESET);
         memset(cell_style_cache, 0, sizeof cell_style_cache);
+        memset(border_style_cache, 0, sizeof border_style_cache);
+        memset(border_cell_cache, 0, sizeof border_cell_cache);
         memset(style_index, 0, sizeof style_index);
         memset(property_cache, 0, sizeof property_cache);
         memset(data_cache, 0, sizeof data_cache);
@@ -242,11 +267,17 @@ static const char *property(Book *b, const char *family, const char *name, const
     unsigned long h;
     PropertyEntry *e;
     const char *g = group ? group : "";
+    size_t ng, nk;
     PROFILE_COUNT(PROF_PROPERTY);
     if (!cache_prepare(b) || (group && !*group) || strlen(family) >= sizeof property_cache[0].family ||
-        (name && strlen(name) >= NAME_CAP) || strlen(g) >= KEY_CAP || strlen(key) >= KEY_CAP)
+        (name && strlen(name) >= NAME_CAP))
         return property_scan(b, family, name, group, key);
-    h = hash_string(hash_string(hash_string(hash_string(2166136261UL, family), name), group), key);
+    ng = strlen(g);
+    nk = strlen(key);
+    if (ng >= KEY_CAP || nk >= KEY_CAP)
+        return property_scan(b, family, name, group, key);
+    h = hash_string(hash_string(2166136261UL, family), name);
+    h = hash_property_key(hash_property_key(h, g, ng), key, nk);
     e = &property_cache[h & (PROP_SLOTS - 1)];
     if (e->used && e->named == (name != NULL) && !strcmp(e->family, family) &&
         (!name || !strcmp(e->name, name)) && !strcmp(e->group, g) && !strcmp(e->key, key)) {
@@ -854,11 +885,68 @@ int cell_print_font(Book *b, int sh, int r, int c)
     return 4;
 }
 
+static const char *style_border(Book *b, const char *name, const char *side)
+{
+    const char *v = property(b, "table-cell", name, S("table-cell-properties"), side);
+    return v ? v : property(b, "table-cell", name, S("table-cell-properties"), F("border"));
+}
+
 const char *cell_print_border(Book *b, int sh, int r, int c, const char *side)
 {
-    const char *name = cell_style_name(b, sh, r, c), *v = property(b, "table-cell", name, S("table-cell-properties"),
-        side);
-    return v ? v : property(b, "table-cell", name, S("table-cell-properties"), F("border"));
+    return style_border(b, cell_style_name(b, sh, r, c), side);
+}
+
+/* Match the original terminal border test exactly, including explicit
+ * "none"/"hidden", zero width and malformed-width fallback. */
+static int terminal_border_scan(Book *b, const char *name, int sides)
+{
+    static const char *keys[] = {F("border-top"), F("border-bottom"),
+        F("border-left"), F("border-right")};
+    const char *v;
+    char dim[64];
+    int i, mask = 0;
+    for (i = 0; i < 4; i++) {
+        if (!(sides & (1 << i))) continue;
+        v = style_border(b, name, keys[i]);
+        if (v && strcmp(v, "none") && strcmp(v, "hidden") &&
+            sscanf(v, "%63s", dim) == 1 && print_length(dim, 0.5) > 0)
+            mask |= 1 << i;
+    }
+    return mask;
+}
+
+/* Internal terminal API: bits 1/2/4/8 = top/bottom/left/right.
+ * Declaration is local to main.c to avoid rebuilding every object merely
+ * for this private renderer optimisation. Only numeric masks are exposed. */
+int terminal_border_mask(Book *b, int sh, int row, int col, int sides)
+{
+    const char *name;
+    unsigned long h;
+    BorderCellEntry *c;
+    BorderStyleEntry *s;
+    int mask;
+    if (!cache_prepare(b))
+        return terminal_border_scan(b, cell_style_name(b, sh, row, col), sides);
+    h = (unsigned long)row * 31UL + (unsigned long)col + (unsigned long)sh * 257UL;
+    c = &border_cell_cache[h & (BORDER_CELL_SLOTS - 1)];
+    if (c->used && c->row == row && c->col == col && c->sh == sh)
+        return c->mask & sides;
+    name = cell_style_name(b, sh, row, col);
+    s = &border_style_cache[hash_string(2166136261UL, name) & (BORDER_STYLE_SLOTS - 1)];
+    if (s->used && same_name(s->name, name))
+        mask = s->mask;
+    else {
+        mask = terminal_border_scan(b, name, 15);
+        s->used = 1;
+        s->name = name;
+        s->mask = mask;
+    }
+    c->used = 1;
+    c->sh = sh;
+    c->row = row;
+    c->col = col;
+    c->mask = mask;
+    return mask & sides;
 }
 
 /* Native manual page breaks and hidden axes. */
