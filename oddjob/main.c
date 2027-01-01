@@ -435,23 +435,44 @@ static size_t visible(const char *s, size_t a) {
     return a;
 }
 
-static void line(int y, int x, int w, int role, const char *s) {
-    int i;
+/* Write sanitized text in spans rather than through stdio once per byte.
+ * Keep the fixed buffer bounded even on unusually wide terminals. */
+static void text_span(const char *s, int w, int pad, int del) {
+    char buf[512];
+    int i, n;
     unsigned char c;
-    if (w < 1) return;
-    printf("\033[%d;%dH%s", y, x, themes[theme].sgr[role]);
-    for (i = 0; i < w; i++) {
-        c = *s ? (unsigned char) * s++: ' ';
-        putchar(c < 32 || c == 127 ? ' ': c);
+    while (w > 0) {
+        n = w < (int)sizeof buf ? w : (int)sizeof buf;
+        for (i = 0; i < n; i++) {
+            if (!*s) {
+                if (!pad) break;
+                memset(buf + i, ' ', n - i);
+                i = n;
+                break;
+            }
+            c = (unsigned char)*s++;
+            buf[i] = c < 32 || (del && c == 127) ? ' ' : c;
+        }
+        if (i) fwrite(buf, 1, i, stdout);
+        if (i < n) break;
+        w -= n;
     }
 }
 
+static void line(int y, int x, int w, int role, const char *s) {
+    if (w < 1) return;
+    printf("\033[%d;%dH%s", y, x, themes[theme].sgr[role]);
+    text_span(s, w, 1, 1);
+}
+
+/* Reuse the scratch buffer instead of allocating for every border glyph. */
+static Buf art_buffer;
 static void art_role(int y, int x, char ch, int n, int role) {
-    Buf b;
-    memset(&b, 0, sizeof b);
-    appearance_art( &b, appearance_mode(borders, MB_CUR_MAX > 1), ch, n);
-    printf("\033[%d;%dH%s%s", y, x, themes[theme].sgr[role], b.s ? b.s: "");
-    free(b.s);
+    art_buffer.n = 0;
+    if (art_buffer.s) art_buffer.s[0] = 0;
+    appearance_art(&art_buffer, appearance_mode(borders, MB_CUR_MAX > 1), ch, n);
+    printf("\033[%d;%dH%s%s", y, x, themes[theme].sgr[role],
+           art_buffer.s ? art_buffer.s : "");
 }
 
 static void art(int y, int x, char ch, int n) {
@@ -522,7 +543,7 @@ static void draw(void) {
                 snprintf(buf, sizeof buf, "%c %s", collapsed(tree[j].group) ? '+': '-', tree[j].group);
                 line(i + 4, 1, w, j == treepos ? C_SELECT: C_NORMAL, buf);
             } else {
-                int c = 0, l, light = !strcmp(themes[theme].id, "light");
+                int c = 0, light = !strcmp(themes[theme].id, "light");
                 const char *v = meta[note].colour;
                 int last = j + 1 == ntree || tree[j + 1].note < 0;
                 char suffix[40];
@@ -539,13 +560,12 @@ static void draw(void) {
                 if (c == 34 && !light) c = 36;
                 if (c && j != treepos) {
                     printf("\033[%d;5H%s\033[%d%s", i + 4, themes[theme].sgr[C_NORMAL], c, light ? "m": ";1m");
-                    for (l = 4; l < w && buf[l]; l++) putchar((unsigned char) buf[l] < 32 ? ' ': buf[l]);
+                    text_span(buf + 4, w - 4, 0, 0);
                 }
                 art_role(i + 4, 2, last ? 'm': 't', 1, j == treepos ? C_SELECT: C_NORMAL);
                 art_role(i + 4, 3, 'q', 1, j == treepos ? C_SELECT: C_NORMAL);
             }
         } else line(i + 4, 1, w, C_NORMAL, "");
-        line(i + 4, w + 1, 1, C_DIM, "");
         art_role(i + 4, w + 1, 'x', 1, C_NORMAL);
         line(i + 4, w + 2, cols - w - 1, C_NORMAL, "");
     }
@@ -2089,10 +2109,22 @@ done:
 }
 
 /* Application setup and main event loop. */
+static void cleanup(void) {
+    int i;
+    for (i = 0; i < count; i++) free(names[i]);
+    free(names);
+    free(meta);
+    free(tree);
+    for (i = 0; i < nclosed; i++) free(closed_groups[i]);
+    free(closed_groups);
+    free(art_buffer.s);
+}
+
 int main(int argc, char **argv) {
     const char *home = getenv("HOME");
     int k;
     char p[4096];
+    atexit(cleanup);
     setlocale(LC_CTYPE, "");
     if (argc == 2 && ( !strcmp(argv[1], "--keybindings") || !strcmp(argv[1], "--default-config"))) {
         prefs(0);
