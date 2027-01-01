@@ -70,6 +70,7 @@ typedef struct {
     size_t clipn, clipcount;
     char **screen;
     int screenrows;
+    int fast_redraw, reuse_rows;
     char msg[512];
     char *search;
     int search_nocase, search_whole;
@@ -438,6 +439,7 @@ static void screenfree(Editor *editor)
     free(editor->screen);
     editor->screen = NULL;
     editor->screenrows = 0;
+    editor->reuse_rows = 0;
 }
 
 static int outline_heading(const Block *b);
@@ -717,9 +719,25 @@ static void layout_edit(Editor *editor)
 /* Locate the visual line containing the document cursor. */
 static size_t cursorline(Editor *editor)
 {
-    size_t i, last = 0;
-    for (i = 0; i < editor->nl; i++) {
+    size_t i = 0, last = 0;
+    if (editor->fast_redraw) {
+        size_t lo = 0, hi = editor->nl;
+        /* Layout and incremental rewrapping keep lines in block order.
+         * Find the first line of the cursor's block, including any
+         * synthetic gap, page break or Reveal Codes entry. */
+        while (lo < hi) {
+            size_t mid = lo + (hi - lo) / 2;
+            if (editor->lines[mid].b < editor->pos.b)
+                lo = mid + 1;
+            else
+                hi = mid;
+        }
+        i = lo;
+    }
+    for (; i < editor->nl; i++) {
         Line *line = &editor->lines[i];
+        if (editor->fast_redraw && line->b > editor->pos.b)
+            break;
         if (line->blank || line->b != editor->pos.b)
             continue;
         last = i;
@@ -1022,10 +1040,10 @@ static void outall(const char *s, size_t n)
     }
 }
 
-/* Emit a screen row only when its cached contents differ. */
-static void row(Editor *editor, Buf *out, int y, Buf *buffer)
+/* Emit a screen row only when its cached contents differ. The contents
+ * may come either from a freshly painted buffer or a different screen row. */
+static void row_text(Editor *editor, Buf *out, int y, const char *s)
 {
-    const char *s = buffer->s ? buffer->s : "";
     if (!editor->screen[y] || strcmp(editor->screen[y], s)) {
         fmt(out, "\033[%d;1H", y + 1);
         color(editor, out, C_NORMAL);
@@ -1035,6 +1053,11 @@ static void row(Editor *editor, Buf *out, int y, Buf *buffer)
         free(editor->screen[y]);
         editor->screen[y] = xs(s);
     }
+}
+
+static void row(Editor *editor, Buf *out, int y, Buf *buffer)
+{
+    row_text(editor, out, y, buffer->s ? buffer->s : "");
     free(buffer->s);
     memset(buffer, 0, sizeof *buffer);
 }
@@ -1168,14 +1191,21 @@ static void pane_line(Editor *editor, Buf *out, int y)
 /* Compose the current editor screen and update changed terminal rows. */
 static void render(Editor *editor)
 {
-    size_t cl;
-    int height, y, col;
+    size_t cl, oldtop = editor->top;
+    int height, y, col, reuse, dir = 1;
     Buf out = {0}, buffer = {0};
     Block *blk;
     unsigned bits;
     dimensions(editor);
     reveal_target(editor);
     pane_prepare(editor);
+    /* Only a direct, unselected navigation event qualifies. Rewrapping,
+     * resizing, theme changes, selection or a dialog must repaint normally.
+     * Outline pane rows contain absolute positions and an active heading;
+     * they deliberately stay on the ordinary path. */
+    reuse = editor->reuse_rows && !editor->layout_dirty && editor->nl &&
+        !editor->selecting && !editor->pane_width && editor->menu < 0;
+    editor->reuse_rows = 0;
     editor->paint_count = 0;
     if (editor->layout_dirty || !editor->nl) {
         if (editor->layout_dirty == 2 && editor->nl)
@@ -1208,8 +1238,23 @@ static void render(Editor *editor)
     row(editor, &out, 0, &buffer);
     menu_bar(editor, &buffer);
     row(editor, &out, 1, &buffer);
-    for (y = 0; y < height; y++) {
+    /* Reuse the existing physical screen cache as the rendered-line
+     * cache, without another allocation or a second document projection.
+     * On upward scroll, visit rows bottom-to-top so that a source row is
+     * never overwritten before its contents have been copied. Downward
+     * scrolling uses the usual top-to-bottom order. */
+    if (reuse && editor->top < oldtop)
+        dir = -1;
+    for (y = dir > 0 ? 0 : height - 1; y >= 0 && y < height; y += dir) {
         size_t k = editor->top + y;
+        if (reuse && k >= oldtop && k - oldtop < (size_t) height) {
+            int src = (int)(k - oldtop) + 2;
+            if (editor->screen[src]) {
+                if (src != y + 2)
+                    row_text(editor, &out, y + 2, editor->screen[src]);
+                continue;
+            }
+        }
         if (editor->pane_width)
             pane_line(editor, &buffer, y);
         if (k < editor->nl)
@@ -9806,7 +9851,9 @@ int editor(Doc *doc)
 {
     Editor e;
     int k, a, done = 0;
+    const char *no_fast = getenv("ODDTEXT_NOFASTREDRAW");
     memset(&e, 0, sizeof e);
+    e.fast_redraw = !(no_fast && *no_fast && strcmp(no_fast, "0"));
     e.d = doc;
     e.menu = -1;
     while (e.pos.b + 1 < doc->n && doc->b[e.pos.b].invisible)
@@ -9833,6 +9880,13 @@ int editor(Doc *doc)
         if (k < 32 || k == 127 || k > 0x10ffff)
             e.group = 0;
         a = ui_action(&e.cfg, k);
+        /* Set only here, before any menu or command dispatch, and consume
+         * on the next render. A selected frame cannot supply reusable rows
+         * even if the navigation event subsequently clears the selection. */
+        e.reuse_rows = e.fast_redraw && !e.selecting &&
+            ((k != K_MOUSE && ((a >= A_LEFT && a <= A_WORDR) ||
+                a == A_PARAPREV || a == A_PARANEXT)) ||
+                (k == K_MOUSE && mouse.wheel));
         if (k == K_MOUSE) {
             if (!mouse.release && !mouse.motion && !mouse.wheel && mouse.button == 0 && mouse.y == 2) {
                 int m = menu_hit(&e, mouse.x);
