@@ -544,9 +544,24 @@ static int visible_rows(View *v)
     return v->rows > 5 ? v->rows - 6 : 1;
 }
 
+/* Scratch geometry survives only consecutive plain cursor moves; never
+ * retain XML pointers. Direct-mapped slots bound memory on large sheets. */
+#define GEOM_SLOTS 1024
+static struct { int key, value; } width_memo[GEOM_SLOTS], height_memo[GEOM_SLOTS], edge_memo[GEOM_SLOTS];
+static int geometry_active;
+static unsigned long geometry_generation;
+
 static int grid_width(View *v, int col)
 {
-    return column_width(v->b, v->sh, col);
+    int slot = col & (GEOM_SLOTS - 1), value;
+    if (geometry_active && width_memo[slot].key == col + 1)
+        return width_memo[slot].value;
+    value = column_width(v->b, v->sh, col);
+    if (geometry_active) {
+        width_memo[slot].key = col + 1;
+        width_memo[slot].value = value;
+    }
+    return value;
 }
 
 static int widths(View *v, int *w)
@@ -669,13 +684,12 @@ static void paint(CellStyle *st, int sel, int formula)
 static int input_width(const char *s, size_t n);
 /* Mixed spans on a single displayed line; wrapping still uses the plain
  * text projection, so layout and cursor positions do not change. */
-static int paint_rich(View *v, int row, int col, const char *plain, int width, int align, CellStyle *base,
+static int paint_rich(View *v, int row, int col, Cell *cell, const char *plain, int width, int align, CellStyle *base,
     int sel)
 {
     int n, i, used = 0, skip = 0, w, pad;
     Buf text = {0}, style = {0};
     CellStyle st;
-    Cell *cell = book_cell(v->b, v->sh, row, col, NULL);
     if (!cell || cell_simple(v->b, cell) || strchr(plain, '\n') || base->wrap || !*plain || cell_attr(v->b, cell,
             T("formula")))
         return 0;
@@ -833,7 +847,9 @@ static int has_border(Book *b, int sh, int r, int c, const char *side)
 
 static int row_edges(View *v, int row)
 {
-    int j, c, flags = 0;
+    int j, c, flags = 0, slot = row & (GEOM_SLOTS - 1);
+    if (geometry_active && edge_memo[slot].key == row + 1)
+        return edge_memo[slot].value;
     for (j = 0; j < v->nhit; j++) {
         c = v->hitcols[j];
         if (has_border(v->b, v->sh, row, c, NS_FO "|border-top"))
@@ -843,10 +859,14 @@ static int row_edges(View *v, int row)
         if (flags == 3)
             break;
     }
+    if (geometry_active) {
+        edge_memo[slot].key = row + 1;
+        edge_memo[slot].value = flags;
+    }
     return flags;
 }
 
-static int content_height(View *v, int row)
+static int compute_content_height(View *v, int row)
 {
     Row *r;
     Cell *c;
@@ -891,6 +911,19 @@ static int content_height(View *v, int row)
     return h;
 }
 
+static int content_height(View *v, int row)
+{
+    int slot = row & (GEOM_SLOTS - 1), value;
+    if (geometry_active && height_memo[slot].key == row + 1)
+        return height_memo[slot].value;
+    value = compute_content_height(v, row);
+    if (geometry_active) {
+        height_memo[slot].key = row + 1;
+        height_memo[slot].value = value;
+    }
+    return value;
+}
+
 static int display_height(View *v, int row)
 {
     int flags = row_edges(v, row);
@@ -929,6 +962,12 @@ static const char *named_ancestor(Book *b, const char *name, int *direct)
     return NULL;
 }
 
+/* Only the main loop may request a partial repaint, immediately after a
+ * plain cursor key. Dialogs, edits, scrolling and explicit refresh use the
+ * normal full redraw. Repaint whole affected rows because text can overflow
+ * into neighbouring cells and selection can change that overflow. */
+static int cursor_repaint, previous_row;
+
 static void redraw_active(View *v, int active)
 {
     int i, j, nr, nc, r, c, w[MAX_VISIBLE], k, span, align, formula, sel, sub, h, total, vr, vc, offset, lines_n, msr, msc,
@@ -942,14 +981,31 @@ static void redraw_active(View *v, int active)
     CellStyle st, ns;
     double numeric;
     Buf formatted = {0};
-    ProfileSample sample;
+    ProfileSample sample, phase;
+    int partial = cursor_repaint && active == -1;
+    int oldtop = v->top, oldleft = v->left, oldrows = v->rows, oldcols = v->cols;
+    int oldfr = v->fr, oldfc = v->fc;
+    const char *full = getenv("ODDSHEET_FULL_REDRAW");
+    const char *nocache = getenv("ODDSHEET_NOCACHE");
+    cursor_repaint = 0;
+    if ((full && *full && strcmp(full, "0")) || (nocache && *nocache && strcmp(nocache, "0")))
+        partial = 0;
+    geometry_active = !(nocache && *nocache && strcmp(nocache, "0"));
     profile_start(&sample);
+    profile_start(&phase);
     dimensions(v);
+    if (!partial || geometry_generation != xml_tree_generation ||
+        oldrows != v->rows || oldcols != v->cols) {
+        memset(width_memo, 0, sizeof width_memo);
+        memset(height_memo, 0, sizeof height_memo);
+        memset(edge_memo, 0, sizeof edge_memo);
+        partial = 0;
+    }
+    geometry_generation = xml_tree_generation;
     nr = visible_rows(v);
     /* Reserve room for at least one scrolling cell. Temporarily suppress a
      * frozen pane on a smaller terminal rather than trapping the cursor. */
     v->fr = v->fc = 0;
-    total = 0;
     total = 0;
     for (c = 0; c < v->freeze_c && c < MAX_VISIBLE - 1 && total < v->cols - 12; c++)
         total += grid_width(v, c) + 1;
@@ -969,6 +1025,8 @@ static void redraw_active(View *v, int active)
         v->left++;
         nc = widths(v, w);
     }
+    if (oldleft != v->left || oldfc != v->fc)
+        memset(edge_memo, 0, sizeof edge_memo);
     v->nhit = nc;
     for (j = 0; j < nc; j++)
         v->hitwidth[j] = w[j];
@@ -1015,6 +1073,11 @@ static void redraw_active(View *v, int active)
             total += rh;
         }
     }
+    if (oldtop != v->top || oldleft != v->left || oldrows != v->rows || oldcols != v->cols ||
+        oldfr != v->fr || oldfc != v->fc || v->selecting || filtered(v))
+        partial = 0;
+    profile_end(&phase, "redraw_geometry");
+    profile_start(&phase);
     free(v->tabs);
     v->tabs = xmalloc(v->cols*sizeof *v->tabs);
     for (j = 0; j < v->cols; j++)
@@ -1032,6 +1095,7 @@ static void redraw_active(View *v, int active)
         line(2);
         fputs("Terminal too small", stdout);
         fflush(stdout);
+        geometry_active = 0;
         profile_end(&sample, "redraw");
         return;
     }
@@ -1053,10 +1117,16 @@ static void redraw_active(View *v, int active)
         putchar(j + 1 == v->fc ? '|' : ' ');
     }
     printf("\033[0m");
+    profile_end(&phase, "redraw_header");
+    profile_start(&phase);
     for (i = 0, r = v->fr ? 0 : v->top; i < nr && r < ROWMAX; r = row_next(v, r)) {
         edges = row_edges(v, r);
         bodyh = content_height(v, r);
         h = bodyh + (edges&1 ? 1 : 0) + (edges&2 ? 1 : 0);
+        if (partial && r != previous_row && r != v->row) {
+            i += h;
+            continue;
+        }
         for (sub = 0; sub < h && i < nr; sub++, i++) {
             bodyline = sub - (edges&1 ? 1 : 0);
             edge = bodyline < 0 ? 1 : bodyline >= bodyh ? 2 : 0;
@@ -1104,8 +1174,12 @@ static void redraw_active(View *v, int active)
                 if (ar != r)
                     cell = book_cell(v->b, v->sh, ar, c, NULL);
                 type = cell_attr(v->b, cell, O("value-type"));
-                if (!cell_covered(v->b, cell))
-                    cell_display(v->b, v->sh, ar, c, &text);
+                if (!cell_covered(v->b, cell) && cell) {
+                    if (cell_attr(v->b, cell, T("formula")))
+                        cell_display(v->b, v->sh, ar, c, &text);
+                    else
+                        str(&text, cell->text);
+                }
                 cell_style(v->b, v->sh, ar, c, &st);
                 formula = cell_attr(v->b, cell, T("formula")) != NULL;
                 sel = selected(v, r, c);
@@ -1190,7 +1264,7 @@ static void redraw_active(View *v, int active)
                     part = segment.s ? segment.s : "";
                 } else if (vr)
                     part = "";
-                if (vr || part != text.s || !paint_rich(v, ar, c, part, span, align, &st, sel)) {
+                if (vr || part != text.s || !paint_rich(v, ar, c, cell, part, span, align, &st, sel)) {
                     paint(&st, sel, formula);
                     print_text(part, span, 1, align);
                 }
@@ -1212,8 +1286,11 @@ static void redraw_active(View *v, int active)
             }
         }
     }
-    for (; i < nr; i++)
-        line(i + 5);
+    if (!partial)
+        for (; i < nr; i++)
+            line(i + 5);
+    profile_end(&phase, "redraw_grid");
+    profile_start(&phase);
     free(segment.s);
     free(text.s);
     memset(&text, 0, sizeof text);
@@ -1249,8 +1326,12 @@ static void redraw_active(View *v, int active)
         print_text(text.s, v->cols, 0, 0);
         free(text.s);
     }
+    profile_end(&phase, "redraw_footer");
+    profile_start(&phase);
     fflush(stdout);
-    profile_end(&sample, "redraw");
+    profile_end(&phase, "redraw_flush");
+    geometry_active = 0;
+    profile_end(&sample, partial ? "redraw_cursor" : "redraw");
 }
 
 static void redraw(View *v)
@@ -5482,6 +5563,9 @@ static int interactive(Book *b)
         } else {
             redraw(&v);
             k = mapped_key(key());
+            previous_row = v.row;
+            cursor_repaint = !v.selecting && !filtered(&v) &&
+                (k == K_LEFT || k == K_RIGHT || k == K_UP || k == K_DOWN || k == '\t');
         }
         v.msg[0] = 0;
         if (k == K_MOUSE)
