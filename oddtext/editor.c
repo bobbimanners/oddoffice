@@ -1,5 +1,6 @@
 /* Interactive editor: terminal input, screen layout, editing, undo and dialogs. */
 #include "oddtext.h"
+#include "../common/suite.h"
 #include <unistd.h>
 #include <termios.h>
 #include <sys/ioctl.h>
@@ -81,6 +82,7 @@ typedef struct {
     int screenrows;
     int fast_redraw, reuse_rows;
     char msg[512];
+    SuiteStatus status;
     char *search;
     int search_nocase, search_whole;
 } Editor;
@@ -1412,16 +1414,19 @@ static void render(Editor *editor)
         row(editor, &out, editor->rows - 2, &buffer);
     }
     str(&buffer, " ");
-    if (*editor->msg)
-        safe_text(editor, &buffer, editor->msg, editor->cols - 2);
-    else {
-        char shortcut[32];
-        ui_keys(&editor->cfg, A_MENU, shortcut, sizeof shortcut, 1);
-        if (*shortcut)
-            fmt(&buffer, "%s Menu  ", shortcut);
-        ui_keys(&editor->cfg, A_MENU_HELP, shortcut, sizeof shortcut, 1);
-        if (*shortcut)
-            fmt(&buffer, "%s Help", shortcut);
+    {
+        const char *notice = suite_status_text(&editor->status, editor->msg);
+        if (*notice)
+            safe_text(editor, &buffer, notice, editor->cols - 2);
+        else {
+            char shortcut[32];
+            ui_keys(&editor->cfg, A_MENU, shortcut, sizeof shortcut, 1);
+            if (*shortcut)
+                fmt(&buffer, "%s Menu  ", shortcut);
+            ui_keys(&editor->cfg, A_MENU_HELP, shortcut, sizeof shortcut, 1);
+            if (*shortcut)
+                fmt(&buffer, "%s Help", shortcut);
+        }
     }
     row(editor, &out, editor->rows - 1, &buffer);
     col = editor->pane_width + editor->margin + col_for(editor, &editor->lines[cl], editor->pos.p) + 1;
@@ -9948,13 +9953,17 @@ int editor(Doc *doc)
     recovery_editor = &e;
     message(&e, "%s", *e.cfg.warning ? e.cfg.warning : doc->tracked ? "Opened ODT. Tracked changes: document read-only." : doc->plain ? (doc->text_existing ? "Opened text document" : "New text document") : doc->existing ? "Opened ODT. ! denotes read-only content." : "New ODT document");
     while (!done && !stop_flag) {
+        if (suite_status_capture(&e.status, e.msg) && e.screen && e.screenrows > 0) {
+            /* A repeated message is still fresh feedback. */
+            free(e.screen[e.screenrows - 1]);
+            e.screen[e.screenrows - 1] = NULL;
+        }
         render(&e);
         k = key();
         if (k == K_EOF)
             break;
         if (k == K_RESIZE)
             continue;
-        e.msg[0] = 0;
         if (k < 32 || k == 127 || k > 0x10ffff)
             e.group = 0;
         a = ui_action(&e.cfg, k);

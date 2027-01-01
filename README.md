@@ -224,3 +224,14 @@ the separately configured per-calendar colours.
 
 App-specific overrides win over the shared RC. Use `--keybindings` to see
 the effective overrides in numeric form.
+
+
+### Status messages
+
+All four applications retain command feedback for at least four seconds.
+Mouse release, resize, cursor movement and ordinary redraws no longer
+immediately replace it with static help. A newer command message takes
+precedence. After the hold period the next normal redraw restores the
+usual status information; idle terminals do not need periodic repainting.
+Oddjob status feedback is non-blocking. Explicit confirmation dialogs
+still require a response.

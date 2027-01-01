@@ -239,6 +239,7 @@ typedef struct {
     char clip_id[64];
     Hist undo, redo;
     char msg[512];
+    SuiteStatus status;
 } View;
 static struct termios saved;
 static int raw_on, mouse_on, mx, my, mb, mrelease;
@@ -1543,7 +1544,9 @@ static void redraw_active(View *v, int active)
     {
         int direct;
         const char *named = named_ancestor(v->b, cell_style_name(v->b, v->sh, v->row, v->col), &direct);
-        fmt(&text, "%s%sStyle: %s%s", v->msg, *v->msg ? " | " : "",
+        const char *notice = suite_status_text(&v->status, v->msg);
+        if (*notice) colour(C_BAR);
+        fmt(&text, "%s%sStyle: %s%s", notice, *notice ? " | " : "",
             named ? named : "(default)", direct ? " + direct" : "");
         print_text(text.s, v->cols, 0, 0);
         free(text.s);
@@ -3806,7 +3809,7 @@ static int manage_styles(View *v, char *selected, size_t cap)
         print_text(" [N] New  [E] Edit  [R] Rename  [D] Duplicate", v->cols, 1, 0);
         line(v->rows-1); colour(C_MENU);
         print_text(" [P] Parent  [X] Delete  [Esc] Close", v->cols, 1, 0);
-        line(v->rows); colour(C_BAR); print_text(v->msg, v->cols, 1, 0);
+        line(v->rows); colour(C_BAR); print_text(suite_status_text(&v->status, v->msg), v->cols, 1, 0);
         fflush(stdout);
         k = key();
         if (k == K_MOUSE && (mb & 64)) k = mb & 1 ? K_DOWN : K_UP;
@@ -5938,6 +5941,7 @@ static int interactive(Book *b)
     snprintf(v.msg, sizeof v.msg, "%s", config_warning);
     offer_recovery(&v);
     while (!done && !stop) {
+        suite_status_capture(&v.status, v.msg);
         repeats = 1;
         if (managing) {
             k = manage_styles(&v, selected_style, sizeof selected_style);
@@ -5966,7 +5970,6 @@ static int interactive(Book *b)
                 }
             }
         }
-        v.msg[0] = 0;
         if (k == K_MOUSE)
             k = mouse_action(&v);
         if (k == K_F1)

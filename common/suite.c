@@ -5,6 +5,29 @@
 #include <string.h>
 #include <strings.h>
 #include <ctype.h>
+#include <time.h>
+void suite_status_set(SuiteStatus *status, const char *message)
+{
+    if (!message || !*message) return;
+    snprintf(status->text, sizeof status->text, "%s", message);
+    /* time() is whole seconds; +5 guarantees at least four seconds. */
+    status->until = time(NULL) + 5;
+}
+int suite_status_capture(SuiteStatus *status, char *pending)
+{
+    if (*pending) {
+        suite_status_set(status, pending);
+        *pending = 0;
+        return 1;
+    }
+    return 0;
+}
+const char *suite_status_text(const SuiteStatus *status, const char *pending)
+{
+    if (pending && *pending) return pending;
+    return *status->text && time(NULL) < status->until ? status->text : "";
+}
+
 void suite_config_path(char *out, size_t cap)
 {
     const char *p = getenv("ODDOFFICE_CONFIG"), *h = getenv("HOME");

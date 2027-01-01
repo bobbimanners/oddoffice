@@ -97,6 +97,7 @@ static unsigned char *calmask;
 static int calcount;
 static unsigned char yearmarks[366];
 static char root[4096], preferred_calendar[4096], msg[256], search[256], zone[128];
+static SuiteStatus status;
 static struct termios saved;
 static volatile sig_atomic_t resizeflag, stopflag;
 static int rawon, main_wait;
@@ -1702,7 +1703,8 @@ static void draw(void)
     int r, end, details = 0, side = 0, rail = 0, fullcols, px;
     static long lastfocus;
     static int lastview, lastsel, lasttheme, lastborders, lastcolours, lastfilter, lastwarnings;
-    static char lastmsg[256];
+    static char lastmsg[512];
+    const char *notice = suite_status_text(&status, msg);
     size();
     physcols = cols;
     xoff = 0;
@@ -1710,7 +1712,7 @@ static void draw(void)
     dialog_mode = 0;
     if (calendar_valid && lastfocus == focus && lastview == view && lastsel == sel && lasttheme == theme &&
         lastborders == borders && lastcolours == use_colours && lastfilter == calfilter && lastwarnings == warnings
-        && !strcmp(lastmsg, msg)) {
+        && !strcmp(lastmsg, notice)) {
         screen_restore_calendar();
         return;
     }
@@ -1722,7 +1724,7 @@ static void draw(void)
     lastcolours = use_colours;
     lastfilter = calfilter;
     lastwarnings = warnings;
-    strcpy(lastmsg, msg);
+    strcpy(lastmsg, notice);
     record_hits = 1;
     nhits = 0;
     header();
@@ -1779,8 +1781,8 @@ static void draw(void)
     }
     record_hits = 0;
     clearrow(rows, C_BAR);
-    if (*msg)
-        put(rows, 1, cols - 1, C_BAR, msg);
+    if (*notice)
+        put(rows, 1, cols - 1, C_BAR, notice);
     else if (warnings) {
         char s[128];
         sprintf(s, "%d import warnings | F1 Help | F10 Menu", warnings);
@@ -3476,12 +3478,13 @@ int main(int argc, char **argv)
     size();
     rebuild();
     while (!quit && !stopflag) {
+        if (suite_status_capture(&status, msg) && shown_surface && sh > 0)
+            for (i = 0; i < sw; i++) shown_surface[(sh-1)*sw+i].width = 0;
         draw();
         last_minute = (long) time(NULL) / 60;
         main_wait = 1;
         k = key();
         main_wait = 0;
-        msg[0] = 0;
         if (k == RESIZE) {
             size();
             rebuild_keep();

@@ -24,6 +24,7 @@
 /* The notebook index owns the filenames; tree rows refer to index entries. */
 static char root[2048], **names;
 static int count, sel, top, rows = 24, cols = 80, theme, raw, offset, focus, cursor;
+static SuiteStatus status;
 static int borders = BORDER_AUTO, mouse_pref = 0, mx, my, mb, drag;
 static SuiteBinding bindings[] = {
     {"new", 'n', "Ctrl-N, n", {0}},
@@ -570,7 +571,8 @@ static void draw(void) {
     }
     line(rows - 1, 1, cols, C_BAR, " Ctrl-N New  Enter Edit  Tab Pane  Space Check  Ctrl-F Search  Alt-Q Quit");
     snprintf(buf, sizeof buf, " M Properties/Rename P Pin A Archive V View G Tag H Hide:%s | %s", hide_done ? "on": "off", tag);
-    line(rows, 1, cols, C_NORMAL, buf);
+    line(rows, 1, cols, *suite_status_text(&status, NULL) ? C_BAR : C_NORMAL,
+         *suite_status_text(&status, NULL) ? suite_status_text(&status, NULL) : buf);
     fflush(stdout);
 }
 
@@ -704,9 +706,9 @@ static int savefile(const char *p, const char *s, size_t n) {
 }
 
 static void msg(const char *s) {
-    line(rows, 1, cols, C_BAR, s);
+    suite_status_set(&status, s);
+    line(rows, 1, cols, C_BAR, suite_status_text(&status, NULL));
     fflush(stdout);
-    key();
 }
 
 static size_t startline(const char *s, size_t pos) {
@@ -728,7 +730,7 @@ static void builtin(const char *name) {
     path(p, name);
     s = load(p, &n);
     if (!s) {
-        msg("Cannot read note (binary or over 4 MB). Press key.");
+        msg("Cannot read note (binary or over 4 MB).");
         return;
     }
     while (!stop) {
@@ -782,7 +784,8 @@ static void builtin(const char *name) {
         line(rows - 1, 1, cols, C_BAR, " Ctrl-S Save and close   Esc Cancel   Arrows Move");
         snprintf(b, sizeof b, " Byte %lu/%lu | Column %lu%s", (unsigned long)pos, (unsigned long)n, (unsigned long)(pos-a+1), dirty ? " | Modified" : "");
         if (all) strncat(b, " | All selected", sizeof b - strlen(b) - 1);
-        line(rows, 1, cols, C_NORMAL, b);
+        line(rows, 1, cols, *suite_status_text(&status, NULL) ? C_BAR : C_NORMAL,
+            *suite_status_text(&status, NULL) ? suite_status_text(&status, NULL) : b);
         for (i = first, y = 2; i < visual; y++) i = wrap_next(s, i, cols - 1);
         printf("\033[%d;%luH\033[?25h", y, (unsigned long)(col + 1));
         fflush(stdout);
@@ -795,8 +798,8 @@ static void builtin(const char *name) {
             continue;
         }
         if (k == 19) {
-            if (savefile(p, s, n)) break;
-            msg("Save failed. Press key.");
+            if (savefile(p, s, n)) { msg("Note saved."); break; }
+            msg("Save failed.");
             continue;
         }
         if (k == 1) { all = 1; continue; }
@@ -806,6 +809,7 @@ static void builtin(const char *name) {
             size_t from = all ? 0 : a, to = all ? n : endline(s, pos);
             add(&text, s+from, to-from);
             if (officeclip_put(OFFCLIP_TEXT, &text, &rich, id)) {
+                msg(k == 24 ? "Text cut." : "Text copied.");
                 if (k == 24 && to > from) {
                     memmove(s+from, s+to, n-to+1);
                     n -= to-from; pos = from; dirty = 1;
@@ -825,8 +829,8 @@ static void builtin(const char *name) {
                         unsigned char ch = c.text.s[i];
                         s[from+i] = (ch < 32 && ch != '\n' && ch != '\t' && ch != '\r') || ch == 127 ? ' ' : ch;
                     }
-                    n = n-(to-from)+l; pos = from+l; dirty = 1;
-                } else msg("Clipboard text does not fit. Press key.");
+                    n = n-(to-from)+l; pos = from+l; dirty = 1; msg("Text pasted.");
+                } else msg("Clipboard text does not fit.");
                 officeclip_free(&c);
             } else msg(error_msg);
             all = 0;
@@ -974,7 +978,7 @@ static void change(int k) {
         s[i + 3] = s[i + 3] == ' ' ? 'x': ' ';
     } else {
         if (hide_done) {
-            msg("Show completed items first. Press key.");
+            msg("Show completed items first.");
             goto done;
         }
         if (!item(s, a)) goto done;
@@ -1026,7 +1030,7 @@ static void change(int k) {
             free(v);
         }
     }
-    if (!savefile(p, out.s ? out.s: s, out.s ? out.n: n)) msg("Save failed. Press key.");
+    if (!savefile(p, out.s ? out.s: s, out.s ? out.n: n)) msg("Save failed.");
     else {
         if (k != 'z') {
             const char *updated = out.s ? out.s : s;
@@ -1127,7 +1131,7 @@ static int fieldclip(char *out, size_t cap, int k)
             out[n+i] = ch < 32 || ch == 127 ? ' ' : ch;
         }
         out[n+c.text.n] = 0;
-    } else msg("Clipboard text does not fit. Press key.");
+    } else msg("Clipboard text does not fit.");
     officeclip_free(&c);
     return 1;
 }
@@ -1819,7 +1823,7 @@ static void metadata(int k) {
         free(s);
         return;
     }
-    if (!write_meta(p, s, n, m)) msg("Metadata save failed. Press key.");
+    if (!write_meta(p, s, n, m)) msg("Metadata save failed.");
     free(s);
     scan();
 }
@@ -1941,7 +1945,7 @@ static void manage_labels(const char *initial) {
     }
     closedir(d);
     scan();
-    snprintf(buf, sizeof buf, "Updated %d notes; %d failed/skipped. Press key.", changed, failed);
+    snprintf(buf, sizeof buf, "Updated %d notes; %d failed/skipped.", changed, failed);
     msg(buf);
     done: free(list);
 }
@@ -1979,7 +1983,7 @@ static void create(void) {
     path(p, n);
     fd = open(p, O_WRONLY | O_CREAT | O_EXCL, 0600);
     if (fd < 0) {
-        msg("Cannot create note (possibly already exists). Press key.");
+        msg("Cannot create note (possibly already exists).");
         return;
     }
     close(fd);
@@ -2008,10 +2012,10 @@ static void notecopy(int cut)
     size_t n;
     Buf text = {0}, rich = {0};
     Meta m;
-    if (!note_selected()) { msg("No note selected. Press key."); return; }
+    if (!note_selected()) { msg("No note selected."); return; }
     path(p, names[sel]);
     s = load(p, &n);
-    if (!s) { msg("Cannot read note. Press key."); return; }
+    if (!s) { msg("Cannot read note."); return; }
     m = parse(s, names[sel]);
     str(&text, m.title); str(&text, "\n"); str(&text, s+m.body);
     /* Prefix title to native text so filename-only notes retain their title. */
@@ -2021,8 +2025,8 @@ static void notecopy(int cut)
         cut_id[0] = 0;
         if (cut) {
             strcpy(cut_id, id); strcpy(cut_path, p);
-            msg("Note cut (pending move). Paste to move; press key.");
-        }
+            msg("Note cut (pending move). Paste to move.");
+        } else msg("Note copied.");
     }
     free(s); free(text.s); free(rich.s);
 }
@@ -2056,7 +2060,7 @@ static void notepaste(void)
         fd = open(p, O_WRONLY|O_CREAT|O_EXCL, 0600);
         if (fd >= 0 || errno != EEXIST) break;
     }
-    if (fd < 0) { msg("Cannot create pasted note. Press key."); goto done; }
+    if (fd < 0) { msg("Cannot create pasted note."); goto done; }
     close(fd);
     if (c.kind == OFFCLIP_NOTE && nl) {
         body = nl+1;
@@ -2066,15 +2070,16 @@ static void notepaste(void)
         snprintf(m.title, sizeof m.title, "%.255s", title);
         ok = write_meta(p, body, strlen(body), m);
     }
-    if (!ok) { unlink(p); msg("Cannot save pasted note. Press key."); }
+    if (!ok) { unlink(p); msg("Cannot save pasted note."); }
     else {
+        msg("Note pasted.");
         if (*cut_id && !strcmp(cut_id, c.id) && c.kind == OFFCLIP_NOTE && nl) {
             size_t oldn;
             char *old = load(cut_path, &oldn);
             if (old && oldn == strlen(body) && !memcmp(old, body, oldn)) {
                 if (confirm("Remove original note after move?") && unlink(cut_path))
-                    msg("Original kept; removal failed. Press key.");
-            } else msg("Original changed; copied instead. Press key.");
+                    msg("Original kept; removal failed.");
+            } else msg("Original changed; copied instead.");
             free(old); cut_id[0] = 0;
         }
         query[0] = tag[0] = 0; archived = 0; scan(); offset = cursor = 0;
@@ -2300,7 +2305,7 @@ int main(int argc, char **argv) {
         if (k == 'd' && note_selected()) {
             if (confirm("Delete selected note?")) {
                 path(p, names[sel]);
-                if (unlink(p)) msg("Delete failed. Press key.");
+                if (unlink(p)) msg("Delete failed.");
                 scan();
                 offset = cursor = 0;
             }
