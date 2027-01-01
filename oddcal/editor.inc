@@ -870,12 +870,12 @@ static int timefield(int f)
     return f == EF_ST || f == EF_ET;
 }
 
-/* Two independently scrollable columns, hour/minute exact to a minute.
+/* Two independently scrollable columns, five-minute choices with exact typed entry.
  * Existing seconds remain intact if the user keeps the same hour/minute. */
 static int timepicker(char *value, const char *fallback, int allowblank)
 {
     int hour = 9, minute = 0, second = 0, oh, om, n, k, y, x, w, h, room, hh, mm, i, a, b, part = 0, split, okx,
-        cancelx, blankx;
+        cancelx, blankx, digits = 0;
     char line[80], ch[16];
     const char *s = *value ? value : fallback;
     n = sscanf(s, "%d:%d:%d", &hour, &minute, &second);
@@ -892,11 +892,11 @@ static int timepicker(char *value, const char *fallback, int allowblank)
         split = x + w / 2;
         room = h - 6;
         hh = hour - room / 2;
-        mm = minute - room / 2;
+        mm = minute / 5 - room / 2;
         if (hh > 24 - room)
             hh = 24 - room;
-        if (mm > 60 - room)
-            mm = 60 - room;
+        if (mm > 12 - room)
+            mm = 12 - room;
         if (hh < 0)
             hh = 0;
         if (mm < 0)
@@ -907,7 +907,7 @@ static int timepicker(char *value, const char *fallback, int allowblank)
         put(y + 2, split, w - (split - x) - 2, part == 1 ? C_BAR : C_NORMAL, "Minute");
         for (i = 0; i < room; i++) {
             a = hh + i;
-            b = mm + i;
+            b = (mm + i) * 5;
             if (a < 24) {
                 snprintf(ch, sizeof ch, " %02d", a);
                 put(y + 3 + i, x + 2, split - x - 3, a == hour ? C_SELECT : C_NORMAL, ch);
@@ -917,7 +917,7 @@ static int timepicker(char *value, const char *fallback, int allowblank)
                 put(y + 3 + i, split, w - (split - x) - 2, b == minute ? C_SELECT : C_NORMAL, ch);
             }
         }
-        put(y + h - 3, x + 2, w - 4, C_DIM, allowblank ? "Arrows adjust | Tab column | Ctrl-U no end" : "Arrows adjust | Tab column | Enter OK");
+        put(y + h - 3, x + 2, w - 4, C_DIM, allowblank ? "Arrows/0-9 | Tab column | Ctrl-U no end" : "Arrows/0-9 | Tab column | Enter OK");
         okx = x + 2;
         cancelx = x + 9;
         blankx = x + 20;
@@ -926,6 +926,19 @@ static int timepicker(char *value, const char *fallback, int allowblank)
         if (allowblank && w >= 31)
             put(y + h - 2, blankx, 10, C_BUTTON, "[ No end ]");
         k = key();
+        if (k >= '0' && k <= '9') {
+            int *v = part ? &minute : &hour;
+            int typed = k - '0';
+            if (digits && *v * 10 + typed <= (part ? 59 : 23)) {
+                *v = *v * 10 + typed;
+                digits = 0;
+            } else {
+                *v = typed;
+                digits = 1;
+            }
+            continue;
+        }
+        digits = 0;
         if (k == 27 || k == 3 || k == 'c' || k == 'C')
             return 0;
         if (allowblank && (k == 21 || k == 'n' || k == 'N')) {
@@ -947,8 +960,8 @@ static int timepicker(char *value, const char *fallback, int allowblank)
                 if (mx < split && hh + i < 24) {
                     hour = hh + i;
                     part = 0;
-                } else if (mx >= split && mm + i < 60) {
-                    minute = mm + i;
+                } else if (mx >= split && mm + i < 12) {
+                    minute = (mm + i) * 5;
                     part = 1;
                 }
             }
@@ -964,9 +977,12 @@ static int timepicker(char *value, const char *fallback, int allowblank)
             int delta = (k == UP || k == PGUP) ? -1 : 1;
             if (k == PGUP || k == PGDN)
                 delta *= 5;
-            if (part)
-                minute = (minute + 60 + delta) % 60;
-            else
+            if (part) {
+                /* Off-grid values step to the next/previous grid entry. */
+                int slot = minute / 5;
+                if (delta < 0 && minute % 5) slot++;
+                minute = ((slot + 12 + delta) % 12) * 5;
+            } else
                 hour = (hour + 24 + delta) % 24;
         } else if (k == 13 || k == 10 || k == 'o' || k == 'O') {
             if (hour == oh && minute == om && second)

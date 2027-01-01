@@ -51,9 +51,10 @@ with tempfile.TemporaryDirectory() as td:
         send(b"\t"*3); has("[Pick date]"); send(b"\r"); has("Choose date")
         send(b"\x1b[C"); send(b"\r")
         send(b"\t\r"); has("Choose time")
-        send(b"\x1b[B"); send(b"\r"); send(b"\x13"); has("Event saved")
+        send(b"\x1b[B\t\x1b[B"); has("Time: 10:05")
+        send(b"37"); has("Time: 10:37"); send(b"\r"); send(b"\x13"); has("Event saved")
         out=cli("list","--from","2027-01-06","--days","1")
-        assert "2027-01-06T10:00" in out and "Picked date" in out,out
+        assert "2027-01-06T10:37" in out and "Picked date" in out,out
         # Advanced search provides the same picker and optional blank.
         send(b"a"); has("Advanced search"); send(b"\t\r"); has("Choose date")
         send(b"\x15"); has("(any date)"); send(b"\x1b")
