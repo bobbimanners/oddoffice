@@ -139,6 +139,7 @@ enum {
     A_LIST_NUMBERING,
     A_CAPTION,
     A_FIND_PREV,
+    A_TEXT_VIEW,
     A_COUNT
 };
 #include "appearance.h"

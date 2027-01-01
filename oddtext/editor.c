@@ -68,7 +68,7 @@ typedef struct {
     int recovery_interval;
     Line *lines, *scratch;
     size_t nl, cl, top, scratch_cap, dirty_block;
-    int rows, cols, margin, width, ascii;
+    int rows, cols, margin, width, ascii, text_view;
     unsigned char *folds;
     size_t fold_count;
     int pane_requested, pane_width;
@@ -522,10 +522,17 @@ static void dimensions(Editor *editor)
         memset(editor->screen, 0, r * sizeof *editor->screen);
         editor->pane_width = editor->pane_requested && c >= 76 ? (c >= 110 ? 30 : 24) : 0;
         c -= editor->pane_width;
-        editor->margin = c > 86 ? (c - 78) / 2 : 2;
-        editor->width = c - 2 * editor->margin;
-        if (editor->width > 78)
-            editor->width = 78;
+        if (editor->text_view) {
+            /* Leave the last column for the insertion cursor at the end
+             * of a full line. No page margins or artificial width limit. */
+            editor->margin = 0;
+            editor->width = c - 1;
+        } else {
+            editor->margin = c > 86 ? (c - 78) / 2 : 2;
+            editor->width = c - 2 * editor->margin;
+            if (editor->width > 78)
+                editor->width = 78;
+        }
     }
 }
 
@@ -782,12 +789,19 @@ static int indent(Editor *editor, Line *line)
     return 0;
 }
 
+/* The protected-block marker normally fits in the page margin. In
+ * full-width mode it occupies an extra column before the text. */
+static int text_origin(Editor *editor, Line *line)
+{
+    return indent(editor, line) + (!editor->margin && editor->d->b[line->b].ro && !line->a);
+}
+
 /* Translate a document position into a terminal column. */
 static int col_for(Editor *editor, Line *line, size_t p)
 {
     if (p > line->z)
         p = line->z;
-    return indent(editor, line) + linewid(editor, &editor->d->b[line->b], line->a, p);
+    return text_origin(editor, line) + linewid(editor, &editor->d->b[line->b], line->a, p);
 }
 
 /* Test whether a document position lies within the marked range. */
@@ -1699,7 +1713,7 @@ static void movement(Editor *editor, int k)
             block = &editor->d->b[line->b];
             editor->pos.b = line->b;
             editor->pos.p = line->a;
-            want = editor->preferred - indent(editor, line);
+            want = editor->preferred - text_origin(editor, line);
             while (editor->pos.p < line->z) {
                 int cw = widthch(editor, block->g[editor->pos.p].ch, w);
                 if (w + cw > want)
@@ -7810,6 +7824,8 @@ static int checked(Editor *editor, int a)
         return !!(b&SUB);
     case A_REVEAL:
         return editor->reveal;
+    case A_TEXT_VIEW:
+        return editor->text_view;
     case A_OUTLINE_PANE:
         return editor->pane_requested;
     case A_MOUSE:
@@ -7901,6 +7917,7 @@ static int menu_loop(Editor *editor, int m)
     };
     static const int view_items[] = {
         A_REVEAL,
+        A_TEXT_VIEW,
         A_TREE,
         A_OUTLINE,
         A_OUTLINE_PANE,
@@ -8188,7 +8205,7 @@ static void mouse_document(Editor *editor)
     if (line->blank)
         return;
     block = &editor->d->b[line->b];
-    x = mouse.x - 1 - editor->pane_width - editor->margin - indent(editor, line);
+    x = mouse.x - 1 - editor->pane_width - editor->margin - text_origin(editor, line);
     for (p = line->a; p < line->z; p++) {
         int cw = widthch(editor, block->g[p].ch, w);
         if (w + cw > x)
@@ -8714,6 +8731,7 @@ static void help(Editor *e)
         "Insert > Page header/footer edits a shared simple master-page paragraph. Contents inserts or refreshes a heading index; printing lays out live entries with page numbers; Section wraps top-level paragraphs. Page break before toggles a manual break.",
         "",
         "# Views and navigation",
+        "View > Text editor view uses all available editing columns, soft-wrapping without adding line breaks. On by default for plain text, off for ODT. Switching is view-only; formatting and file type are preserved.",
         "View > Reveal Codes (Alt-R), ODT structure (Alt-T), Outline (Alt-Y), Outline pane (Alt-7), statistics and diagnostics. Ctrl-L refreshes.",
         "Ctrl-Up/Down moves between paragraphs; Alt-8/9 between headings; Alt-3/4 between links or note references. Ctrl-Home/End jumps to document ends.",
         "Alt-5 folds/expands a section; Alt-6 expands all. Editing while folded expands sections first: repeat the command. In Outline, Left/Right folds, U/J moves sections, P/D shifts subtree, M marks.",
@@ -9480,6 +9498,8 @@ static void new_open(Editor *editor, int open)
     doc_free(editor->d);
     style_cache_forget(&next);
     *editor->d = next;
+    editor->text_view = next.plain;
+    screenfree(editor);
     editor->pos = (Pos){0, 0};
     while (editor->pos.b + 1 < next.n && next.b[editor->pos.b].invisible)
         editor->pos.b++;
@@ -9497,6 +9517,7 @@ static void new_open(Editor *editor, int open)
 static int folded_command_safe(int a)
 {
     switch (a) {
+    case A_TEXT_VIEW:
     case A_BODY_FOLD:
     case A_UNFOLD_ALL:
     case A_OUTLINE_PANE:
@@ -9833,6 +9854,12 @@ static int execute(Editor *editor, int a)
     case A_HEADING_LEVEL:
         heading_level(editor);
         break;
+    case A_TEXT_VIEW:
+        editor->text_view = !editor->text_view;
+        editor->preferred = -1;
+        screenfree(editor);
+        message(editor, editor->text_view ? "Text editor view on" : "Text editor view off");
+        break;
     case A_REVEAL:
         editor->reveal = !editor->reveal;
         editor->layout_dirty = 1;
@@ -9909,6 +9936,7 @@ int editor(Doc *doc)
     memset(&e, 0, sizeof e);
     e.fast_redraw = !(no_fast && *no_fast && strcmp(no_fast, "0"));
     e.d = doc;
+    e.text_view = doc->plain;
     e.menu = -1;
     while (e.pos.b + 1 < doc->n && doc->b[e.pos.b].invisible)
         e.pos.b++;

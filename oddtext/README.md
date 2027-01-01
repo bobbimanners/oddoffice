@@ -7,6 +7,11 @@ from ordinary correspondence to technical reports and book manuscripts. It
 edits OpenDocument Text (`.odt`) directly, rather than translating documents
 into a private file format. It also reads and writes UTF-8 plain text.
 
+**View > Text editor view** removes the page-width limit and soft-wraps
+text across the available terminal columns. It defaults to on for plain text
+and off for ODT. Toggle it at any time without altering document styles,
+line breaks or file format.
+
 - Named styles, rich text, lists, tables, pictures, notes and page-numbered contents.
 - Reveal Codes, an editable ODT structure tree and formatting diagnostics.
 - Hierarchical document navigation, folding and whole-section editing.

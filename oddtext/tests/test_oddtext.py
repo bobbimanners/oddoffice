@@ -3801,6 +3801,85 @@ class Oddtext(unittest.TestCase):
         quit_editor(ch)
         self.assertEqual(dump(self.p.parent / "untitled.odt").strip(),"Dogfood")
 
+    def test_text_editor_view_width_toggle_and_roundtrip(self):
+        # Use a line without word boundaries, so wraps are unambiguous.
+        line = "0123456789" * 24
+        p = self.p.with_suffix(".txt")
+        original = (line + "\r\nnext\r\n").encode()
+        p.write_bytes(original)
+        ch = open_editor(p, dimensions=(25, 120), home=p.parent)
+        self.assertIn(line[:119], ch.before)
+        ch.send("\x1bv")
+        ch.expect_exact("Text editor vie")
+        self.assertIn("•", ch.before)
+        ch.send("w")
+        ch.expect_exact("Text editor view off")
+        frame = ch.before.rsplit("\x1b[?25l", 1)[-1]
+        self.assertIn(line[:78], frame)
+        self.assertNotIn(line[:79], frame)
+        ch.send("\x1bv")
+        ch.expect_exact("Text editor vie")
+        ch.send("w")
+        ch.expect_exact("Text editor view on")
+        self.assertIn(line[:119], ch.before)
+        # A resize must rewrap, not alter the physical lines in the file.
+        ch.setwinsize(25, 60)
+        ch.expect_exact(line[:59])
+        ch.setwinsize(25, 120)
+        ch.expect_exact(line[:119])
+        # Mouse positioning beyond the old 78-column limit, followed by
+        # switching views, must retain the logical document position.
+        ch.send("\x1b[<0;100;3M\x1b[<0;100;3m")
+        ch.expect_exact("1:100")
+        ch.send("\x1bv")
+        ch.expect_exact("Text editor vie")
+        ch.send("w")
+        ch.expect_exact("Text editor view off")
+        ch.send("X")
+        save(ch)
+        quit_editor(ch)
+        self.assertEqual(p.read_bytes(), original[:99] + b"X" + original[99:])
+
+    def test_text_editor_view_odt_is_view_only(self):
+        line = "0123456789" * 24
+        content = CONTENT.replace("<text:p text:style-name=\"Body\">Hello", "<text:p>" + line + "</text:p><text:p text:style-name=\"Body\">Hello", 1)
+        fixture(self.p, content)
+        original = self.p.read_bytes()
+        ch = open_editor(self.p, dimensions=(25, 120), home=self.p.parent)
+        frame = ch.before.rsplit("\x1b[?25l", 1)[-1]
+        self.assertIn(line[:78], frame)
+        self.assertNotIn(line[:79], frame)
+        ch.send("\x1bv")
+        ch.expect_exact("Text editor vie")
+        self.assertNotIn("•", ch.before)
+        ch.send("w")
+        ch.expect_exact("Text editor view on")
+        self.assertIn(line[:119], ch.before)
+        # Quit without a save prompt: toggling the view isn't an edit.
+        quit_editor(ch)
+        self.assertEqual(self.p.read_bytes(), original)
+
+    def test_text_editor_view_defaults_on_open(self):
+        line = "0123456789" * 24
+        fixture(self.p, CONTENT.replace("<text:p text:style-name=\"Body\">Hello",
+            "<text:p>" + line + "</text:p><text:p text:style-name=\"Body\">Hello", 1))
+        p = self.p.with_suffix(".txt")
+        p.write_text(line + "\n")
+        ch = open_editor(p, dimensions=(25, 120), home=p.parent)
+        ch.send("\x1bf" + "o")
+        ch.expect_exact("Open ODT / text:")
+        ch.send(str(self.p) + "\r")
+        ch.expect_exact("Opened ODT")
+        frame = ch.before.rsplit("\x1b[?25l", 1)[-1]
+        self.assertIn(line[:78], frame)
+        self.assertNotIn(line[:79], frame)
+        ch.send("\x1bf" + "o")
+        ch.expect_exact("Open ODT / text:")
+        ch.send(str(p) + "\r")
+        ch.expect_exact("Opened text")
+        self.assertIn(line[:119], ch.before.rsplit("\x1b[?25l", 1)[-1])
+        quit_editor(ch)
+
     def test_plain_text_roundtrip_and_edit(self):
         p = self.p.with_name("notes.txt")
         raw = b"\xef\xbb\xbf  cafe\xc3\xa9 & <tag>\t  \r\n\r\nlast\r\n"
