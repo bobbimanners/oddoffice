@@ -353,6 +353,25 @@ static Date formdate(const char *d, const char *t, const char *z, int all)
     return parsedate(s, base);
 }
 
+/* Fill untouched end fields from the current start and configured duration.
+ * Invalid intermediate input is harmless while a date/time is being typed. */
+static void default_end(EditForm *f, int date, int time)
+{
+    Date a, z;
+    char d[32], t[32], zone[128];
+    if (!date && !time)
+        return;
+    a = formdate(f->sd, f->st, f->sz, f->all_day);
+    if (a.kind < 0)
+        return;
+    z = f->all_day ? a : addminutes(a, default_minutes);
+    datefield(z, d, t, zone);
+    if (date)
+        strcpy(f->ed, d);
+    if (time)
+        strcpy(f->et, t);
+}
+
 static char *editable(EditForm *f, int field, int *cap)
 {
     switch (field) {
@@ -899,7 +918,7 @@ static void edit_mode(int ei, Event *draft, int duplicate)
     Event *e = draft ? draft : ei >= 0 ? &events[ei] : NULL;
     Date a, z, ad, rid;
     EventChange change;
-    int scope = SCOPE_ALL, original = ei;
+    int scope = SCOPE_ALL, original = ei, follow_date = 0, follow_time = 0;
     int i, y, x, w, h, room, first = 0, field = 0, k, cap, pos = 0, anchor = -1, r, vx, vw, off, ok, fieldrow[EF_COUNT],
         height[EF_COUNT], rowoff[EF_COUNT], scroll[EF_COUNT] = {
         0
@@ -1008,8 +1027,8 @@ static void edit_mode(int ei, Event *draft, int duplicate)
         strcpy(f.st, "09:00");
         strcpy(f.et, "");
     } else if (!e || (!e->hasend && !e->hasduration)) {
-        f.ed[0] = 0;
-        f.et[0] = 0;
+        follow_date = follow_time = 1;
+        default_end(&f, follow_date, follow_time);
     }
     if (f.all_day) {
         strcpy(f.sz, *localzone ? localzone : "floating");
@@ -1204,6 +1223,10 @@ static void edit_mode(int ei, Event *draft, int duplicate)
         }
         if (timefield(field) && !f.all_day && (k == 13 || k == 10 || k == F2)) {
             if (timepicker(field == EF_ST ? f.st : f.et, f.st, field == EF_ET)) {
+                if (field == EF_ET)
+                    follow_time = 0;
+                else
+                    default_end(&f, follow_date, follow_time);
                 p = editable(&f, field, &cap);
                 pos = (int) strlen(p);
                 anchor = -1;
@@ -1321,7 +1344,17 @@ static void edit_mode(int ei, Event *draft, int duplicate)
         if (p && !(f.all_day && (field == EF_ST || field == EF_ET))) {
             if ((k == 13 || k == 10) && multilinefield(field))
                 k = '\n';
+            if (field == EF_SD || field == EF_ST || field == EF_ED || field == EF_ET)
+                strcpy(scratch, p);
             textkey(p, cap, &pos, &anchor, k, multilinefield(field));
+            if ((field == EF_SD || field == EF_ST || field == EF_ED || field == EF_ET) && strcmp(scratch, p)) {
+                if (field == EF_ED)
+                    follow_date = 0;
+                else if (field == EF_ET)
+                    follow_time = 0;
+                else
+                    default_end(&f, follow_date, follow_time);
+            }
             continue;
         }
         if (k != 13 && k != 10 && k != ' ')
@@ -1344,6 +1377,7 @@ static void edit_mode(int ei, Event *draft, int duplicate)
             f.all_day = !f.all_day;
             if (!f.all_day && !*f.st)
                 strcpy(f.st, "09:00");
+            default_end(&f, follow_date, follow_time);
             break;
         case EF_SZ:
         case EF_EZ:

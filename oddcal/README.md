@@ -239,8 +239,10 @@ whole series, or to choose the destination of a split series.
 
 Date syntax: YYYY-MM-DD. Time syntax: HH:MM or HH:MM:SS (24-hour).
 All-day dates in the editor use an **inclusive** end date; the file is
-serialized with the required exclusive end. Blank timed end uses
-default_duration. For a timed event, an explicitly entered end time with
+serialized with the required exclusive end. New events show the default
+end date and time immediately. These fields follow changes to the start
+(with default_duration added) until you edit the respective end field.
+Blank timed end uses default_duration. For a timed event, an explicitly entered end time with
 a blank end date means the start date. For zero-duration timed events,
 Oddcal writes DTEND equal to DTSTART for Google Calendar interoperability.
 RFC 5545 normally requires omission for zero-duration events, but Google
@@ -671,7 +673,7 @@ effective bindings; `--default-config` prints a template. See
 Help > Using Oddcal (F1), Key bindings and About Oddcal open scrollable
 read-only full-screen pages. Key bindings shows the actual configured shortcuts.
 
-An asterisk in View marks the current view; Options marks active mouse reporting and calendar colours.
+A pip (asterisk on non-Unicode terminals) in View marks the current view; Options marks active mouse reporting and calendar colours. Recurring events use a circular arrow where supported, or [R] otherwise.
 
 ## Calendar UI refinements
 

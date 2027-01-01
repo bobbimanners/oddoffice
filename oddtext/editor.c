@@ -8020,7 +8020,9 @@ static int menu_loop(Editor *editor, int m)
             color(editor, &buffer, C_MENU);
             line_art(editor, &buffer, 'x', 1);
             color(editor, &buffer, role);
-            str(&buffer, checked(editor, a) ? " * " : "   ");
+            str(&buffer, " ");
+            str(&buffer, appearance_pip(checked(editor, a), !editor->ascii && wcwidth((wchar_t) 0x2022) == 1));
+            str(&buffer, " ");
             mnemonic(editor, &buffer, commands[a].label, commands[a].mnemonic, role, labelw);
             pad(&buffer, labelw - (int) strlen(commands[a].label));
             str(&buffer, "  ");

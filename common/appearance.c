@@ -215,6 +215,11 @@ const char *appearance_mouse_sequence(int on, int drag)
     return on ? "\033[?1000h\033[?1006h" : "\033[?1006l\033[?1000l";
 }
 
+const char *appearance_pip(int checked, int unicode_ok)
+{
+    return !checked ? " " : unicode_ok ? "\342\200\242" : "*";
+}
+
 const char *appearance_glyph(char ch, int mode)
 {
     if (mode != BORDER_UNICODE)

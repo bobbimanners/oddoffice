@@ -991,6 +991,13 @@ static void clockstr(int secs, char *s)
         sprintf(s, "%02d:%02d", secs / 3600, secs / 60 % 60);
 }
 
+static const char *repeat_mark(const Event *e)
+{
+    if (!*e->rule && !(e->rd && *e->rd))
+        return "";
+    return !ascii && wcwidth((wchar_t) 0x21bb) == 1 ? " \342\206\273" : " [R]";
+}
+
 static void eventline(int i, long d, char *s, size_t cap, int compact)
 {
     Occ *o = &occ[i];
@@ -999,12 +1006,11 @@ static void eventline(int i, long d, char *s, size_t cap, int compact)
     clockstr(o->day < d ? -1 : o->sec, t);
     clockstr(o->last > d ? 86400 : o->endsec, z);
     if (compact)
-        snprintf(s, cap, "%s %s", o->sec < 0 ? "*" : o->day < d ? "<" : t, e->title);
+        snprintf(s, cap, "%s %s%s", o->sec < 0 ? "*" : o->day < d ? "<" : t, e->title, repeat_mark(e));
     else if (o->sec < 0 || o->day < d)
-        snprintf(s, cap, "%-7s %s%s%s", o->sec < 0 ? "All day" : "Cont.", e->title, (*e->rule || (e->rd && *e->rd))
-            ? " [R]" : "", "");
+        snprintf(s, cap, "%-7s %s%s", o->sec < 0 ? "All day" : "Cont.", e->title, repeat_mark(e));
     else
-        snprintf(s, cap, "%s-%s %s%s", t, z, e->title, (*e->rule || (e->rd && *e->rd)) ? " [R]" : "");
+        snprintf(s, cap, "%s-%s %s%s", t, z, e->title, repeat_mark(e));
 }
 
 static void header(void)
@@ -1069,10 +1075,10 @@ static int agenda_entry(int oi, long day, int width, int maxrows, int row, int s
     }
     tw = width - indent;
     if (*e->rule || (e->rd && *e->rd)) {
-        len = strlen(text) + 5;
+        len = strlen(text) + strlen(repeat_mark(e)) + 1;
         owned = len > sizeof shorttext ? grow(NULL, len) : NULL;
         line = owned ? owned : shorttext;
-        snprintf(line, len, "%s [R]", text);
+        snprintf(line, len, "%s%s", text, repeat_mark(e));
         text = line;
     }
     if (row) {
@@ -2752,7 +2758,7 @@ static int pull(int group, const char **items, const char *acc, int n)
                 avail -= sl + 2;
             }
             if (off >= 3 && ((group == 2 && idx < 7 && view == idx) || (group == 3 && ((idx == 2 && mouse_on) || (idx == 4 && use_colours)))))
-                put(j, x + 1, 1, role, "*");
+                put(j, x + 1, 1, role, appearance_pip(1, !ascii && wcwidth((wchar_t) 0x2022) == 1));
             put(j, x + off, avail, role, label);
             for (q = label; *q && tolower((unsigned char) *q) != tolower((unsigned char) acc[idx]); q++)
                 ;

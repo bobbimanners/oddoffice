@@ -144,6 +144,8 @@ For example:
 ```
 
 Formula results appear in the grid; the input bar shows the underlying formula.
+Use Sheet > Recalculate (Ctrl-R) to invalidate cached results throughout the
+workbook and refresh the displayed values without changing the document.
 A tilde (`~`) beside a result indicates an unsupported or stale cached
 calculation. Recalculate such a workbook in Calc before relying on the result.
 
@@ -215,7 +217,7 @@ Select fields, stage changes and choose OK to apply them together in one undo
 step. Cancel leaves the workbook untouched. Unchanged fields retain their
 existing formatting and inheritance. Font family and Font size use the same common presets
 as Oddtext and accept custom values. Format > Manage Styles > Edit properties uses the same
-chooser for shared style definitions. An asterisk beside Bold, Italic,
+chooser for shared style definitions. A pip (asterisk on non-Unicode terminals) beside Bold, Italic,
 Underline or Wrap text reflects the active cell. Font family and size are
 stored in ODS; the terminal itself remains monospaced. The native printing
 engine maps families to standard PostScript fonts. The CLI accepts `font=Courier New`

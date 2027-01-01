@@ -2668,6 +2668,7 @@ typedef struct {
 #define K_CLEAR_RANGE 4085
 #define K_FILTER_VALUES 4086
 #define K_NATIVE_REAPPLY 4087
+#define K_RECALC 4093
 #define K_RECOVERY 4042
 static const Item file_items[] = {
     {"New", K_NEW_BOOK, 'n'},
@@ -2807,6 +2808,7 @@ static const Item sheet_items[] = {
     {"Rename worksheet...", K_RENAME_SHEET, 'r'},
     {"Delete worksheet...", K_DELETE_SHEET, 'd'},
     {"Move worksheet...", K_MOVE_SHEET, 'm'},
+    {"Recalculate", K_RECALC, 'a'},
     {NULL, 0, 0}
 };
 #define K_THEME 4040
@@ -2833,6 +2835,7 @@ typedef struct {
 #define B(n,d,a) {n,d,a,{0}}
 static Binding bindings[] = {
     B("cut", "Ctrl-X, Alt-X", K_CUT),
+    B("recalculate", "Ctrl-R", K_RECALC),
     B("clear-contents", "", K_CLEAR_RANGE),
     B("filter-values", "", K_FILTER_VALUES),
     B("reapply-native-filter", "", K_NATIVE_REAPPLY),
@@ -4007,7 +4010,7 @@ static int menu_gap(int group, int i)
             i == 14 || i == 17 || i == 21 || i == 24)) ||
         (group == 3 && (i == 7 || i == 10 || i == 15)) || (group == 4 && (i == 2 || i == 4 ||
                 i == 7)) ||
-        (group == 5 && (i == 3 || i == 4)) || (group == 6 && i == 3);
+        (group == 5 && (i == 3 || i == 4 || i == 7)) || (group == 6 && i == 3);
 }
 
 static void menu_label(const char *label, int width, int hot)
@@ -4118,7 +4121,7 @@ static int menu(View *v, int group)
             art('x', 1);
             colour(i == at ? C_MENU_SEL : C_MENU);
             putchar(' ');
-            putchar((items[i].key == K_FORMAT_BOLD && state.bold) || (items[i].key == K_FORMAT_ITALIC && state.italic) || (items[i].key == K_UNDERLINE && state.underline) || (items[i].key == K_WRAP_TOGGLE && state.wrap) || (items[i].key == K_MOUSE_TOGGLE && mouse_on) || (items[i].key == K_FREEZE && (v->freeze_r || v->freeze_c)) || (items[i].key == K_FILTER && filtered(v)) || (items[i].key == K_NATIVE_FILTER && v->native_filter) ? '*' : ' ');
+            fputs(appearance_pip((items[i].key == K_FORMAT_BOLD && state.bold) || (items[i].key == K_FORMAT_ITALIC && state.italic) || (items[i].key == K_UNDERLINE && state.underline) || (items[i].key == K_WRAP_TOGGLE && state.wrap) || (items[i].key == K_MOUSE_TOGGLE && mouse_on) || (items[i].key == K_FREEZE && (v->freeze_r || v->freeze_c)) || (items[i].key == K_FILTER && filtered(v)) || (items[i].key == K_NATIVE_FILTER && v->native_filter), wcwidth((wchar_t) 0x2022) == 1), stdout);
             putchar(' ');
             snprintf(lab, sizeof lab, "%s", items[i].label);
             z = strstr(lab, "  ");
@@ -5697,10 +5700,10 @@ static void help_page(View *v)
         "# Editing and formatting",
         "Ctrl-C copies values, Ctrl-V pastes. Ctrl-X marks a pending Cut (same sheet, up to 256 cells); Paste commits the move. Delete clears selected contents, retaining styles. Ctrl-Z/Y undo/redo.",
         "Ctrl-F or F3 finds stored cell text or formula source, with optional case-insensitivity and selection scope. Alt-J or F6 repeats; Edit > Find previous searches backwards. Replace changes ordinary text in the current cell or all matching cells in scope (up to 256; one undo). Formulas and rich text are not replaced.",
-        "Format > Properties (Alt-P/F11) opens a multi-property editor; shows active-cell values and their sources; select a field to set an override or inherit, then OK to commit together; Font family and Font size offer presets and custom values; Cell Style (Alt-=, Alt-D/F9) picks a named style. Manage Styles creates, edits, renames, duplicates, reparents or deletes unused definitions. Alt-B/I and Ctrl-U toggle bold/italic/underline. Menu * marks the active cell state. Wrap text toggles wrapping. Clear direct formatting retains named styles. Number format (including General) and Colour offer pickers with examples and swatches. Format text span highlights a character range (Shift-arrows or Space mark; Ctrl-A all) and offers text emphasis, font and colour; F2 edits runs.",
+        "Format > Properties (Alt-P/F11) opens a multi-property editor; shows active-cell values and their sources; select a field to set an override or inherit, then OK to commit together; Font family and Font size offer presets and custom values; Cell Style (Alt-=, Alt-D/F9) picks a named style. Manage Styles creates, edits, renames, duplicates, reparents or deletes unused definitions. Alt-B/I and Ctrl-U toggle bold/italic/underline. A menu pip marks the active cell state. Wrap text toggles wrapping. Clear direct formatting retains named styles. Number format (including General) and Colour offer pickers with examples and swatches. Format text span highlights a character range (Shift-arrows or Space mark; Ctrl-A all) and offers text emphasis, font and colour; F2 edits runs.",
         "",
         "# Data",
-        "Select a rectangular range then use Edit > Sort range. View filters hide rows locally; Filter by values offers a checkbox list for the current column. Native ODF filter saves a criterion and visibility; Reapply recalculates it. Clear filters before structural edits.",
+        "Select a rectangular range then use Edit > Sort range. View filters hide rows locally; Filter by values offers a checkbox list for the current column. Native ODF filter saves a criterion and visibility; Reapply recalculates it. Clear filters before structural edits. Sheet > Recalculate (Ctrl-R) refreshes formula results.",
         "Format > Column width offers explicit width or fitting displayed content. Row height offers automatic height or a fixed line count. Options changes theme, line drawing and mouse support. Help > Key bindings lists current shortcuts; use oddsheet --default-config > ~/.oddsheetrc."
     };
     text_view(v, "Using Oddsheet", lines, sizeof lines / sizeof *lines);
@@ -5947,6 +5950,10 @@ static int interactive(Book *b)
             v.selecting = k == K_SELECT_ROW ? 2 : 3;
             v.anchor_r = v.row;
             v.anchor_c = v.col;
+            break;
+        case K_RECALC:
+            book_recalc(b);
+            strcpy(v.msg, "Workbook recalculated");
             break;
         case K_FILTER:
             filter_range(&v);

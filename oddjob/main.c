@@ -2,6 +2,7 @@
 #define _GNU_SOURCE
 #include "../common/suite.h"
 #include <locale.h>
+#include <wchar.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1412,7 +1413,8 @@ static int menu(int g) {
             suite_shortcut(bindings, NB, g == 1 ? "\remdpaL!"[i]: g == 4 ? (i == 0 ? K_F1: i == 1 ? K_F4: 'i'): actions[g][i], keylabel, sizeof keylabel);
             if ((int)(strlen(p) + strlen(keylabel) + 2) < w - 4) snprintf(lab, sizeof lab, "%-*s%s", w - 4 - (int) strlen(keylabel), p, keylabel);
             else snprintf(lab, sizeof lab, "%s", p);
-            line(4 + i, x + 1, 2, i == j ? C_PULL_SEL: C_MENU, checked ? "* ": "  ");
+            printf("\033[%d;%dH%s%s ", 4 + i, x + 1, themes[theme].sgr[i == j ? C_PULL_SEL : C_MENU],
+                appearance_pip(checked, wcwidth((wchar_t) 0x2022) == 1));
             line(4 + i, x + 3, w - 4, i == j ? C_PULL_SEL: C_MENU, lab);
             while (*p && tolower((unsigned char) * p) != acc[g][i]) p++;
             if (*p) {

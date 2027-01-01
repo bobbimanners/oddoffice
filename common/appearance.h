@@ -20,6 +20,7 @@ int appearance_mode(int preferred, int unicode_ok);
 int appearance_mouse_enabled(int preference);
 const char *appearance_mouse_sequence(int on, int drag);
 const char *appearance_glyph(char ch, int mode);
+const char *appearance_pip(int checked, int unicode_ok);
 void appearance_art(Buf *out, int mode, char ch, int n);
 /* Session-local choice. The callers apply it only on acceptance. */
 typedef struct {

@@ -197,7 +197,7 @@ static void globalsearch(void)
         for (r = 0; r < rowsavail && r + top < n; r++) {
             i = results[r + top];
             daystr(events[i].start.day, ds);
-            snprintf(b, sizeof b, "%s %s%s [%s]", ds, events[i].title, *events[i].rule ? " [R]" : "", cals[files[events[i].file].calendar].name);
+            snprintf(b, sizeof b, "%s %s%s [%s]", ds, events[i].title, repeat_mark(&events[i]), cals[files[events[i].file].calendar].name);
             put(y + 3 + r, x + 2, w - 4, r + top == selected ? C_SELECT : C_NORMAL, b);
         }
         snprintf(b, sizeof b, "%d matches | Enter open event | Esc close", n);

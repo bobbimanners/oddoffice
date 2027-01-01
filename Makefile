@@ -8,6 +8,7 @@ test: all
 	$(MAKE) -C oddcal test
 	$(MAKE) -C oddjob test
 	python3 tests/test_suite.py
+	python3 tests/test_papercuts.py
 install: all
 	$(MAKE) -C oddtext install
 	$(MAKE) -C oddsheet install
