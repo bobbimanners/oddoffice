@@ -47,8 +47,8 @@ with tempfile.TemporaryDirectory() as td:
         get()
         send(b"\x1bo");send(b"g");find("Manage calendars")
         x,y=find("Default: Automatic");click(x,y);find("Default calendar (writable only)")
-        # Choose the second calendar by keyboard, avoiding underlying view text.
-        send(b"\x1b[B");send(b"\r");find("Default: work")
+        # Select by unique initial: directory enumeration order is unspecified.
+        send(b"w");find("Default: work")
         assert "default_calendar = "+str(root/"work") in (Path(td)/".oddcalrc").read_text()
         x,y=find("Use automatic default");click(x,y);find("Default: Automatic")
         assert "default_calendar = \n" in (Path(td)/".oddcalrc").read_text()
