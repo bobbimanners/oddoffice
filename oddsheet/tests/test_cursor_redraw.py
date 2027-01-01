@@ -14,7 +14,11 @@ ROW = re.compile(rb'\x1b\[(\d+);1H')
 
 def frame(child):
     child.expect_exact(b'Style: ')
-    data = child.before + child.after
+    # expect_exact may already have read the rest of the status line.
+    # Capture it before reading the PTY directly, and reset both expect buffers.
+    data = child.before + child.after + child.buffer
+    child.buffer = b''
+    child._before = child.buffer_type()
     while True:
         try:
             data += child.read_nonblocking(65536, timeout=.08)

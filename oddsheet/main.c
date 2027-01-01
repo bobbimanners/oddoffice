@@ -134,6 +134,35 @@ static char print_command[512] = "lpr %s", preview_command[512] = "gv %s";
 /* Render grid lines to a disposable byte buffer when caching.  The
  * buffer contains only line contents, never a terminal cursor position. */
 static Buf *grid_output;
+static int terminal_optimise = 1;
+static char terminal_stdout_buffer[8192];
+
+/* Emit a run without per-character stdio calls or a temporary string. */
+static void grid_write(const char *s, size_t n)
+{
+    if (!n) return;
+    if (grid_output) add(grid_output, s, n);
+    else fwrite(s, 1, n, stdout);
+}
+
+static void grid_spaces(int n)
+{
+    static const char spaces[] =
+        "                                                                ";
+    int k;
+    if (!terminal_optimise) {
+        while (n-- > 0) {
+            if (grid_output) add(grid_output, " ", 1);
+            else putchar(' ');
+        }
+        return;
+    }
+    while (n > 0) {
+        k = n > (int)sizeof spaces - 1 ? (int)sizeof spaces - 1 : n;
+        grid_write(spaces, (size_t)k);
+        n -= k;
+    }
+}
 
 static void grid_puts(const char *s)
 {
@@ -489,6 +518,9 @@ static void recovery_tick(int force)
 static int key(void)
 {
     int k;
+    /* Full buffering must never hide a prompt while waiting for input.
+     * Most dialogs already flush; this also covers less common paths. */
+    fflush(stdout);
     do {
         k = key_wait(1000);
         recovery_tick(0);
@@ -510,10 +542,29 @@ static void dimensions(View *v)
 /* Clip at terminal character boundaries and neutralise control bytes from XML. */
 static int print_text(const char *s, int width, int pad, int right)
 {
-    size_t n = strlen(s), p = 0, start;
-    int used = 0, w, i;
+    size_t n, p = 0, start;
+    int used = 0, w;
     uint32_t ch;
     Buf buf = {0};
+    const unsigned char *ascii = (const unsigned char *)s;
+    /* Printable ASCII is always one terminal column per byte. Stop at
+     * the clipping boundary, but defer to Unicode if the following byte
+     * is non-ASCII (a combining mark might still fit at the boundary).
+     * Control bytes also use the original sanitising path. */
+    if (terminal_optimise && width >= 0) {
+        while (used < width && ascii[used] >= 32 && ascii[used] <= 126)
+            used++;
+        if (!ascii[used] || (used == width && ascii[used] >= 32 && ascii[used] <= 126)) {
+            if (pad && right)
+                grid_spaces(right == 2 ? (width - used) / 2 : width - used);
+            grid_write(s, (size_t)used);
+            if (pad && right != 1)
+                grid_spaces(right == 2 ? width - used - (width - used) / 2 : width - used);
+            return used;
+        }
+        used = 0;
+    }
+    n = strlen(s);
     while (p < n) {
         start = p;
         ch = utfget(s, n, &p);
@@ -533,13 +584,11 @@ static int print_text(const char *s, int width, int pad, int right)
         used += w;
     }
     if (pad && right)
-        for (i = 0; i < (right == 2 ? (width - used) / 2 : width - used); i++)
-            grid_putc(' ');
+        grid_spaces(right == 2 ? (width - used) / 2 : width - used);
     if (buf.s)
         grid_puts(buf.s);
     if (pad && right != 1)
-        for (i = 0; i < (right == 2 ? width - used - (width - used) / 2 : width - used); i++)
-            grid_putc(' ');
+        grid_spaces(right == 2 ? width - used - (width - used) / 2 : width - used);
     free(buf.s);
     return used;
 }
@@ -1109,7 +1158,7 @@ static void redraw_active(View *v, int active)
     ProfileSample sample, phase;
     int partial = cursor_repaint && active == -1;
     int navigation = partial, row_cache, rows_reused = 0, rows_rendered = 0, value_hits = 0;
-    int value_cache;
+    int value_cache, keep_header, keep_columns;
     RowPaint *slot;
     int oldtop = v->top, oldleft = v->left, oldrows = v->rows, oldcols = v->cols;
     int oldfr = v->fr, oldfc = v->fc;
@@ -1143,6 +1192,11 @@ static void redraw_active(View *v, int active)
         partial = 0;
     }
     geometry_generation = xml_tree_generation;
+    /* Only ordinary navigation immediately after a complete valid view
+     * may retain its static chrome. Any command, dialog, resize, refresh,
+     * XML change or selected range repaints it normally. */
+    keep_header = terminal_optimise && partial && oldrows >= 8 && oldcols >= 24 &&
+        !v->selecting && !filtered(v);
     nr = visible_rows(v);
     /* Reserve room for at least one scrolling cell. Temporarily suppress a
      * frozen pane on a smaller terminal rather than trapping the cursor. */
@@ -1218,6 +1272,7 @@ static void redraw_active(View *v, int active)
             total += rh;
         }
     }
+    keep_columns = keep_header && oldleft == v->left && oldfc == v->fc;
     if (oldtop != v->top || oldleft != v->left || oldrows != v->rows || oldcols != v->cols ||
         oldfr != v->fr || oldfc != v->fc || v->selecting || filtered(v))
         partial = 0;
@@ -1227,15 +1282,17 @@ static void redraw_active(View *v, int active)
     v->tabs = xmalloc(v->cols*sizeof *v->tabs);
     for (j = 0; j < v->cols; j++)
         v->tabs[j] = -1;
-    printf("\033[?25l\033[H");
-    line(1);
-    colour(C_BAR);
-    fputc(' ', stdout); colour(C_APP_NAME); fputs("Oddsheet 0.9pl16", stdout); colour(C_BAR);
-    fmt(&text, "  %s%s", v->b->path ? v->b->path : "Untitled", v->b->dirty ? " *" : "");
-    print_text(text.s, v->cols - 16, 1, 0);
-    free(text.s);
-    memset(&text, 0, sizeof text);
-    printf("\033[0m");
+    if (!keep_header) {
+        printf("\033[?25l\033[H");
+        line(1);
+        colour(C_BAR);
+        fputc(' ', stdout); colour(C_APP_NAME); fputs("Oddsheet 0.9pl16", stdout); colour(C_BAR);
+        fmt(&text, "  %s%s", v->b->path ? v->b->path : "Untitled", v->b->dirty ? " *" : "");
+        print_text(text.s, v->cols - 16, 1, 0);
+        free(text.s);
+        memset(&text, 0, sizeof text);
+        printf("\033[0m");
+    }
     if (v->rows < 8 || v->cols < 24) {
         line(2);
         fputs("Terminal too small", stdout);
@@ -1244,7 +1301,7 @@ static void redraw_active(View *v, int active)
         profile_end(&sample, "redraw");
         return;
     }
-    menubar(active, v->cols);
+    if (!keep_header) menubar(active, v->cols);
     line(3);
     cell_name(v->row, v->col, addr);
     cell_input(v->b, v->sh, v->row, v->col, &text);
@@ -1252,16 +1309,18 @@ static void redraw_active(View *v, int active)
     print_text(text.s ? text.s : "", v->cols - 9, 0, 0);
     free(text.s);
     memset(&text, 0, sizeof text);
-    line(4);
-    colour(C_BAR);
-    printf("%7s ", "");
-    for (j = 0; j < nc; j++) {
-        cell_name(0, v->hitcols[j], label);
-        label[strlen(label) - 1] = 0;
-        print_text(label, w[j], 1, 0);
-        putchar(j + 1 == v->fc ? '|' : ' ');
+    if (!keep_columns) {
+        line(4);
+        colour(C_BAR);
+        printf("%7s ", "");
+        for (j = 0; j < nc; j++) {
+            cell_name(0, v->hitcols[j], label);
+            label[strlen(label) - 1] = 0;
+            print_text(label, w[j], 1, 0);
+            putchar(j + 1 == v->fc ? '|' : ' ');
+        }
+        printf("\033[0m");
     }
-    printf("\033[0m");
     profile_end(&phase, "redraw_header");
     profile_start(&phase);
     for (i = 0, r = v->fr ? 0 : v->top; i < nr && r < ROWMAX; r = row_next(v, r)) {
@@ -5702,10 +5761,17 @@ static int interactive(Book *b)
     const char *no_coalesce = getenv("ODDSHEET_NOCOALESCE");
     const char *full_redraw = getenv("ODDSHEET_FULL_REDRAW");
     const char *no_cache = getenv("ODDSHEET_NOCACHE");
+    const char *no_termopt = getenv("ODDSHEET_NOTERMOPT");
     char selected_style[EDIT_MAX] = "";
     char buf[EDIT_MAX], search[EDIT_MAX];
     const char *p;
     search[0] = 0;
+    terminal_optimise = !(no_termopt && *no_termopt && strcmp(no_termopt, "0"));
+    /* stdout is only used for terminal drawing in interactive mode.
+     * Avoid tty line-buffering overhead; explicit flushes in redraw,
+     * key and restore keep prompts and screen updates synchronous. */
+    if (terminal_optimise)
+        setvbuf(stdout, terminal_stdout_buffer, _IOFBF, sizeof terminal_stdout_buffer);
     preferences();
     memset(&v, 0, sizeof v);
     v.b = b;
