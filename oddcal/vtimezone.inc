@@ -23,6 +23,7 @@ static Embedded *embedded;
 static int nembedded;
 static TZBinding *bindings;
 static int nbindings;
+static size_t binding_cap, embedded_cap;
 
 static int parseoffset(const char *s, int *out)
 {
@@ -59,6 +60,7 @@ static void tzfree(void)
     embedded = NULL;
     bindings = NULL;
     nembedded = nbindings = 0;
+    binding_cap = embedded_cap = 0;
 }
 
 static int zlookup(int file, const char *id)
@@ -169,7 +171,7 @@ static int zparse(const char *raw, int len)
             }
         }
     }
-    embedded = grow(embedded, (size_t)(nembedded + 1) * sizeof *embedded);
+    embedded = reserve(embedded, &embedded_cap, (size_t)nembedded + 1, sizeof *embedded);
     embedded[nembedded++] = z;
     return nembedded;
 }
@@ -189,7 +191,7 @@ static void tzscan(int f)
             start = off;
         else if (start >= 0 && !strcasecmp(l, "END:VTIMEZONE")) {
             ref = zparse(raw + start, p - start);
-            bindings = grow(bindings, (size_t)(nbindings + 1) * sizeof *bindings);
+            bindings = reserve(bindings, &binding_cap, (size_t)nbindings + 1, sizeof *bindings);
             bindings[nbindings].file = f;
             bindings[nbindings++].ref = ref;
             start = -1;

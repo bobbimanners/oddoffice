@@ -14,6 +14,7 @@ int warnings, default_minutes;
 void (*calendar_progress)(void);
 char saved_uid[512];
 static int *overrides, nov;
+static size_t event_cap, file_cap, override_cap;
 char error[256], localzone[128];
 char conflict_local[512], conflict_disk[512];
 static char origzone[256];
@@ -28,6 +29,28 @@ void *grow(void *p, size_t n)
         exit(1);
     }
     return q;
+}
+
+/* Grow large append-only tables geometrically, with bounded slack.
+ * Capacity is separate from logical length (including staged refreshes). */
+static void *reserve(void *p, size_t *cap, size_t need, size_t width)
+{
+    size_t limit = (size_t)-1 / width, n = *cap;
+    if (need <= n)
+        return p;
+    if (need > limit) {
+        fprintf(stderr, "oddcal: array too large\n");
+        exit(1);
+    }
+    if (!n)
+        n = limit < 32 ? limit : 32;
+    while (n < need) {
+        size_t step = n / 2 + 1;
+        n = step > limit - n ? limit : n + step;
+    }
+    p = grow(p, n * width);
+    *cap = n;
+    return p;
 }
 
 char *dupstr(const char *s)
@@ -303,6 +326,9 @@ static char *readfile(const char *p)
         b.s = NULL;
     }
     fclose(f);
+    /* Retained source snapshots need their bytes, not the builder slack. */
+    if (b.s && b.cap > b.n + 1)
+        b.s = grow(b.s, b.n + 1);
     return b.s;
 }
 
@@ -860,7 +886,7 @@ static void parsefile_mode(int f, int scan_zones)
                     warnings++;
                 }
                 read_extras(&e, s);
-                events = grow(events, (ne + 1) * sizeof *events);
+                events = reserve(events, &event_cap, (size_t)ne + 1, sizeof *events);
                 events[ne++] = e;
             }
         } else if (depth == 1) {
@@ -1039,7 +1065,7 @@ static void scan(const char *path, int depth)
             continue;
         if (c < 0)
             c = addcal(path);
-        files = grow(files, (nf + 1) * sizeof *files);
+        files = reserve(files, &file_cap, (size_t)nf + 1, sizeof *files);
         files[nf].raw = readfile(p);
         if (!files[nf].raw) {
             warnings++;
@@ -1086,9 +1112,11 @@ void unload(void)
     free(occ);
     free(overrides);
     overrides = NULL;
+    override_cap = 0;
     nov = 0;
     events = NULL;
     files = NULL;
+    event_cap = file_cap = 0;
     cals = NULL;
     occ = NULL;
     ne = nf = nc = no = 0;
@@ -1471,10 +1499,11 @@ void expand(long lo, long hi)
     no = 0;
     free(overrides);
     overrides = NULL;
+    override_cap = 0;
     nov = 0;
     for (i = 0; i < ne; i++)
         if (events[i].rid.kind >= 0) {
-            overrides = grow(overrides, (nov + 1) * sizeof *overrides);
+            overrides = reserve(overrides, &override_cap, (size_t)nov + 1, sizeof *overrides);
             overrides[nov++] = i;
         }
     for (i = 0; i < ne; i++) {
@@ -1573,10 +1602,11 @@ void history_latest(long cutoff, int omit, long *days, int *secs)
     /* overrides are also populated by expand; refresh for standalone use. */
     free(overrides);
     overrides = NULL;
+    override_cap = 0;
     nov = 0;
     for (i = 0; i < ne; i++)
         if (events[i].rid.kind >= 0) {
-            overrides = grow(overrides, (nov + 1) * sizeof *overrides);
+            overrides = reserve(overrides, &override_cap, (size_t)nov + 1, sizeof *overrides);
             overrides[nov++] = i;
         }
     for (i = 0; i < ne; i++) {
@@ -1706,10 +1736,11 @@ void history_next(long cutoff, long *days, int *secs)
     size_t n;
     free(overrides);
     overrides = NULL;
+    override_cap = 0;
     nov = 0;
     for (i = 0; i < ne; i++)
         if (events[i].rid.kind >= 0) {
-            overrides = grow(overrides, (nov + 1) * sizeof *overrides);
+            overrides = reserve(overrides, &override_cap, (size_t)nov + 1, sizeof *overrides);
             overrides[nov++] = i;
         }
     for (i = 0; i < ne; i++) {

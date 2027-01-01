@@ -579,6 +579,16 @@ static void colourrule(const char *name, int colour)
     colour_rules[ncolour++].colour = colour;
 }
 
+static void colourrules_free(void)
+{
+    int i;
+    for (i = 0; i < ncolour; i++)
+        free(colour_rules[i].name);
+    free(colour_rules);
+    colour_rules = NULL;
+    ncolour = 0;
+}
+
 static int local_config_path(char *p, size_t cap)
 {
     const char *home = getenv("HOME"), *local = getenv("ODDCAL_CONFIG");
@@ -3259,6 +3269,7 @@ int main(int argc, char **argv)
     Date a;
     char argdate[80] = "";
     setlocale(LC_CTYPE, "");
+    atexit(colourrules_free);
     config();
     if (argc == 2 && (!strcmp(argv[1], "--keybindings") || !strcmp(argv[1], "--default-config"))) {
         if (!strcmp(argv[1], "--default-config")) {
