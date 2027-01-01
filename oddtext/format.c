@@ -96,29 +96,129 @@ const char *style_xml(Doc *doc, size_t *len)
     return doc->styles_xml;
 }
 
-/* Look up a style by name and family. */
-Style *style_find(Doc *doc, const char *name, const char *family)
+/* Index only the active catalogue, never the authoritative XML or history.
+ * Entries hold one-based catalogue indices, including deletion tombstones.
+ * A single active-document cache suffices for the single-threaded editor;
+ * switching to a clipboard document simply discards the previous index. */
+#define STYLE_INDEX_MAX 8192
+#define RESOLVE_SLOTS 256
+#define SUMMARY_SLOTS 32
+#define SUMMARY_BYTES 512
+typedef struct {
+    size_t part[2];
+} StyleSlot;
+typedef struct {
+    size_t paragraph;
+    unsigned path;
+    int id, valid;
+    Resolved value;
+} ResolveSlot;
+typedef struct {
+    size_t paragraph;
+    unsigned path;
+    int heading, detail, valid;
+    size_t len;
+    char text[SUMMARY_BYTES];
+} SummarySlot;
+static Doc *cache_doc;
+static size_t cache_ns, cache_nf, cache_source, cache_version;
+static int cache_dirty = 1, cache_enabled = -1;
+static StyleSlot *style_index;
+static size_t index_cap, index_size;
+static ResolveSlot resolved_cache[RESOLVE_SLOTS];
+static SummarySlot summary_cache[SUMMARY_SLOTS];
+
+/* Called at document lifetime boundaries (including reuse of a Doc address). */
+void style_cache_forget(Doc *doc)
 {
-    size_t i = doc->ns;
-    Style *fallback = NULL;
-    int shared_seen = 0;
-    while (i--) {
-        Style *style = &doc->styles[i];
-        if (!style_in_source(doc, style) || !eq(style->name, name) || !eq(style->family, family))
-            continue;
-        if (style->part == 0)
-            return style->deleted ? NULL : style;
-        if (!shared_seen) {
-            shared_seen = 1;
-            if (!style->deleted)
-                fallback = style;
-        }
+    if (cache_doc == doc) {
+        free(style_index);
+        style_index = NULL;
+        index_cap = index_size = 0;
+        cache_doc = NULL;
+        cache_dirty = 1;
     }
-    return fallback;
+}
+
+static unsigned style_hash(const char *name, const char *family)
+{
+    unsigned h = 2166136261u;
+    while (*name)
+        h = (h ^ (unsigned char)*name++) * 16777619u;
+    h *= 16777619u;
+    while (*family)
+        h = (h ^ (unsigned char)*family++) * 16777619u;
+    return h;
+}
+
+static StyleSlot *index_slot(Doc *doc, const char *name, const char *family)
+{
+    size_t at = style_hash(name, family) & (index_size - 1);
+    for (;;) {
+        StyleSlot *slot = &style_index[at];
+        size_t i = slot->part[0] ? slot->part[0] : slot->part[1];
+        if (!i || (eq(doc->styles[i - 1].name, name) &&
+                   eq(doc->styles[i - 1].family, family)))
+            return slot;
+        at = (at + 1) & (index_size - 1);
+    }
+}
+
+/* The catalogue is append-only; a revision or source switch changes which
+ * records are visible. Property and face changes can invalidate borrowed
+ * pointers. Existing inline paths are immutable even when their array grows. */
+static int cache_prepare(Doc *doc)
+{
+    size_t i, cap = 16;
+    if (cache_enabled < 0) {
+        const char *no_cache = getenv("ODDTEXT_NOSTYLECACHE");
+        cache_enabled = !(no_cache && *no_cache && strcmp(no_cache, "0"));
+    }
+    if (!cache_enabled)
+        return 0;
+    if (!cache_dirty && cache_doc == doc && cache_ns == doc->ns &&
+        cache_nf == doc->nf && cache_source == doc->source &&
+        cache_version == doc->version)
+        return index_size != 0;
+    cache_doc = doc;
+    cache_ns = doc->ns;
+    cache_nf = doc->nf;
+    cache_source = doc->source;
+    cache_version = doc->version;
+    cache_dirty = 0;
+    index_size = 0;
+    memset(resolved_cache, 0, sizeof resolved_cache);
+    memset(summary_cache, 0, sizeof summary_cache);
+    /* Bound memory use on small machines; large catalogues retain the
+     * original linear implementation rather than exhausting memory. */
+    if (doc->ns > STYLE_INDEX_MAX / 2)
+        return 0;
+    while (cap < doc->ns * 2)
+        cap *= 2;
+    if (cap > index_cap) {
+        StyleSlot *p = realloc(style_index, cap * sizeof *p);
+        if (!p)
+            return 0;
+        style_index = p;
+        index_cap = cap;
+    }
+    index_size = cap;
+    memset(style_index, 0, cap * sizeof *style_index);
+    for (i = 0; i < doc->ns; i++) {
+        Style *s = &doc->styles[i];
+        if (!style_in_source(doc, s))
+            continue;
+        if (s->part < 0 || s->part > 1) {
+            index_size = 0;
+            return 0;
+        }
+        index_slot(doc, s->name, s->family)->part[s->part] = i + 1;
+    }
+    return 1;
 }
 
 /* Locate the most recent definition (or tombstone) in a specific part. */
-static Style *find_part(Doc *doc, const char *name, const char *family, int part)
+static Style *find_part_linear(Doc *doc, const char *name, const char *family, int part)
 {
     size_t i = doc->ns;
     Style *fallback = NULL;
@@ -138,10 +238,32 @@ static Style *find_part(Doc *doc, const char *name, const char *family, int part
     return part == 0 ? fallback : NULL;
 }
 
+
+/* Content definitions shadow shared ones, even when the newest matching
+ * definition is a tombstone. Part-specific requests do not cross parts. */
+static Style *find_part(Doc *doc, const char *name, const char *family, int part)
+{
+    size_t i;
+    StyleSlot *slot;
+    if (part < 0 || part > 1 || !cache_prepare(doc))
+        return find_part_linear(doc, name, family, part);
+    slot = index_slot(doc, name, family);
+    i = slot->part[part];
+    if (!i && part == 0)
+        i = slot->part[1];
+    return i && !doc->styles[i - 1].deleted ? &doc->styles[i - 1] : NULL;
+}
+
+Style *style_find(Doc *doc, const char *name, const char *family)
+{
+    return find_part(doc, name, family, 0);
+}
+
 /* Create and initialise a style record in the document index. */
 Style *style_make(Doc *doc, const char *name, const char *parent, const char *family)
 {
     Style *style;
+    cache_dirty = 1;
     if (doc->ns == doc->cs) {
         doc->cs = doc->cs ? doc->cs * 2 : 32;
         doc->styles = xrealloc(doc->styles, doc->cs * sizeof *doc->styles);
@@ -171,6 +293,7 @@ void style_property(Style *style, const char *elem, const char *key, const char 
 {
     size_t i;
     Property *property;
+    cache_dirty = 1;
     for (i = 0; i < style->nprop; i++)
         if (eq(style->prop[i].element, elem) && eq(style->prop[i].key, key))
             break;
@@ -204,6 +327,7 @@ void style_property(Style *style, const char *elem, const char *key, const char 
 void face_add(Doc *doc, const char *name, const char *family, int part, int generated)
 {
     Face *face;
+    cache_dirty = 1;
     if (doc->nf == doc->cf) {
         doc->cf = doc->cf ? doc->cf * 2 : 16;
         doc->faces = xrealloc(doc->faces, doc->cf * sizeof *doc->faces);
@@ -362,10 +486,27 @@ static void apply_path(Doc *doc, unsigned path, int id, Resolved *resolved, int 
 Resolved style_resolve(Doc *doc, const Block *block, unsigned path, int id)
 {
     Resolved resolved;
-    Style *s;
-    memset(&resolved, 0, sizeof resolved);
-    if (id < 0 || id >= P_N)
+    Style *s, *paragraph;
+    ResolveSlot *slot = NULL;
+    size_t key = 0;
+    if (id < 0 || id >= P_N) {
+        memset(&resolved, 0, sizeof resolved);
         return resolved;
+    }
+    paragraph = *block->style ? style_find(doc, block->style, "paragraph") : NULL;
+    if (cache_prepare(doc)) {
+        /* All absent nonempty paragraph names resolve identically (including
+         * the unresolved flag). The default paragraph is a different key. */
+        key = paragraph ? (size_t)(paragraph - doc->styles) + 1 :
+            *block->style ? NO_NODE : 0;
+        if (propdefs[id].para)
+            path = 0;
+        slot = &resolved_cache[(key * 67u + path * 31u + (unsigned)id)
+            & (RESOLVE_SLOTS - 1)];
+        if (slot->valid && slot->paragraph == key && slot->path == path && slot->id == id)
+            return slot->value;
+    }
+    memset(&resolved, 0, sizeof resolved);
     if (!propdefs[id].para) {
         s = style_find(doc, "", "text");
         if (s)
@@ -375,9 +516,8 @@ Resolved style_resolve(Doc *doc, const Block *block, unsigned path, int id)
     if (s)
         apply(doc, s, id, &resolved, 0);
     if (*block->style) {
-        s = style_find(doc, block->style, "paragraph");
-        if (s)
-            apply(doc, s, id, &resolved, 0);
+        if (paragraph)
+            apply(doc, paragraph, id, &resolved, 0);
         else
             resolved.unresolved = 1;
     }
@@ -385,6 +525,13 @@ Resolved style_resolve(Doc *doc, const Block *block, unsigned path, int id)
         apply_path(doc, path, id, &resolved, 0);
     if (id == P_SIZE && resolved.absolute)
         snprintf(resolved.display, sizeof resolved.display, "%.6gpt", resolved.points);
+    if (slot) {
+        slot->paragraph = key;
+        slot->path = path;
+        slot->id = id;
+        slot->value = resolved;
+        slot->valid = 1;
+    }
     return resolved;
 }
 
@@ -448,7 +595,7 @@ static const char *rv(const Resolved *resolved)
 }
 
 /* Build a human-readable summary of effective formatting. */
-void style_summary(Doc *doc, const Block *block, unsigned path, Buf *out, int detail)
+static void summary_uncached(Doc *doc, const Block *block, unsigned path, Buf *out, int detail)
 {
     Resolved font = style_resolve(doc, block, path, P_FONT), size = style_resolve(doc, block, path, P_SIZE),
              weight = style_resolve(doc,
@@ -486,6 +633,39 @@ void style_summary(Doc *doc, const Block *block, unsigned path, Buf *out, int de
         fmt(out, " | %s", align.value);
     if (font.unresolved || size.unresolved)
         str(out, " | unresolved");
+}
+
+/* Summaries are small and repetitive in Reveal Codes. Cache only known
+ * paragraph names (an unknown name can be printed literally). Keep the
+ * caller's existing output prefix separate from the cached description. */
+void style_summary(Doc *doc, const Block *block, unsigned path, Buf *out, int detail)
+{
+    SummarySlot *slot = NULL;
+    size_t key = 0, start = out->n;
+    if (cache_prepare(doc)) {
+        Style *paragraph = *block->style ? style_find(doc, block->style, "paragraph") : NULL;
+        if (paragraph || !*block->style) {
+            key = paragraph ? (size_t)(paragraph - doc->styles) + 1 : 0;
+            slot = &summary_cache[(key * 67u + path * 31u + (unsigned)block->heading * 7u +
+                (unsigned)detail) & (SUMMARY_SLOTS - 1)];
+            if (slot->valid && slot->paragraph == key && slot->path == path &&
+                slot->heading == block->heading && slot->detail == detail) {
+                add(out, slot->text, slot->len);
+                return;
+            }
+        }
+    }
+    summary_uncached(doc, block, path, out, detail);
+    if (slot && out->n - start < sizeof slot->text) {
+        slot->paragraph = key;
+        slot->path = path;
+        slot->heading = block->heading;
+        slot->detail = detail;
+        slot->len = out->n - start;
+        if (slot->len)
+            memcpy(slot->text, out->s + start, slot->len);
+        slot->valid = 1;
+    }
 }
 
 /* Check whether a value belongs to a supported set. */

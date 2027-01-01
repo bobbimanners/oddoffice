@@ -4,6 +4,9 @@
 #include <ctype.h>
 #define X(ns,tag) ns "|" tag
 
+/* Private cache lifetime hook; keep the public document ABI unchanged. */
+void style_cache_forget(Doc *doc);
+
 /* Compare two non-null strings for equality. */
 static int eq(const char *a, const char *b)
 {
@@ -841,6 +844,7 @@ int doc_parse(Doc *doc, char *xml, size_t len, const char *styles, size_t slen)
     XmlTree *tree = calloc(1, sizeof *tree), st = {0};
     SourceVersion source;
     size_t body;
+    style_cache_forget(doc);
     doc->xml = xml;
     doc->len = len;
     doc->styles_xml = xn(styles ? styles : "", slen);
@@ -876,6 +880,7 @@ int doc_parse(Doc *doc, char *xml, size_t len, const char *styles, size_t slen)
 void doc_free(Doc *doc)
 {
     size_t i, j;
+    style_cache_forget(doc);
     for (i = 0; i < doc->n; i++)
         block_free(&doc->b[i]);
     for (i = 0; i < doc->ns; i++) {

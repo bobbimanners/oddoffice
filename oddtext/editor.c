@@ -20,6 +20,8 @@
 #include <limits.h>
 #include <sys/time.h>
 #include <time.h>
+/* Private format-cache hook: a loaded document may be moved into place. */
+void style_cache_forget(Doc *doc);
 /* A document position: block index and glyph offset within that block. */
 typedef struct {
     size_t b, p;
@@ -29,6 +31,11 @@ typedef struct {
     size_t b, a, z, next;
     int width, blank;
 } Line;
+/* One local rewrap replaces [start, old_end) by [start, new_end). */
+typedef struct {
+    size_t start, old_end, new_end;
+    int valid;
+} Rewrap;
 /* An undo snapshot owns its block copies and references immutable revisions. */
 typedef struct {
     Block *b;
@@ -674,15 +681,32 @@ static void layout(Editor *editor)
     }
 }
 
+/* Visual lines, including synthetic entries, are ordered by block index. */
+static size_t first_block_line(Editor *editor, size_t block)
+{
+    size_t lo = 0, hi = editor->nl;
+    while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2;
+        if (editor->lines[mid].b < block)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    return lo;
+}
+
 /* Rewrap just the edited block if neither the structure nor its empty/
  * nonempty status changed. Use a reusable scratch line buffer and shift
  * the untouched tail once. A resize or structural edit uses full layout. */
-static void layout_edit(Editor *editor)
+static void layout_edit(Editor *editor, Rewrap *edit)
 {
     size_t a = 0, z, n, cap = editor->cl, count = editor->nl, bi = editor->dirty_block;
     Line *old = editor->lines;
-    while (a < count && old[a].b < bi)
-        a++;
+    if (editor->fast_redraw)
+        a = first_block_line(editor, bi);
+    else
+        while (a < count && old[a].b < bi)
+            a++;
     if (a == count || old[a].b != bi) {
         layout(editor);
         return;
@@ -704,6 +728,10 @@ static void layout_edit(Editor *editor)
     editor->lines = old;
     editor->cl = cap;
     editor->nl = count - (z - a) + n;
+    edit->start = a;
+    edit->old_end = z;
+    edit->new_end = a + n;
+    edit->valid = 1;
     if (editor->nl > editor->cl) {
         editor->cl = editor->nl + 64;
         editor->lines = xrealloc(editor->lines, editor->cl * sizeof *editor->lines);
@@ -721,18 +749,10 @@ static size_t cursorline(Editor *editor)
 {
     size_t i = 0, last = 0;
     if (editor->fast_redraw) {
-        size_t lo = 0, hi = editor->nl;
         /* Layout and incremental rewrapping keep lines in block order.
          * Find the first line of the cursor's block, including any
          * synthetic gap, page break or Reveal Codes entry. */
-        while (lo < hi) {
-            size_t mid = lo + (hi - lo) / 2;
-            if (editor->lines[mid].b < editor->pos.b)
-                lo = mid + 1;
-            else
-                hi = mid;
-        }
-        i = lo;
+        i = first_block_line(editor, editor->pos.b);
     }
     for (; i < editor->nl; i++) {
         Line *line = &editor->lines[i];
@@ -1188,30 +1208,56 @@ static void pane_line(Editor *editor, Buf *out, int y)
     color(editor, out, C_NORMAL);
 }
 
+/* Map a current visual line to its former physical screen row. Only
+ * untouched layout lines qualify. The old synthetic gap following a
+ * rewrapped paragraph may have new glyph offsets, but it is still blank. */
+static int previous_row(size_t k, size_t oldtop, int height, const Rewrap *edit)
+{
+    if (edit->valid) {
+        if (k >= edit->start && k < edit->new_end)
+            return -1;
+        if (k >= edit->new_end)
+            k = edit->old_end + (k - edit->new_end);
+    }
+    return k >= oldtop && k - oldtop < (size_t)height ? (int)(k - oldtop) : -1;
+}
+
+static void body_row(Editor *editor, Buf *out, Buf *buffer, int y)
+{
+    size_t k = editor->top + (size_t)y;
+    if (editor->pane_width)
+        pane_line(editor, buffer, y);
+    if (k < editor->nl)
+        paint_line(editor, buffer, &editor->lines[k]);
+    row(editor, out, y + 2, buffer);
+}
+
 /* Compose the current editor screen and update changed terminal rows. */
 static void render(Editor *editor)
 {
     size_t cl, oldtop = editor->top;
-    int height, y, col, reuse, dir = 1;
+    int height, y, col, reuse, src;
+    Rewrap edit = {0};
     Buf out = {0}, buffer = {0};
     Block *blk;
     unsigned bits;
     dimensions(editor);
     reveal_target(editor);
     pane_prepare(editor);
-    /* Only a direct, unselected navigation event qualifies. Rewrapping,
-     * resizing, theme changes, selection or a dialog must repaint normally.
-     * Outline pane rows contain absolute positions and an active heading;
-     * they deliberately stay on the ordinary path. */
-    reuse = editor->reuse_rows && !editor->layout_dirty && editor->nl &&
+    /* Direct unselected navigation or ordinary local edits qualify.
+     * Full re-layout, resize, theme change, selection or a dialog repaint
+     * normally. The outline pane contains position-dependent rows. */
+    reuse = editor->reuse_rows && editor->layout_dirty != 1 && editor->nl &&
         !editor->selecting && !editor->pane_width && editor->menu < 0;
     editor->reuse_rows = 0;
     editor->paint_count = 0;
     if (editor->layout_dirty || !editor->nl) {
         if (editor->layout_dirty == 2 && editor->nl)
-            layout_edit(editor);
+            layout_edit(editor, &edit);
         else
             layout(editor);
+        if (!edit.valid)
+            reuse = 0;
         editor->layout_dirty = 0;
     }
     cl = cursorline(editor);
@@ -1238,28 +1284,33 @@ static void render(Editor *editor)
     row(editor, &out, 0, &buffer);
     menu_bar(editor, &buffer);
     row(editor, &out, 1, &buffer);
-    /* Reuse the existing physical screen cache as the rendered-line
-     * cache, without another allocation or a second document projection.
-     * On upward scroll, visit rows bottom-to-top so that a source row is
-     * never overwritten before its contents have been copied. Downward
-     * scrolling uses the usual top-to-bottom order. */
-    if (reuse && editor->top < oldtop)
-        dir = -1;
-    for (y = dir > 0 ? 0 : height - 1; y >= 0 && y < height; y += dir) {
-        size_t k = editor->top + y;
-        if (reuse && k >= oldtop && k - oldtop < (size_t) height) {
-            int src = (int)(k - oldtop) + 2;
-            if (editor->screen[src]) {
-                if (src != y + 2)
-                    row_text(editor, &out, y + 2, editor->screen[src]);
-                continue;
+    if (reuse)
+        for (y = 0; y < height; y++)
+            if (!editor->screen[y + 2]) {
+                reuse = 0;
+                break;
             }
+    if (!reuse) {
+        for (y = 0; y < height; y++)
+            body_row(editor, &out, &buffer, y);
+    } else if (edit.valid || editor->top != oldtop) {
+        /* The mapping of untouched rows is strictly increasing. Copy rows
+         * moving up in forward order and rows moving down in reverse order
+         * before painting any new rows. Thus even a rewrap and scroll in
+         * opposite directions never overwrite a source before it is used. */
+        for (y = 0; y < height; y++) {
+            src = previous_row(editor->top + (size_t)y, oldtop, height, &edit);
+            if (src > y)
+                row_text(editor, &out, y + 2, editor->screen[src + 2]);
         }
-        if (editor->pane_width)
-            pane_line(editor, &buffer, y);
-        if (k < editor->nl)
-            paint_line(editor, &buffer, &editor->lines[k]);
-        row(editor, &out, y + 2, &buffer);
+        for (y = height - 1; y >= 0; y--) {
+            src = previous_row(editor->top + (size_t)y, oldtop, height, &edit);
+            if (src >= 0 && src < y)
+                row_text(editor, &out, y + 2, editor->screen[src + 2]);
+        }
+        for (y = 0; y < height; y++)
+            if (previous_row(editor->top + (size_t)y, oldtop, height, &edit) < 0)
+                body_row(editor, &out, &buffer, y);
     }
     blk = &editor->d->b[editor->pos.b];
     bits = paint_bits(editor, blk, curpath(editor));
@@ -9425,6 +9476,7 @@ static void new_open(Editor *editor, int open)
     free(editor->search);
     editor->search = NULL;
     doc_free(editor->d);
+    style_cache_forget(&next);
     *editor->d = next;
     editor->pos = (Pos){0, 0};
     while (editor->pos.b + 1 < next.n && next.b[editor->pos.b].invisible)
@@ -9885,7 +9937,10 @@ int editor(Doc *doc)
          * even if the navigation event subsequently clears the selection. */
         e.reuse_rows = e.fast_redraw && !e.selecting &&
             ((k != K_MOUSE && ((a >= A_LEFT && a <= A_WORDR) ||
-                a == A_PARAPREV || a == A_PARANEXT)) ||
+                a == A_PARAPREV || a == A_PARANEXT || a == A_BACKSPACE ||
+                a == A_DELETE || a == A_TAB || a == A_BREAK ||
+                (!a && k >= 32 && k <= 0x10ffff && k != 127 &&
+                    k != 0xfffe && k != 0xffff))) ||
                 (k == K_MOUSE && mouse.wheel));
         if (k == K_MOUSE) {
             if (!mouse.release && !mouse.motion && !mouse.wheel && mouse.button == 0 && mouse.y == 2) {

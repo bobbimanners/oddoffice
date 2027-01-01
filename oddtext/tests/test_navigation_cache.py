@@ -37,7 +37,8 @@ def compare(book, root, locale, keys):
             home.mkdir(exist_ok=True)
             env = {**os.environ, 'TERM': 'xterm', 'LC_ALL': locale, 'HOME': str(home),
                    'ODDTEXT_CONFIG': str(root / 'no-config'),
-                   'ODDTEXT_AUTOSAVE_SECONDS': '0', 'ODDTEXT_NOFASTREDRAW': mode}
+                   'ODDTEXT_AUTOSAVE_SECONDS': '0', 'ODDTEXT_NOFASTREDRAW': mode,
+                   'ODDTEXT_NOSTYLECACHE': mode}
             ch = pexpect.spawn(EXE, [str(book)], env=env, encoding=None,
                                dimensions=(52, 100), timeout=10)
             ch.delaybeforesend = None
@@ -80,9 +81,13 @@ def main():
                  [PGDOWN]*4 + [PGUP]*3 + [END, LEFT, HOME, RIGHT] +
                  [b'\x1b[1;5B', b'\x1b[1;5A', b'\x1b[<65;20;20M',
                   b'\x1b[<64;20;20M'])
+        typing = ([HOME] + [DOWN]*46 + [b'\x1b[F'] +
+                  [bytes([k]) for k in b'Long local edit to force wrapping across the bottom row. '*3] +
+                  [b'\x7f']*70 + [b'\t', b'\n', b'\x1a', b'\x19', HOME] +
+                  [b'\x02', b'B', b'\x02', b'\x1a', HOME])
         editing = [b'X', b'Y', b'\x1a', RIGHT, b'\x1b[1;2C', RIGHT, b'\x1bk',
-                   DOWN, b'\x1b', UP, (24, 76), DOWN, UP, b'\x0c', (52, 100), HOME]
-        compare(MANUAL, root, 'C.UTF-8', basic + [b'\x1br'] + basic +
+                   DOWN, b'\x1b', UP, (24, 76), DOWN, UP, b'\x0c', (52, 100), HOME] + typing
+        compare(MANUAL, root, 'C.UTF-8', basic + [b'\x1br'] + basic + typing +
                 [b'\x1br', b'\x1b7'] + [DOWN]*8 + [b'\x1b7', HOME, b'\x1b5'] +
                 [DOWN]*8 + [b'\x1b6'] + editing)
         compare(txt, root, 'C.UTF-8', basic + editing)

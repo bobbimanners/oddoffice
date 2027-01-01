@@ -22,12 +22,17 @@ clipboard.o editor.o: clipboard.h
 tabs.o editor.o document.o format.o tree.o postscript.o: tabs.h
 tests/xml_probe: tests/xml_probe.c $(filter-out main.o,$(OBJ))
 	$(CC) $(CPPFLAGS) $(INCLUDES) $(CFLAGS) $(CSTD) $(LDFLAGS) -o $@ $^ $(LDLIBS)
-test: oddtext tests/xml_probe
+tests/style_cache_probe: tests/style_cache_probe.c $(filter-out main.o,$(OBJ))
+	$(CC) $(CPPFLAGS) $(INCLUDES) $(CFLAGS) $(CSTD) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+test: oddtext tests/xml_probe tests/style_cache_probe
+	./tests/style_cache_probe
+	ODDTEXT_NOSTYLECACHE=1 ./tests/style_cache_probe
+	python3 tests/test_navigation_cache.py
 	python3 tests/test_xmlparse.py
 	python3 tests/test_oddtext.py
 install: oddtext
 	install -d $(DESTDIR)$(PREFIX)/bin
 	install -m 755 oddtext $(DESTDIR)$(PREFIX)/bin/oddtext
 clean:
-	rm -f $(OBJ) oddtext tests/xml_probe
+	rm -f $(OBJ) oddtext tests/xml_probe tests/style_cache_probe
 .PHONY: all test install clean
