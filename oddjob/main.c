@@ -480,11 +480,36 @@ static void art(int y, int x, char ch, int n) {
 }
 
 /* Main screen rendering. The preview omits the metadata header. */
+/* Virtual hanging indentation: never modify the Markdown source.
+ * Match ordinary Markdown bullets and task markers, including nested lists. */
+static int wrap_indent(const char *s, size_t a, int width) {
+    size_t p = a, start;
+    if (width > 4095) width = 4095;
+    while (p && s[p - 1] != '\n') p--;
+    if (p == a) return 0;
+    start = p;
+    while (s[p] == ' ' || s[p] == '\t') p++;
+    if (!s[p] || !strchr("-*+", s[p]) ||
+        (s[p + 1] != ' ' && s[p + 1] != '\t')) return 0;
+    p += 2;
+    while (s[p] == ' ' || s[p] == '\t') p++;
+    if (s[p] == '[' && s[p + 1] && strchr(" xX", s[p + 1]) &&
+        s[p + 2] == ']' && (s[p + 3] == ' ' || s[p + 3] == '\t')) {
+        p += 4;
+        while (s[p] == ' ' || s[p] == '\t') p++;
+    }
+    /* Leave space for text even at extreme nesting or narrow widths. */
+    if (p > a || p - start >= (size_t)(width > 1 ? width - 1 : 0))
+        return 0;
+    return (int)(p - start);
+}
+
 /* Return the end of a visual segment, without consuming a physical newline. */
 static size_t wrap_end(const char *s, size_t a, int width) {
     size_t b = a, space = a;
     if (width < 1) width = 1;
     if (width > 4095) width = 4095;
+    width -= wrap_indent(s, a, width);
     while (s[b] && s[b] != '\n' && b - a < (size_t)width) {
         if (s[b] == ' ' || s[b] == '\t') space = b + 1;
         b++;
@@ -506,7 +531,7 @@ static size_t preview_next(const char *s, size_t a) {
 
 static void draw(void) {
     struct winsize ws;
-    int i, w, h, j;
+    int i, w, h, j, hanging;
     size_t n, a, b, z;
     char p[4096], buf[4096], *s;
     if (!ioctl(1, TIOCGWINSZ, &ws)) {
@@ -579,10 +604,13 @@ static void draw(void) {
             }
             for (i = 0; i < h && a < n; i++) {
                 b = wrap_end(s, a, cols - w - 1);
+                hanging = wrap_indent(s, a, cols - w - 1);
+                if (hanging >= (int)sizeof buf) hanging = 0;
                 z = b - a;
-                if (z >= sizeof buf) z = sizeof buf - 1;
-                memcpy(buf, s + a, z);
-                buf[z] = 0;
+                if (z >= sizeof buf - hanging) z = sizeof buf - hanging - 1;
+                memset(buf, ' ', hanging);
+                memcpy(buf + hanging, s + a, z);
+                buf[hanging + z] = 0;
                 line(i + 4, w + 2, cols - w - 1, focus && offset + i == cursor ? C_SELECT: C_NORMAL, buf);
                 a = preview_next(s, a);
             }
@@ -746,7 +774,7 @@ static int confirm(const char *message);
 static void builtin(const char *name) {
     char p[4096], *s, *v, b[4096];
     size_t n, pos = 0, first = 0, i, j, a, z, col;
-    int k, y, dirty = 0, all = 0;
+    int k, y, hanging, dirty = 0, all = 0;
     path(p, name);
     s = load(p, &n);
     if (!s) {
@@ -773,7 +801,7 @@ static void builtin(const char *name) {
             prev = visual;
             visual = next;
         }
-        col = pos - visual;
+        col = pos - visual + wrap_indent(s, visual, cols - 1);
         if (visual == physical && physical) {
             prev = startline(s, physical - 1);
             while ((next = wrap_next(s, prev, cols - 1)) < physical && next > prev) prev = next;
@@ -791,9 +819,12 @@ static void builtin(const char *name) {
         i = first;
         for (y = 2; y < rows - 1; y++) {
             z = wrap_end(s, i, cols - 1);
+            hanging = wrap_indent(s, i, cols - 1);
+            if (hanging >= (int)sizeof b) hanging = 0;
             j = z - i;
-            if (j >= sizeof b) j = sizeof b - 1;
-            memcpy(b, s + i, j); b[j] = 0;
+            if (j >= sizeof b - hanging) j = sizeof b - hanging - 1;
+            memset(b, ' ', hanging);
+            memcpy(b + hanging, s + i, j); b[hanging + j] = 0;
             line(y, 1, cols, C_NORMAL, b);
             if (i == n) {
                 for (y++; y < rows - 1; y++) line(y, 1, cols, C_NORMAL, "");
@@ -863,13 +894,17 @@ static void builtin(const char *name) {
         else if (k == K_END) pos = endline(s, pos);
         else if (k == K_UP && visual) {
             z = wrap_end(s, prev, cols - 1);
-            pos = prev + (z - prev < col ? z - prev : col);
+            hanging = wrap_indent(s, prev, cols - 1);
+            j = col > (size_t)hanging ? col - hanging : 0;
+            pos = prev + (z - prev < j ? z - prev : j);
             if (pos == z && s[z] && s[z] != '\n' && pos > prev) pos--;
         } else if (k == K_DOWN) {
             i = wrap_next(s, visual, cols - 1);
             if (i < n || (i == n && n && s[n-1] == '\n' && i > visual)) {
                 z = wrap_end(s, i, cols - 1);
-                pos = i + (z - i < col ? z - i : col);
+                hanging = wrap_indent(s, i, cols - 1);
+                j = col > (size_t)hanging ? col - hanging : 0;
+                pos = i + (z - i < j ? z - i : j);
                 if (pos == z && s[z] && s[z] != '\n' && pos > i) pos--;
             }
         } else if ((k == 127 || k == 8) && pos) {
