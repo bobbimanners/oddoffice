@@ -49,6 +49,11 @@ with tempfile.TemporaryDirectory() as td:
         cx,cy=find("CONTINUATION_MARKER",24,99)
         assert cy>y and cx>=x
         assert "final words" in maintext()
+        _, last_day_row = find("Shared appointment",24,99)
+        _, next_day_row = find("Tue  2027-01-05",24,99)
+        assert next_day_row == last_day_row + 2
+        assert not screen.line(last_day_row+1,24,76).strip()
+
         click(cx,cy);find("Edit event")
         find("First appointment")
         send(b"\x1b")

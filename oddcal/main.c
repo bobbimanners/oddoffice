@@ -1141,7 +1141,8 @@ static void agenda(int start, int end)
      * in its entirety, with complete preceding entries and date headings. */
     for (j = sel; j >= 0; j--) {
         d = agenda_day(j);
-        heading = group && d != next;
+        /* Earlier day groups need a heading and a separator before the next group. */
+        heading = group && d != next ? (j == sel ? 1 : 2) : 0;
         if (room - used - heading < 1)
             break;
         lines = agenda_entry(list[j], d, width, room - used - heading, 0, 0);
@@ -1153,6 +1154,12 @@ static void agenda(int start, int end)
     }
     for (j = first; j < nlist && r <= end; j++) {
         d = agenda_day(j);
+        if (group && d != prev && j != first) {
+            /* Keep the separator out of hit testing and never leave a
+             * stranded heading at the bottom of the pane. */
+            if (end - r < 2) break;
+            put(r++, 2, width, C_NORMAL, "");
+        }
         if (group && d != prev && r < end) {
             daystr(d, ds);
             snprintf(s, sizeof s, "%s  %s", weekdays[weekday(d)], ds);
