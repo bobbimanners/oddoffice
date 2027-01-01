@@ -107,6 +107,12 @@ The Options menu previews themes and line drawing styles. Autosave creates
 private recovery copies rather than overwriting your original workbook.
 Help > Key bindings shows the currently configured shortcuts.
 
+Set `column_char_points = 6` in `~/.oddsheetrc` to control the conversion
+between physical ODS column widths and terminal character counts. Values
+from 3 to 12 (including fractions) are accepted; smaller values give wider
+columns on screen. Set 7 for the previous behaviour. Existing ODS widths
+are preserved unless explicitly resized, and printing uses physical widths.
+
 ## Interactive formatting
 
 The Format menu groups emphasis, font family and size, and rich text commands

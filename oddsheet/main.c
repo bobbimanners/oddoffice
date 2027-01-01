@@ -3057,6 +3057,7 @@ static void preference_defaults(void)
     theme = 0;
     mouse_pref = 0;
     autosave = 60;
+    column_char_points = DEFAULT_COLUMN_CHAR_POINTS;
     borders = 0;
     config_warning[0] = 0;
     strcpy(print_command, "lpr %s");
@@ -3076,6 +3077,7 @@ static void preferences(void)
     int i, n = 0, ok, pass;
     char shared[4096];
     long val;
+    double points;
     preference_defaults();
     if (!path || !*path) {
         snprintf(file, sizeof file, "%s/.oddsheetrc", home ? home : ".");
@@ -3125,6 +3127,10 @@ static void preferences(void)
             } else if (!strcmp(p, "preview_command") && strlen(q) < sizeof preview_command) {
                 strcpy(preview_command, q);
                 ok = 1;
+            } else if (!strcmp(p, "column_char_points")) {
+                points = strtod(q, &end);
+                if (end != q && !*end && points >= 3.0 && points <= 12.0)
+                    column_char_points = points, ok = 1;
             } else if (!strcmp(p, "autosave")) {
                 val = strtol(q, &end, 10);
                 if (*q && !*end && val >= 0 && val <= 86400)
@@ -3171,6 +3177,7 @@ static void print_config(int effective)
     printf("theme = %s\nmouse = %s\nborders = %s\nautosave = %d\nprint_command = %s\npreview_command = %s\n",
         themes[theme].id, mouse_pref == 0 ? "auto" : mouse_pref == 1 ? "on" : "off", border_names[borders], autosave,
         print_command, preview_command);
+    printf("# Physical ODS points per terminal column character (3-12).\ncolumn_char_points = %.12g\n", column_char_points);
     for (i = 0; i < NB; i++) {
         printf("bind.%s = ", bindings[i].name);
         for (j = 0; j < 12 && bindings[i].keys[j] >= 0; j++) {

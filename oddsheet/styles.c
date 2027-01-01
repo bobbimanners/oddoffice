@@ -332,6 +332,8 @@ const char *style_property_source(Book *b, const char *name, const char *group,
     return NULL;
 }
 
+double column_char_points = DEFAULT_COLUMN_CHAR_POINTS;
+
 int column_width(Book *b, int sh, int col)
 {
     Column *c = column(b, sh, col);
@@ -357,8 +359,8 @@ int column_width(Book *b, int sh, int col)
         x *= 0.75;
     else if (strcmp(end, "pt"))
         return 14;
-    /* Approximate physical width using a 7-point monospace glyph. */
-    x = x / 7;
+    /* Approximate physical width using the configured terminal glyph width. */
+    x = x / column_char_points;
     if (x < 3)
         return 3;
     if (x > 200)

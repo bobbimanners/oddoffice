@@ -1073,17 +1073,35 @@ class Oddsheet(unittest.TestCase):
     def test_native_column_resize(self):
         import pexpect
         self.run_sheet('--set','A1','test','--save')
-        ch=pexpect.spawn(str(EXE),[str(self.file)],encoding='utf-8',timeout=5,dimensions=(24,100),env={**os.environ,'TERM':'xterm','LC_ALL':'C.UTF-8'})
+        rc=pathlib.Path(self.temp.name)/'width.rc'
+        rc.write_text('column_char_points = 6\n')
+        env={**os.environ,'HOME':self.temp.name,'ODDSHEET_CONFIG':str(rc),'TERM':'xterm','LC_ALL':'C.UTF-8'}
+        ch=pexpect.spawn(str(EXE),[str(self.file)],encoding='utf-8',timeout=5,dimensions=(24,100),env=env)
         try:
             ch.expect('Oddsheet 0.9'); ch.sendcontrol('w'); ch.expect_exact('Set width in characters'); ch.send('\r'); ch.expect_exact('Column width (chars):'); ch.sendcontrol('u'); ch.send('25\r'); ch.expect('Column resized')
             ch.sendcontrol('w'); ch.expect_exact('Set width in characters'); ch.send('\r'); ch.expect_exact('Column width (chars):'); ch.sendcontrol('u'); ch.send('30\r'); ch.expect('Column resized')
-            ch.sendcontrol('s'); ch.expect('Saved'); ch.sendcontrol('q'); ch.expect(pexpect.EOF)
+            ch.sendcontrol('s'); ch.expect('Saved'); ch.send('\x1bq'); ch.expect(pexpect.EOF)
         finally: ch.close(force=True)
-        self.assertIn(b'210pt',self.xml())
+        self.assertIn(b'180pt',self.xml())
         self.assertEqual(self.run_sheet('--get','A1').stdout.strip(),'test')
-        ch=pexpect.spawn(str(EXE),[str(self.file)],encoding='utf-8',timeout=5,dimensions=(24,100))
+        ch=pexpect.spawn(str(EXE),[str(self.file)],encoding='utf-8',timeout=5,dimensions=(24,100),env=env)
         try:
-            ch.expect_exact('A'+' '*30+'B'); ch.sendcontrol('q'); ch.expect(pexpect.EOF)
+            ch.expect_exact('A'+' '*30+'B'); ch.send('\x1bq'); ch.expect(pexpect.EOF)
+        finally: ch.close(force=True)
+
+        rc.write_text('column_char_points = 7.5\n')
+        ch=pexpect.spawn(str(EXE),[str(self.file)],encoding='utf-8',timeout=5,dimensions=(24,100),env=env)
+        try:
+            ch.expect_exact('A'+' '*24+'B')
+            ch.sendcontrol('w'); ch.expect_exact('Set width in characters'); ch.send('\r')
+            ch.expect_exact('Column width (chars):'); ch.sendcontrol('u'); ch.send('25\r')
+            ch.expect('Column resized'); ch.sendcontrol('s'); ch.expect('Saved')
+            ch.send('\x1bq'); ch.expect(pexpect.EOF)
+        finally: ch.close(force=True)
+        self.assertIn(b'187.5pt',self.xml())
+        ch=pexpect.spawn(str(EXE),[str(self.file)],encoding='utf-8',timeout=5,dimensions=(24,100),env=env)
+        try:
+            ch.expect_exact('A'+' '*25+'B'); ch.send('\x1bq'); ch.expect(pexpect.EOF)
         finally: ch.close(force=True)
 
     def test_menu_and_sheet_chooser(self):
@@ -1481,9 +1499,9 @@ class Oddsheet(unittest.TestCase):
         ch=pexpect.spawn(str(EXE),[str(self.file)],encoding='utf-8',timeout=5,dimensions=(24,100))
         try:
             ch.expect_exact('Sheet 1/1'); ch.sendcontrol('w'); ch.expect_exact('Fit to displayed cell contents'); ch.send('\x1b[B\r'); ch.expect_exact('Column width (chars):'); ch.send('\r'); ch.expect_exact('Column resized')
-            ch.sendcontrol('s'); ch.expect_exact('Saved'); ch.sendcontrol('q'); ch.expect(pexpect.EOF)
+            ch.sendcontrol('s'); ch.expect_exact('Saved'); ch.send('\x1bq'); ch.expect(pexpect.EOF)
         finally: ch.close(force=True)
-        self.assertIn(b'147pt',self.xml())
+        self.assertIn(b'126pt',self.xml())
 
     def test_pl16_page_setup_dialog(self):
         import pexpect

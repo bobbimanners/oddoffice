@@ -81,6 +81,9 @@ int cell_format_range(Book *b, int sh, int r0, int c0, int r1, int c1, const cha
 int row_fixed(Book *b, int sh, int row);
 int row_height(Book *b, int sh, int row);
 int row_resize(Book *b, int sh, int row, int height);
+/* Display conversion only; native ODF and print widths remain physical. */
+#define DEFAULT_COLUMN_CHAR_POINTS 6.0
+extern double column_char_points;
 int column_width(Book *b, int sh, int col);
 int column_resize(Book *b, int sh, int col, int width);
 void rich_style(Book *b, const char *name, CellStyle *out);

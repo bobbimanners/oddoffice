@@ -718,7 +718,7 @@ int column_resize(Book *b, int sh, int col, int width)
             }
         }
     } while (k);
-    sprintf(points, "%dpt", width*7);
+    sprintf(points, "%.12gpt", width * column_char_points);
     style = cn ? xml_attr(cn, T("style-name")) : NULL;
     if (style) {
         if (aut)
