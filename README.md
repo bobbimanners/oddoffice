@@ -2,9 +2,9 @@
 
 **A small, native office suite for the terminal.**
 
-Oddoffice is a collection of four independent, keyboard-first applications for doing real
+Oddoffice is a collection of five independent, keyboard-first applications for doing real
 work on everything from a 486 running Linux to a modern computer. They edit
-ordinary OpenDocument, iCalendar and Markdown files directly, without a graphical desktop, an office
+ordinary OpenDocument, iCalendar, Markdown and vCard files directly, without a graphical desktop, an office
 suite runtime, or an Internet connection.
 
 - **Oddtext** — a structure-first word processor for OpenDocument Text (ODT),
@@ -16,6 +16,8 @@ suite runtime, or an Internet connection.
   Synchronisation with Google Calendar or other CalDAV services is delegated to vdirsyncer.
 - **Oddjob** — a lightweight Markdown notebook and checklist manager, with
   editable notes, metadata, tags and hierarchical tasks.
+- **Oddperson** — a local vCard address book with contact search, editing and
+  vdirsyncer-compatible storage.
 
 ## A little manifesto
 
@@ -51,6 +53,8 @@ The personal computer ought to be personal again.
 The manuals are themselves native OpenDocument files, and can be read and
 edited in Oddtext.
 
+Oddperson: [README and quick start](oddperson/README.md) (0.1).
+
 ## Building and installing
 
 Oddoffice uses portable GNU89 C, POSIX interfaces and ANSI terminal escape
@@ -72,10 +76,11 @@ From the repository root:
 ./oddsheet/oddsheet workbook.ods
 ./oddcal/oddcal
 ./oddjob/oddjob
+./oddperson/oddperson
 ```
 
-Use `make oddtext`, `make oddsheet`, `make oddcal` or `make oddjob` to build just one application, or build
-from its own subdirectory. `make install` installs all four executables under
+Use `make oddtext`, `make oddsheet`, `make oddcal`, `make oddjob` or `make oddperson` to build just one application, or build
+from its own subdirectory. `make install` installs all five executables under
 `/usr/local/bin` by default (`PREFIX` and `DESTDIR` are configurable).
 
 Optional external tools include Ghostscript (`ps2pdf`) for PDF export,
@@ -84,19 +89,19 @@ An 80×25 ANSI terminal is a good starting point.
 
 ## Shared appearance and keyboard configuration
 
-The four programs compile a common palette, line-drawing chooser, mouse
+The five programs compile a common palette, line-drawing chooser, mouse
 policy and suite preference helper directly into their independent binaries.
 The Classic theme uses a yellow application identifier and yellow selected
 confirmation buttons. Confirmation dialogs share centred buttons, an uninterrupted border and a
 yellow focused Cancel button in the Classic theme. Save/discard dialogs
 use explicit Cancel, Discard and Save actions. Oddtext and Oddsheet retain mouse drag selection;
-Oddcal and Oddjob use click-only reporting.
+Oddcal, Oddjob and Oddperson use click-only reporting.
 
 Each program starts with built-in defaults, reads `~/.oddofficerc`, then reads
-its own `~/.oddtextrc`, `~/.oddsheetrc`, `~/.oddcalrc` or `~/.oddjobrc`.
+its own `~/.oddtextrc`, `~/.oddsheetrc`, `~/.oddcalrc`, `~/.oddjobrc` or `~/.oddpersonrc`.
 The last valid assignment wins. Existing personal configurations remain valid.
-`ODDOFFICE_CONFIG` and the four corresponding application variables
-(`ODDTEXT_CONFIG`, `ODDSHEET_CONFIG`, `ODDCAL_CONFIG`, `ODDJOB_CONFIG`)
+`ODDOFFICE_CONFIG` and the five corresponding application variables
+(`ODDTEXT_CONFIG`, `ODDSHEET_CONFIG`, `ODDCAL_CONFIG`, `ODDJOB_CONFIG`, `ODDPERSON_CONFIG`)
 may select alternative files. Copy [oddofficerc.example](oddofficerc.example)
 to get started; no configuration is required to run the programs.
 

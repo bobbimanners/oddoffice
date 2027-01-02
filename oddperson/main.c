@@ -1,0 +1,924 @@
+#define _POSIX_C_SOURCE 200809L
+#define _GNU_SOURCE
+#include "card.h"
+#include "../common/appearance.h"
+#include "../common/keys.h"
+#include "../common/suite.h"
+#include "../common/officeclip.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <ctype.h>
+#include <dirent.h>
+#include <unistd.h>
+#include <sys/stat.h>
+#include <sys/ioctl.h>
+#include <sys/select.h>
+#include <termios.h>
+#include <signal.h>
+#include <errno.h>
+#include <locale.h>
+#include <wchar.h>
+
+static int rows=24,cols=80,theme,borders=BORDER_AUTO,mouse_pref,raw,mx,my,mb,drag;
+static SuiteStatus status;
+static void prefs(int writing);
+static void msg(const char *s) { suite_status_set(&status,s); }
+static struct termios saved;
+static volatile sig_atomic_t stop;
+static void restore(void) {
+    if (raw) {
+        fputs(appearance_mouse_sequence(0, 0), stdout);
+        tcsetattr(0, TCSAFLUSH, &saved);
+        fputs("\033[0m\033[?25h\033[?1049l", stdout);
+        fflush(stdout);
+        raw = 0;
+    }
+}
+
+static void sig(int n) {
+    (void) n;
+    stop = 1;
+}
+
+static int enter(void) {
+    struct termios t;
+    if (tcgetattr(0, &saved)) return 0;
+    t = saved;
+    t.c_lflag &= ~ (ICANON | ECHO | ISIG | IEXTEN);
+    t.c_iflag &= ~ (IXON | ICRNL);
+    t.c_cc[VMIN] = 1;
+    t.c_cc[VTIME] = 0;
+    if (tcsetattr(0, TCSAFLUSH, &t)) return 0;
+    raw = 1;
+    fputs(appearance_mouse_sequence(appearance_mouse_enabled(mouse_pref), 0), stdout);
+    fputs("\033[?1049h\033[?25l", stdout);
+    return 1;
+}
+
+
+static int glyph(const char *s,size_t n,int *cells)
+{
+    wchar_t wc;mbstate_t state;size_t used;unsigned char ch=(unsigned char)*s;
+    memset(&state,0,sizeof state);
+    if(ch<32||ch==127){*cells=1;return -1;}
+    if(ch<128){*cells=1;return 1;}
+    used=mbrtowc(&wc,s,n,&state);
+    if(used==(size_t)-1||used==(size_t)-2||!used){*cells=1;return -1;}
+    *cells=wcwidth(wc);if(*cells<0){*cells=1;return -(int)used;}
+    return (int)used;
+}
+static int cellwidth(const char *s,size_t n)
+{
+    int cells,total=0,k;
+    while(n){k=glyph(s,n,&cells);if(k<0)k=-k;s+=k;n-=k;total+=cells;}
+    return total;
+}
+static void text_span(const char *s,int w,int pad,int del)
+{
+    int k,cells;size_t n=strlen(s);(void)del;
+    while(n&&w>0){
+        k=glyph(s,n,&cells);if(cells>w)break;
+        if(k<0){putchar(' ');k=-k;}else fwrite(s,1,k,stdout);
+        s+=k;n-=k;w-=cells;
+    }
+    if(pad)while(w-->0)putchar(' ');
+}
+static void line(int y, int x, int w, int role, const char *s) {
+    if (w < 1) return;
+    printf("\033[%d;%dH%s", y, x, themes[theme].sgr[role]);
+    text_span(s, w, 1, 1);
+}
+
+/* Reuse the scratch buffer instead of allocating for every border glyph. */
+static Buf art_buffer;
+static void art_role(int y, int x, char ch, int n, int role) {
+    art_buffer.n = 0;
+    if (art_buffer.s) art_buffer.s[0] = 0;
+    appearance_art(&art_buffer, appearance_mode(borders, MB_CUR_MAX > 1), ch, n);
+    printf("\033[%d;%dH%s%s", y, x, themes[theme].sgr[role],
+           art_buffer.s ? art_buffer.s : "");
+}
+
+static void art(int y, int x, char ch, int n) {
+    art_role(y, x, ch, n, C_DIALOG_BORDER);
+}
+
+
+static int more(void) {
+    fd_set f;
+    struct timeval t;
+    FD_ZERO( &f);
+    FD_SET(0, &f);
+    t.tv_sec = 0;
+    t.tv_usec = 100000;
+    return select(1, &f, NULL, NULL, &t) > 0;
+}
+
+static int key(void) {
+    unsigned char c, a, b;
+    if (read(0, &c, 1) != 1) return K_EOF;
+    if (c != 27) return c;
+    if (!more() || read(0, &a, 1) != 1) return K_ESC;
+    if (a == 'O' && more() && read(0, &b, 1) == 1) {
+        if (b >= 'P' && b <= 'S') return K_F1 + b - 'P';
+        return 0;
+    }
+    if (a != '[') return ALT(tolower(a));
+    if (!more() || read(0, &b, 1) != 1) return K_ESC;
+    if (b == '<') {
+        char m[64];
+        int i = 0;
+        while (i < 63 && read(0, &a, 1) == 1 && a != 'M' && a != 'm') m[i++] = a;
+        m[i] = 0;
+        if ((a == 'M' || a == 'm') && sscanf(m, "%d;%d;%d", &mb, &mx, &my) == 3) {
+            if (a == 'm') {
+                if (!drag) return 0;
+                mb |= 128;
+            }
+            if ((mb & 32) && !drag) return 0;
+            return K_MOUSE;
+        }
+        return 0;
+    }
+    switch (b) {
+        case 'A': return K_UP;
+        case 'B': return K_DOWN;
+        case 'C': return K_RIGHT;
+        case 'D': return K_LEFT;
+        case 'H': return K_HOME;
+        case 'F': return K_END;
+    }
+    if (b >= '1' && b <= '9') {
+        int n = b - '0';
+        while (more() && read(0, &a, 1) == 1) {
+            if (a == '~') {
+                switch (n) {
+                    case 1: case 7: return K_HOME;
+                    case 2: return 0x110200;
+                    case 3: return K_DEL;
+                    case 4: case 8: return K_END;
+                    case 5: return K_PGUP;
+                    case 6: return K_PGDN;
+                    case 11: return K_F1;
+                    case 12: return K_F2;
+                    case 13: return K_F3;
+                    case 14: return K_F4;
+                    case 15: return K_F5;
+                    case 17: return K_F6;
+                    case 18: return K_F7;
+                    case 19: return K_F8;
+                    case 20: return K_F9;
+                    case 21: return K_F10;
+                    case 23: return K_F11;
+                    case 24: return K_F12;
+                }
+                break;
+            }
+            if (a == ';' && n == 1) {
+                unsigned char modifier, final;
+                if (more() && read(0, &modifier, 1) == 1 &&
+                    more() && read(0, &final, 1) == 1 && modifier == '2') {
+                    switch (final) {
+                    case 'A': return K_SU;
+                    case 'B': return K_SD;
+                    case 'C': return K_SR;
+                    case 'D': return K_SL;
+                    case 'H': return ALT('[');
+                    case 'F': return ALT(']');
+                    }
+                }
+                break;
+            }
+            if (a < '0' || a > '9' || n > 99) break;
+            n = n * 10 + a - '0';
+        }
+    }
+    if (b == 'Z') return K_BTAB;
+    return 0;
+}
+
+
+static void box(int y, int x, int w, int h, const char *title) {
+    int i;
+    char b[256];
+    if (w > 250) w = 250;
+    memset(b, '-', w);
+    b[w] = 0;
+    line(y, x, w, C_DIALOG_BORDER, b);
+    for (i = 1; i < h - 1; i++) {
+        line(y + i, x, w, C_DIALOG, " ");
+        line(y + i, x, 1, C_DIALOG_BORDER, "|");
+        line(y + i, x + w - 1, 1, C_DIALOG_BORDER, "|");
+    }
+    line(y + h - 1, x, w, C_DIALOG_BORDER, b);
+    art(y, x, 'l', 1);
+    art(y, x + 1, 'q', w - 2);
+    art(y, x + w - 1, 'k', 1);
+    art(y + h - 1, x, 'm', 1);
+    art(y + h - 1, x + 1, 'q', w - 2);
+    art(y + h - 1, x + w - 1, 'j', 1);
+    for (i = 1; i < h - 1; i++) {
+        art(y + i, x, 'x', 1);
+        art(y + i, x + w - 1, 'x', 1);
+    }
+    if (*title) line(y, x + 2, w - 4, C_DIALOG_HEAD, title);
+}
+
+/* Modal confirmation and input dialogs. */
+static int confirm_detail(const char *message, const char *source, const char *destination) {
+    ConfirmButtons buttons;
+    int w, x, y, h, k, at = 0, i, hit;
+    for (; ; ) {
+        w = cols > 62 ? 60: cols - 2;
+        h = rows < 11 ? rows - 2: 9;
+        x = (cols - w) / 2 + 1;
+        y = (rows - h) / 2 + 1;
+        if (h < (destination ? 7: source ? 6: 5) || !appearance_confirm_buttons( &buttons, x, w, 0)) return 0;
+        box(y, x, w, h, "");
+        line(y + 1, x + 2, w - 4, C_DIALOG_HEAD, "Confirm");
+        line(y + 2, x + 2, w - 4, C_DIALOG, message);
+        if (source) line(y + 3, x + 2, w - 4, C_DIALOG, source);
+        if (destination) line(y + 4, x + 2, w - 4, C_DIALOG, destination);
+        for (i = 0; i < buttons.count; i++) {
+            line(y + h - 2, buttons.x[i] - 1, 1, C_DIALOG_ACCENT, i == at ? ">": " ");
+            line(y + h - 2, buttons.x[i], buttons.width[i], i == at ? C_BUTTON_SEL: C_BUTTON, buttons.label[i]);
+        }
+        fflush(stdout);
+        k = key();
+        if (k == K_ESC || k == K_EOF || k == 'c' || k == 'C' || k == 'n' || k == 'N') return 0;
+        if (k == 'o' || k == 'O' || k == 'y' || k == 'Y') return 1;
+        if (k == 9 || k == K_BTAB || k == K_LEFT || k == K_RIGHT || k == K_UP || k == K_DOWN) at = !at;
+        if (k == 13 || k == 10 || k == ' ') return at;
+        if (k == K_MOUSE && my == y + h - 2 && !(mb & 96)) {
+            hit = appearance_confirm_hit( &buttons, mx);
+            if (hit >= 0) return hit;
+        }
+    }
+}
+
+static int confirm(const char *message) {
+    return confirm_detail(message, NULL, NULL);
+}
+
+
+static void picker(int border) {
+    Appearance a;
+    Buf b;
+    int r, k;
+    appearance_start( &a, border, border ? borders: theme);
+    for (; ; ) {
+        memset(&b, 0, sizeof b);
+        appearance_draw( &a, &b, rows, cols, theme, borders, MB_CUR_MAX > 1);
+        if (b.s) {
+            fputs(b.s, stdout);
+            free(b.s);
+        }
+        fflush(stdout);
+        k = key();
+        if (k == K_EOF) return;
+        r = appearance_key( &a, k, k == K_MOUSE ? my: 0);
+        if (r < 0) return;
+        if (r > 0) {
+            if (border) borders = a.selected;
+            else theme = a.selected;
+            prefs(border ? 2: 1);
+            return;
+        }
+    }
+}
+
+
+typedef struct {char *path,*name,*search;int book;} Entry;
+typedef struct {char *path,*name;} Book;
+static Entry *entries;
+static Book *books;
+static int count,nb,skipped,scanerrors,*matches,nmatch,sel,top,filter=-1,detail;
+static char root[4096],query[1024],rcfile[4096];
+static Card preview;
+static int preview_index=-1;
+static SuiteBinding bindings[]={
+    {"new",'n',"Ctrl-N, n",{0}},
+    {"edit",13,"Enter",{0}},
+    {"duplicate",'D',"D",{0}},
+    {"delete",'d',"Delete, d",{0}},
+    {"find",'/',"Ctrl-F, F3, /",{0}},
+    {"refresh",'r',"Ctrl-R, r",{0}},
+    {"redraw",CTRL('L'),"Ctrl-L",{0}},
+    {"address-book",'b',"b",{0}},
+    {"import",'I',"I",{0}},
+    {"export",'E',"E",{0}},
+    {"copy",CTRL('C'),"Ctrl-C",{0}},
+    {"quit",'q',"Alt-Q",{0}},
+    {"menu",K_F10,"Alt-;, F10",{0}},
+    {"help",K_F1,"F1, Alt-?, ?",{0}},
+    {"menu.file",ALT('f'),"Alt-F",{0}},
+    {"menu.edit",ALT('e'),"Alt-E",{0}},
+    {"menu.view",ALT('v'),"Alt-V",{0}},
+    {"menu.options",ALT('o'),"Alt-O",{0}},
+    {"menu.help",ALT('h'),"Alt-H",{0}},
+    {"up",K_UP,"Up, k",{0}},
+    {"down",K_DOWN,"Down, j",{0}},
+    {"page-up",K_PGUP,"PageUp",{0}},
+    {"page-down",K_PGDN,"PageDown",{0}},
+    {"home",K_HOME,"Home",{0}},
+    {"end",K_END,"End",{0}},
+    {"details-up",K_LEFT,"Left",{0}},
+    {"details-down",K_RIGHT,"Right",{0}},
+};
+#define NB ((int)(sizeof bindings/sizeof *bindings))
+static void *grow(void *p,size_t n)
+{
+    p=realloc(p,n?n:1);if(!p){perror("realloc");exit(2);}return p;
+}
+static char *join(const char *a,const char *b)
+{
+    char *p=grow(NULL,strlen(a)+strlen(b)+2);sprintf(p,"%s/%s",a,b);return p;
+}
+static int isfile(const char *p,int dir)
+{
+    struct stat st;return !lstat(p,&st)&&(dir?S_ISDIR(st.st_mode):S_ISREG(st.st_mode));
+}
+static int mkdirs(const char *p)
+{
+    char *s=copystr(p),*q;int ok=1;
+    for(q=s+(*s=='/');*q;q++)if(*q=='/'){*q=0;if(*s&&mkdir(s,0700)&&errno!=EEXIST)ok=0;*q='/';}
+    if(mkdir(s,0700)&&errno!=EEXIST)ok=0;
+    free(s);return ok;
+}
+static void clear_index(void)
+{
+    int i;
+    for(i=0;i<count;i++){free(entries[i].path);free(entries[i].name);free(entries[i].search);}
+    for(i=0;i<nb;i++){free(books[i].path);free(books[i].name);}
+    free(entries);free(books);free(matches);
+    entries=NULL;books=NULL;matches=NULL;count=nb=nmatch=skipped=scanerrors=0;
+    card_free(&preview);preview_index=-1;
+}
+static int bookcmp(const void *a,const void *b)
+{
+    return strcasecmp(((const Book *)a)->name,((const Book *)b)->name);
+}
+static int entrycmp(const void *a,const void *b)
+{
+    const Entry *x=a,*y=b;int n=strcasecmp(x->name,y->name);
+    return n?n:strcmp(x->path,y->path);
+}
+static void addbook(const char *p,const char *name)
+{
+    books=grow(books,(nb+1)*sizeof *books);books[nb].path=copystr(p);books[nb++].name=copystr(name);
+}
+static int vcf(const char *s)
+{
+    size_t n=strlen(s);return n>4&&!strcasecmp(s+n-4,".vcf");
+}
+static void scanbook(int b)
+{
+    DIR *d;struct dirent *e;char *p,*s,*t;Card c;Buf words;int i;Entry *en;
+    d=opendir(books[b].path);if(!d){scanerrors++;return;}
+    while((e=readdir(d))){
+        if(!vcf(e->d_name)||e->d_name[0]=='.')continue;
+        p=join(books[b].path,e->d_name);
+        if(!isfile(p,0)){free(p);continue;}
+        s=readfile(p);
+        if(!s||!card_parse(&c,s)){free(s);free(p);skipped++;continue;}
+        free(s);memset(&words,0,sizeof words);
+        entries=grow(entries,(count+1)*sizeof *entries);en=entries+count++;
+        en->path=p;en->book=b;en->name=card_text(card_get(&c,"FN"));
+        if(!*en->name){free(en->name);en->name=card_text(card_get(&c,"N"));}
+        if(!*en->name){free(en->name);en->name=copystr(e->d_name);}
+        for(i=0;i<c.n;i++)if(card_editable(c.p+i)){
+            t=card_text(c.p[i].value);str(&words,t);str(&words,"\n");free(t);
+        }
+        en->search=words.s?words.s:copystr("");card_free(&c);
+    }
+    closedir(d);
+}
+static Entry *selected(void)
+{
+    return sel>=0&&sel<nmatch?entries+matches[sel]:NULL;
+}
+static void rebuild(const char *keep)
+{
+    int i;
+    free(matches);matches=grow(NULL,count*sizeof *matches);nmatch=sel=top=detail=0;
+    for(i=0;i<count;i++)if((filter<0||filter==entries[i].book)&&
+       (!*query||strcasestr(entries[i].name,query)||strcasestr(entries[i].search,query))){
+        if(keep&&!strcmp(keep,entries[i].path))sel=nmatch;
+        matches[nmatch++]=i;
+    }
+    card_free(&preview);preview_index=-1;
+}
+static void scan(const char *keep)
+{
+    DIR *d;struct dirent *e;char *p,*s,*oldbook=NULL;int direct=0,i;
+    if(filter>=0&&filter<nb)oldbook=copystr(books[filter].path);
+    s=keep?copystr(keep):NULL;clear_index();filter=-1;
+    d=opendir(root);
+    if(d){
+        while((e=readdir(d))){
+            if(e->d_name[0]=='.')continue;
+            p=join(root,e->d_name);
+            if(isfile(p,1)){
+                char *f=join(p,"displayname"),*name=readfile(f);free(f);
+                if(name){name[strcspn(name,"\r\n")]=0;}
+                addbook(p,name&&*name?name:e->d_name);free(name);
+            }else if(vcf(e->d_name)&&isfile(p,0))direct=1;
+            free(p);
+        }
+        closedir(d);
+    }else scanerrors++;
+    if(direct||!nb)addbook(root,"Personal");
+    qsort(books,nb,sizeof *books,bookcmp);
+    for(i=0;i<nb;i++){if(oldbook&&!strcmp(books[i].path,oldbook))filter=i;scanbook(i);}
+    free(oldbook);
+    if(count)qsort(entries,count,sizeof *entries,entrycmp);
+    rebuild(s);free(s);
+    if(skipped||scanerrors){char b[128];snprintf(b,sizeof b,"%d unreadable/unsupported cards; %d unreadable books",skipped,scanerrors);msg(b);}
+}
+static int readcard(Entry *e,Card *c)
+{
+    char *s;int ok;if(!e)return 0;s=readfile(e->path);if(!s)return 0;
+    ok=card_parse(c,s);free(s);return ok;
+}
+static void dimensions(void)
+{
+    struct winsize ws;
+    if(!ioctl(1,TIOCGWINSZ,&ws)){if(ws.ws_row)rows=ws.ws_row;if(ws.ws_col)cols=ws.ws_col;}
+}
+static const char *label(const char *n)
+{
+    static const char *names[]={"FN","N","NICKNAME","TEL","EMAIL","ADR","ORG","TITLE","ROLE","BDAY","ANNIVERSARY","URL","NOTE","CATEGORIES","IMPP","PHOTO"};
+    static const char *labels[]={"Name","Structured name","Nickname","Phone","Email","Address","Organisation","Job title","Role","Birthday","Anniversary","Website","Notes","Categories","IM","Photo"};
+    unsigned i;for(i=0;i<sizeof names/sizeof *names;i++)if(!strcasecmp(n,names[i]))return labels[i];return n;
+}
+static int shown(const Property *p)
+{
+    return strcasecmp(p->name,"BEGIN")&&strcasecmp(p->name,"END")&&strcasecmp(p->name,"VERSION")&&strcasecmp(p->name,"UID")&&strcasecmp(p->name,"REV");
+}
+static char *propdisplay(const Property *p)
+{
+    Buf b={0};char *v;const char *param=strchr(p->head,';');
+    str(&b,label(p->name));
+    if(card_editable(p)&&param){str(&b," (");str(&b,param+1);str(&b,")");}
+    str(&b,": ");
+    if(!card_editable(p))str(&b,"[preserved]");
+    else {v=card_text(p->value);str(&b,v);free(v);}
+    return b.s;
+}
+/* Detail rows are wrapped without altering the stored property. */
+static void details(Card *c,int x,int w,int h)
+{
+    int i,r=0,k=0,n;char *d,*p,*e;size_t len;
+    for(i=0;i<c->n;i++)if(shown(c->p+i)){
+        d=propdisplay(c->p+i);p=d;
+        do{
+            len=strcspn(p,"\n");n=len>(size_t)(w-2)?w-2:(int)len;
+            if(n>0&&p[n]&&p[n]!='\n')while(n>0&&((unsigned char)p[n]&0xc0)==0x80)n--;
+            if(n==0&&len)n=1;
+            e=copyn(p,n);
+            if(k>=detail&&r<h){line(4+r,x,w,C_NORMAL,e);r++;}
+            free(e);k++;p+=n;if(*p=='\n')p++;
+        }while(*p&&r<h);
+        free(d);if(r>=h)break;
+    }
+    if(r==0&&detail>0){detail=0;details(c,x,w,h);}
+}
+static int pane(void){return cols*38/100;}
+static void draw(void)
+{
+    int i,j,w,h;char buf[4096];Entry *e=selected();
+    dimensions();
+    if(rows<12||cols<44){fputs("\033[2J\033[HTerminal too small (44x12)",stdout);fflush(stdout);return;}
+    w=pane();h=rows-5;
+    if(sel<top)top=sel;
+    if(sel>=top+h)top=sel-h+1;
+    if(preview_index!=(e?matches[sel]:-1)){
+        card_free(&preview);preview_index=e?matches[sel]:-1;detail=0;
+        if(e&&!readcard(e,&preview))msg("Contact no longer readable; reload the address book.");
+    }
+    line(1,1,cols,C_BAR," Oddperson 0.1");
+    line(1,2,13,C_APP_NAME,"Oddperson 0.1");
+    line(2,1,cols,C_MENU," File   Edit   View   Options   Help");
+    for(i=0;i<5;i++){static const int x[]={2,9,16,23,33};char s[2];s[0]="FEVOH"[i];s[1]=0;line(2,x[i],1,C_PULL_HOT,s);}
+    snprintf(buf,sizeof buf," %s (%d/%d)%s%s",filter<0?"All contacts":books[filter].name,nmatch,count,*query?" / ":"",query);
+    line(3,1,w,C_ACCENT,buf);art_role(3,w+1,'x',1,C_NORMAL);
+    snprintf(buf,sizeof buf," %s",e?books[e->book].name:"No contact selected");
+    line(3,w+2,cols-w-1,C_ACCENT,buf);
+    for(i=0;i<h;i++){
+        j=top+i;line(4+i,1,w,j==sel&&j<nmatch?C_SELECT:C_NORMAL,j<nmatch?entries[matches[j]].name:"");
+        art_role(4+i,w+1,'x',1,C_NORMAL);line(4+i,w+2,cols-w-1,C_NORMAL,"");
+    }
+    if(e)details(&preview,w+2,cols-w-1,h);
+    line(rows-1,1,cols,C_BAR," Ctrl-N New  Enter Edit  Ctrl-F Find  B Books  Alt-Q Quit");
+    snprintf(buf,sizeof buf," %d contacts | F1 Help  F10 Menu  Ctrl-R Reload",nmatch);
+    line(rows,1,cols,*suite_status_text(&status,NULL)?C_BAR:C_NORMAL,*suite_status_text(&status,NULL)?suite_status_text(&status,NULL):buf);
+    fflush(stdout);
+}
+
+/* Single-line input, with cursor movement and suite clipboard. vCard escapes
+ * remain visible so structured values and embedded newlines can be entered. */
+static int prompt(const char *title,char *s,size_t cap)
+{
+    size_t n=strlen(s),pos=n,left=0,a,b,i;int k,w,x,y,field;
+    OfficeClip clip;Buf text={0},rich={0};char id[64];
+    for(;;){
+        dimensions();w=cols>78?78:cols-2;x=(cols-w)/2+1;y=rows/2-3;field=w-4;
+        if(w<32||rows<10)return 0;
+        box(y,x,w,7,title);
+        if(pos<left)left=pos;
+        while(left<pos&&cellwidth(s+left,pos-left)>=field){
+            left++;while(left<pos&&((unsigned char)s[left]&0xc0)==0x80)left++;
+        }
+        line(y+2,x+2,field,C_DIALOG_SEL,s+left);
+        line(y+4,x+2,field,C_DIALOG,"Enter OK  Esc Cancel  Ctrl-U Clear");
+        printf("\033[%d;%dH\033[?25h",y+2,x+2+cellwidth(s+left,pos-left));fflush(stdout);
+        k=key();fputs("\033[?25l",stdout);
+        if(k==K_ESC||k==K_EOF)return 0;
+        if(k==13||k==10)return 1;
+        if(k==K_LEFT&&pos){do{pos--;}while(pos&&((unsigned char)s[pos]&0xc0)==0x80);}
+        else if(k==K_RIGHT&&pos<n){do{pos++;}while(pos<n&&((unsigned char)s[pos]&0xc0)==0x80);}
+        else if(k==K_HOME)pos=0;
+        else if(k==K_END)pos=n;
+        else if(k==CTRL('U')){s[0]=0;pos=n=left=0;}
+        else if((k==127||k==8)&&pos){
+            a=pos-1;while(a&&((unsigned char)s[a]&0xc0)==0x80)a--;
+            memmove(s+a,s+pos,n-pos+1);n-=pos-a;pos=a;
+        }else if(k==K_DEL&&pos<n){
+            b=pos+1;while(b<n&&((unsigned char)s[b]&0xc0)==0x80)b++;
+            memmove(s+pos,s+b,n-b+1);n-=b-pos;
+        }else if(k==CTRL('C')||k==CTRL('X')){
+            text.s=s;text.n=n;text.cap=cap;
+            if(officeclip_put(OFFCLIP_TEXT,&text,&rich,id)&&k==CTRL('X')){s[0]=0;pos=n=left=0;}
+        }else if(k==CTRL('V')){
+            if(officeclip_get(&clip)){
+                if(clip.text.n<cap-n){
+                    memmove(s+pos+clip.text.n,s+pos,n-pos+1);
+                    for(i=0;i<clip.text.n;i++){unsigned char ch=clip.text.s[i];s[pos+i]=ch<32||ch==127?' ':ch;}
+                    pos+=clip.text.n;n+=clip.text.n;
+                }
+                officeclip_free(&clip);
+            }
+        }else if(k>=32&&k<256&&k!=127&&n+1<cap){
+            memmove(s+pos+1,s+pos,n-pos+1);s[pos++]=(char)k;n++;
+        }
+    }
+}
+static int choose(const char *title,const char *const *items,int n,int at)
+{
+    int i,k,w,h,x,y,t=0;
+    if(n<=0)return -1;
+    for(;;){
+        dimensions();w=cols>72?72:cols-2;h=rows-4;if(h>n+4)h=n+4;
+        if(w<32||h<5)return -1;
+        x=(cols-w)/2+1;y=(rows-h)/2+1;
+        if(at<t)t=at;
+        if(at>=t+h-3)t=at-h+4;
+        box(y,x,w,h,title);
+        for(i=0;i<h-3&&i+t<n;i++)line(y+1+i,x+2,w-4,i+t==at?C_DIALOG_SEL:C_DIALOG,items[i+t]);
+        line(y+h-2,x+2,w-4,C_DIALOG,"Enter Select   Esc Cancel");
+        fflush(stdout);k=key();
+        if(k==K_ESC||k==K_EOF)return -1;
+        if(k==K_UP)at=(at+n-1)%n;
+        if(k==K_DOWN)at=(at+1)%n;
+        if(k==K_HOME)at=0;
+        if(k==K_END)at=n-1;
+        if(k==K_MOUSE&&!(mb&96)&&mx>x&&mx<x+w-1&&my>y&&my<y+h-2&&t+my-y-1<n){at=t+my-y-1;k=13;}
+        if(k==13||k==10)return at;
+    }
+}
+static int bookpicker(int all,int initial)
+{
+    const char **names;int i,k;
+    names=grow(NULL,(nb+all)*sizeof *names);
+    if(all)names[0]="All address books";
+    for(i=0;i<nb;i++)names[i+all]=books[i].name;
+    k=choose(all?"Address books":"Destination address book",names,nb+all,initial+all<0?0:initial+all);
+    free(names);return k<0?-2:k-all;
+}
+static int destbook(void)
+{
+    Entry *e=selected();
+    if(nb==1)return 0;
+    if(nb<1)return -1;
+    return bookpicker(0,filter>=0?filter:e?e->book:0);
+}
+static int addfield(Card *c)
+{
+    static const char *heads[]={"FN","N","NICKNAME","TEL;TYPE=CELL","TEL;TYPE=HOME","TEL;TYPE=WORK","TEL","EMAIL;TYPE=HOME","EMAIL;TYPE=WORK","EMAIL","ADR;TYPE=HOME","ADR;TYPE=WORK","ORG","TITLE","ROLE","BDAY","URL","NOTE","CATEGORIES","IMPP"};
+    static const char *names[]={"Name (display)","Structured name (family;given;additional;prefix;suffix)","Nickname","Phone - mobile","Phone - home","Phone - work","Phone - other","Email - home","Email - work","Email - other","Address - home","Address - work","Organisation","Job title","Role","Birthday (YYYY-MM-DD)","Website","Notes","Categories","IM address"};
+    char value[16384]="",title[128];int i,k;
+    k=choose("Add contact field",names,sizeof heads/sizeof *heads,0);if(k<0)return 0;
+    /* FN and N are singleton fields in vCard 3.0. */
+    if(k<2)for(i=0;i<c->n;i++)if(!strcasecmp(c->p[i].name,heads[k])){
+        if(strlen(c->p[i].value)>=sizeof value)return 0;
+        strcpy(value,c->p[i].value);
+        if(prompt(names[k],value,sizeof value))card_set(c->p+i,value);
+        return 1;
+    }
+    if(k==10||k==11)strcpy(value,";;;;;;");
+    if(k==1)strcpy(value,";;;;");
+    snprintf(title,sizeof title,"%s",names[k]);
+    if(!prompt(title,value,sizeof value))return 0;
+    card_add(c,heads[k],value);return 1;
+}
+static int editcard(Card *c,const char *title)
+{
+    int i,j,k,at=0,t=0,h,w,x,y,n,*fields=NULL,changed=0,result=0;
+    char *s,value[16384],head[256];
+    for(;;){
+        dimensions();w=cols>100?100:cols-2;h=rows-2;x=(cols-w)/2+1;y=2;
+        if(h<10||w<40)break;
+        fields=grow(fields,c->n*sizeof *fields);n=0;
+        for(i=0;i<c->n;i++)if(shown(c->p+i))fields[n++]=i;
+        if(at>=n+3)at=n+2;
+        if(at<t)t=at;
+        if(at>=t+h-5)t=at-h+6;
+        box(y,x,w,h,title);
+        for(i=0;i<h-5&&i+t<n+3;i++){
+            j=i+t;
+            if(j<n)s=propdisplay(c->p+fields[j]);
+            else s=copystr(j==n?"+ Add field":j==n+1?"[ Save ]":"[ Cancel ]");
+            line(y+1+i,x+2,w-4,j==at?C_DIALOG_SEL:C_DIALOG,s);free(s);
+        }
+        line(y+h-4,x+2,w-4,C_DIALOG_DIM,"Enter edits field; Insert/A adds; Delete removes.");
+        line(y+h-3,x+2,w-4,C_DIALOG_DIM,"Use vCard escapes: \\n newline, \\; literal semicolon.");
+        line(y+h-2,x+2,w-4,C_DIALOG,"Ctrl-S Save    Esc Cancel");
+        fflush(stdout);k=key();
+        if(k==K_EOF)break;
+        if(k==K_ESC){if(!changed||confirm("Discard contact changes?"))break;continue;}
+        if(k==K_UP||k==K_BTAB)at=(at+n+2)%(n+3);
+        if(k==K_DOWN||k==9)at=(at+1)%(n+3);
+        if(k==K_HOME)at=0;
+        if(k==K_END)at=n+2;
+        if(k==K_MOUSE&&!(mb&96)&&mx>x&&mx<x+w-1&&my>y&&my<y+h-4&&t+my-y-1<n+3){at=t+my-y-1;k=13;}
+        if(k=='a'||k==ALT('a')||k==0x110200||(k==13&&at==n)){
+            if(addfield(c))changed=1;
+            continue;
+        }
+        if(k==K_DEL&&at<n){
+            Property *p=c->p+fields[at];
+            if(card_editable(p)&&strcasecmp(p->name,"FN")&&strcasecmp(p->name,"N")&&confirm("Remove this field?")){card_remove(c,fields[at]);changed=1;}
+            continue;
+        }
+        if(k==CTRL('S')||(k==13&&at==n+1)){
+            if(!card_valid(c)){confirm_detail("Name, structured name (v3), and UID required.",NULL,NULL);continue;}
+            result=1;break;
+        }
+        if(k==13&&at==n+2){if(!changed||confirm("Discard contact changes?"))break;}
+        if(k==13&&at<n){
+            Property *p=c->p+fields[at];
+            if(!card_editable(p)){confirm_detail("This property is preserved without editing.",NULL,NULL);continue;}
+            if(strlen(p->value)>=sizeof value){confirm_detail("Field too long to edit safely.",NULL,NULL);continue;}
+            strcpy(value,p->value);snprintf(head,sizeof head,"Edit %s",label(p->name));
+            if(prompt(head,value,sizeof value)&&strcmp(value,p->value)){
+                card_set(p,value);changed=1;
+                /* A new FN gets a useful N default, editable independently. */
+                if(!strcasecmp(p->name,"FN")&&!strcmp(card_get(c,"N"),";;;;")){
+                    for(j=0;j<c->n;j++)if(!strcasecmp(c->p[j].name,"N")){
+                        Buf b={0};str(&b,value);str(&b,";;;;");card_set(c->p+j,b.s);free(b.s);break;
+                    }
+                }
+            }
+        }
+    }
+    free(fields);return result;
+}
+static void savecard(Card *c,const char *path,int existing)
+{
+    char *s=card_write(c);
+    if(existing&&c->original&&!strcmp(s,c->original)){msg("Contact unchanged.");}
+    else if(card_save(path,s,existing?c->original:NULL)){
+        scan(path);msg("Contact saved.");
+    }else msg("Not saved: file changed, already exists or write failed. Reload and retry.");
+    free(s);
+}
+static void newcontact(int duplicate,int importing)
+{
+    Card c={0};char uid[64],filename[80],*path,*s,source[4096]="";int b;Entry *e=selected();
+    if(duplicate){if(!readcard(e,&c)){msg("No readable contact selected.");return;}}
+    else if(importing){
+        if(!prompt("Import single vCard file",source,sizeof source))return;
+        s=readfile(source);if(!s||!card_parse(&c,s)){free(s);msg("Unsupported or unreadable vCard (one v3/v4 card required).");return;}free(s);
+    }else {
+        card_add(&c,"BEGIN","VCARD");card_add(&c,"VERSION","3.0");card_add(&c,"FN","");
+        card_add(&c,"N",";;;;");card_add(&c,"END","VCARD");
+    }
+    b=destbook();if(b<0){card_free(&c);return;}
+    if(!card_newid(&c,uid,sizeof uid)){msg("Cannot generate contact UID.");card_free(&c);return;}
+    if(editcard(&c,duplicate?"Duplicate contact":importing?"Import contact":"New contact")){
+        sprintf(filename,"%s.vcf",uid);path=join(books[b].path,filename);
+        savecard(&c,path,0);free(path);
+    }
+    card_free(&c);
+}
+static void editcontact(void)
+{
+    Entry *e=selected();Card c;char uid[64];
+    if(!readcard(e,&c)){msg("No readable contact selected.");return;}
+    if(!*card_get(&c,"UID")&&!card_newid(&c,uid,sizeof uid)){card_free(&c);msg("Cannot generate UID.");return;}
+    if(editcard(&c,"Edit contact"))savecard(&c,e->path,1);
+    card_free(&c);
+}
+static void deletecontact(void)
+{
+    Entry *e=selected();char *s,*now;
+    if(!e)return;
+    s=readfile(e->path);if(!s){msg("Cannot read contact.");return;}
+    if(confirm_detail("Delete selected contact?",e->name,"Deletion may synchronise to the server.")){
+        now=readfile(e->path);
+        if(now&&!strcmp(s,now)&&isfile(e->path,0)&&!unlink(e->path)){scan(NULL);msg("Contact deleted.");}
+        else msg("Not deleted: contact changed or removal failed.");
+        free(now);
+    }
+    free(s);
+}
+static void exportcontact(void)
+{
+    Entry *e=selected();char path[4096]="",*s;
+    if(!e)return;
+    if(!prompt("Export vCard to new file",path,sizeof path)||!*path)return;
+    s=readfile(e->path);
+    if(s&&card_save(path,s,NULL))msg("Exported vCard.");
+    else msg("Export failed (destination must not exist).");
+    free(s);
+}
+static void copycontact(void)
+{
+    Entry *e=selected();Card c;Buf b={0},rich={0};char id[64],*v;int i;
+    if(!readcard(e,&c))return;
+    for(i=0;i<c.n;i++)if(!strcasecmp(c.p[i].name,"FN")||!strcasecmp(c.p[i].name,"TEL")||!strcasecmp(c.p[i].name,"EMAIL")){
+        v=card_text(c.p[i].value);str(&b,v);str(&b,"\n");free(v);
+    }
+    if(b.n&&officeclip_put(OFFCLIP_TEXT,&b,&rich,id))msg("Contact details copied.");else msg("Clipboard unavailable.");
+    free(b.s);card_free(&c);
+}
+static void prefs(int writing)
+{
+    FILE *f;char path[4096],b[4096],*s,*v,*e;int i,pass;
+    if(writing){
+        f=fopen(rcfile,"a");if(!f){msg("Cannot save preferences.");return;}
+        if(writing==1)fprintf(f,"\ntheme = %s\n",themes[theme].id);
+        if(writing==2)fprintf(f,"\nborders = %s\n",border_names[borders]);
+        if(writing==3)fprintf(f,"\nmouse = %s\n",mouse_pref==1?"on":mouse_pref==2?"off":"auto");
+        fclose(f);return;
+    }
+    suite_defaults(bindings,NB);
+    for(pass=0;pass<2;pass++){
+        if(!pass)suite_config_path(path,sizeof path);else strcpy(path,rcfile);
+        f=fopen(path,"r");if(!f)continue;
+        while(fgets(b,sizeof b,f)){
+            s=b;while(isspace((unsigned char)*s))s++;
+            if(*s=='#'||!(v=strchr(s,'=')))continue;
+            *v++=0;e=s+strlen(s);while(e>s&&isspace((unsigned char)e[-1]))*--e=0;
+            while(isspace((unsigned char)*v))v++;
+            e=v+strlen(v);while(e>v&&isspace((unsigned char)e[-1]))*--e=0;
+            if(!strncmp(s,"bind.",5))suite_bind(bindings,NB,s+5,v);
+            else if(!strncmp(s,"palette.",8))appearance_palette_config(s,v);
+            else if(!strcmp(s,"clipboard"))officeclip_config(v);
+            else if(!strcmp(s,"theme")){i=appearance_theme(v);if(i>=0)theme=i;}
+            else if(!strcmp(s,"borders")){for(i=0;i<BORDER_COUNT;i++)if(!strcmp(v,border_names[i]))borders=i;}
+            else if(!strcmp(s,"mouse"))mouse_pref=!strcmp(v,"on")?1:!strcmp(v,"off")?2:0;
+            else if(pass&&!strcmp(s,"path")&&strlen(v)<sizeof root){
+                if(!strncmp(v,"~/",2)){const char *h=getenv("HOME");if(h&&strlen(h)+strlen(v)<sizeof root){strcpy(root,h);strcat(root,v+1);}}
+                else strcpy(root,v);
+            }
+        }
+        fclose(f);
+    }
+}
+static void help(void)
+{
+    static const char *lines[]={"Oddperson 0.1 - Local vCard address books","Ctrl-N: New contact     Enter: Edit selected contact","Ctrl-F: Search          B: Filter by address book","D: Duplicate            Delete: Delete (confirm)","I: Import single card   E: Export selected card","Ctrl-C: Copy name, phone(s) and email(s)","Left/Right: Scroll details  Ctrl-R: Reload files","F10 / Alt-;: Menus      Alt-Q: Quit","Editor: A adds fields; Del removes; Ctrl-S saves.","Use semicolon-separated N / ADR / ORG values.","Type \\n for newline; \\; or \\, for literal punctuation.","Unknown or encoded properties are retained, not edited."};
+    choose("Using Oddperson",lines,sizeof lines/sizeof *lines,0);
+}
+static int menu_at(int x){return x<8?0:x<15?1:x<22?2:x<32?3:x<39?4:-1;}
+static int menu(int g)
+{
+    static const char *items[5][6]={{"New contact","Import vCard...","Export vCard...","Reload","Quit"},
+        {"Edit contact","Duplicate contact","Delete contact","Copy details"},
+        {"Search...","Address books..."},{"Colour theme...","Line drawing...","Mouse support"},
+        {"Using Oddperson","About Oddperson"}};
+    static const int actions[5][6]={{'n','I','E','r','q'},{13,'D','d',CTRL('C')},{'/','b'},{'t','l','m'},{K_F1,'i'}};
+    static const int ns[]={5,4,2,3,2},xs[]={1,8,15,22,32};
+    static const char *hot[]={"nierq","edlc","sa","clm","ua"};
+    int at=0,k,i,x,w;char buf[128],shortcut[32];
+    for(;;){
+        draw();w=32;x=xs[g];if(x+w>cols)x=cols-w+1;
+        if(cols<44||rows<12)return 0;
+        for(i=0;i<ns[g]+2;i++)line(3+i,x,w,C_MENU,"");
+        art_role(3,x,'l',1,C_PULL_BORDER);art_role(3,x+1,'q',w-2,C_PULL_BORDER);art_role(3,x+w-1,'k',1,C_PULL_BORDER);
+        for(i=0;i<ns[g];i++){
+            art_role(4+i,x,'x',1,C_PULL_BORDER);art_role(4+i,x+w-1,'x',1,C_PULL_BORDER);
+            suite_shortcut(bindings,NB,actions[g][i],shortcut,sizeof shortcut);
+            snprintf(buf,sizeof buf,"%-22s %s",items[g][i],shortcut);
+            line(4+i,x+1,w-2,i==at?C_PULL_SEL:C_MENU,buf);
+        }
+        art_role(4+ns[g],x,'m',1,C_PULL_BORDER);art_role(4+ns[g],x+1,'q',w-2,C_PULL_BORDER);art_role(4+ns[g],x+w-1,'j',1,C_PULL_BORDER);
+        fflush(stdout);k=key();
+        if(k==K_ESC||k==K_EOF)return 0;
+        if(k==K_LEFT||k==K_RIGHT){g=(g+(k==K_LEFT?4:1))%5;at=0;}
+        else if(k==K_UP)at=(at+ns[g]-1)%ns[g];
+        else if(k==K_DOWN)at=(at+1)%ns[g];
+        else if(k==K_MOUSE&&!(mb&96)){
+            if(my==2){i=menu_at(mx);if(i<0)return 0;g=i;at=0;}
+            else if(mx>=x&&mx<x+w&&my>=4&&my<4+ns[g]){at=my-4;k=13;}
+            else return 0;
+        }else if(k>31&&k<127){const char *p=strchr(hot[g],tolower(k));if(p){at=p-hot[g];k=13;}}
+        if(k==13||k==10)return actions[g][at];
+    }
+}
+static void cleanup(void){clear_index();free(art_buffer.s);restore();}
+static void usage(void)
+{
+    puts("Oddperson 0.1\nUsage: oddperson [--path DIRECTORY] [--search TEXT | --email TEXT | --phone TEXT]\n       oddperson [DIRECTORY]\n       oddperson --keybindings | --default-config | --version");
+}
+int main(int argc,char **argv)
+{
+    const char *home=getenv("HOME"),*cfg=getenv("ODDPERSON_CONFIG"),*mode=NULL,*p;
+    int k,i,j,b;char q[sizeof query],*v;Card c;Entry *e;
+    if(!home)home=".";
+    setlocale(LC_CTYPE,"");atexit(cleanup);
+    snprintf(root,sizeof root,"%s/.local/share/contacts",home);
+    if(cfg&&*cfg)snprintf(rcfile,sizeof rcfile,"%s",cfg);else snprintf(rcfile,sizeof rcfile,"%s/.oddpersonrc",home);
+    prefs(0);
+    for(i=1;i<argc;i++){
+        p=argv[i];
+        if(!strcmp(p,"--help")){usage();return 0;}
+        if(!strcmp(p,"--version")){puts("Oddperson 0.1");return 0;}
+        if(!strcmp(p,"--default-config")||!strcmp(p,"--keybindings")){
+            if(!strcmp(p,"--default-config")){suite_defaults(bindings,NB);theme=borders=mouse_pref=0;officeclip_config("auto");}
+            printf("clipboard = %s\ntheme = %s\nborders = %s\nmouse = %s\n",officeclip_mode(),themes[theme].id,border_names[borders],mouse_pref==1?"on":mouse_pref==2?"off":"auto");
+            if(!strcmp(p,"--keybindings"))appearance_palette_print();
+            suite_print(bindings,NB);return 0;
+        }
+        if(!strcmp(p,"--path")&&i+1<argc){if(strlen(argv[++i])>=sizeof root)return 1;strcpy(root,argv[i]);}
+        else if((!strcmp(p,"--search")||!strcmp(p,"--email")||!strcmp(p,"--phone"))&&i+1<argc){mode=p;if(strlen(argv[++i])>=sizeof query)return 1;strcpy(query,argv[i]);}
+        else if(*p!='-'&&strlen(p)<sizeof root)strcpy(root,p);
+        else {usage();return 1;}
+    }
+    if(mode){
+        scan(NULL);
+        for(i=0;i<nmatch;i++){
+            e=entries+matches[i];
+            if(!strcmp(mode,"--search"))printf("%s\t%s\n",e->name,books[e->book].name);
+            else if(readcard(e,&c)){
+                p=!strcmp(mode,"--email")?"EMAIL":"TEL";
+                for(j=0;j<c.n;j++)if(!strcasecmp(c.p[j].name,p)){v=card_text(c.p[j].value);puts(v);free(v);}
+                card_free(&c);
+            }
+        }
+        if(skipped||scanerrors)fprintf(stderr,"Oddperson: skipped %d cards, %d unreadable books\n",skipped,scanerrors);
+        return scanerrors?1:0;
+    }
+    if(!mkdirs(root)){perror(root);return 1;}
+    scan(NULL);
+    if(!enter()){fprintf(stderr,"Terminal required\n");return 1;}
+    signal(SIGINT,sig);signal(SIGTERM,sig);signal(SIGHUP,sig);
+    while(!stop){
+        draw();k=key();
+        if(k==K_EOF)break;
+        if(k!=K_MOUSE&&k!=K_ESC)k=suite_dispatch(bindings,NB,k);
+        if(k==K_ESC||k==K_F10)k=menu(0);
+        else if(k==ALT('f')||k==ALT('e')||k==ALT('v')||k==ALT('o')||k==ALT('h'))
+            k=menu(k==ALT('f')?0:k==ALT('e')?1:k==ALT('v')?2:k==ALT('o')?3:4);
+        if(k==K_MOUSE){
+            if(mb&64){
+                if(mx>pane()){if((mb&1)||detail>0)detail+=(mb&1)?1:-1;}
+                else {sel+=(mb&1)?1:-1;if(sel<0)sel=0;if(sel>=nmatch)sel=nmatch?nmatch-1:0;}
+                continue;
+            }
+            if(mb&32)continue;
+            if(my==2){i=menu_at(mx);k=i>=0?menu(i):0;}
+            else if(my>=4&&my<rows-1&&mx<=pane()&&top+my-4<nmatch){
+                i=top+my-4;if(i==sel)k=13;else{sel=i;detail=0;k=0;}
+            }else k=0;
+        }
+        if(k=='q'){if(confirm("Exit Oddperson?"))break;}
+        else if(k=='n')newcontact(0,0);
+        else if(k==13)editcontact();
+        else if(k=='D')newcontact(1,0);
+        else if(k=='d')deletecontact();
+        else if(k=='I')newcontact(0,1);
+        else if(k=='E')exportcontact();
+        else if(k==CTRL('C'))copycontact();
+        else if(k=='r'){e=selected();scan(e?e->path:NULL);if(!skipped&&!scanerrors)msg("Address books reloaded.");}
+        else if(k=='/'){strcpy(q,query);if(prompt("Search contacts",q,sizeof q)){strcpy(query,q);rebuild(NULL);}}
+        else if(k=='b'){b=bookpicker(1,filter);if(b>=-1){filter=b;rebuild(NULL);}}
+        else if(k=='t')picker(0);
+        else if(k=='l')picker(1);
+        else if(k=='m'){mouse_pref=appearance_mouse_enabled(mouse_pref)?2:1;fputs(appearance_mouse_sequence(appearance_mouse_enabled(mouse_pref),0),stdout);prefs(3);}
+        else if(k==K_F1)help();
+        else if(k=='i')confirm_detail("Oddperson 0.1","Native vCard address book for Oddoffice","No network access or external libraries.");
+        else if(k==K_LEFT){if(detail>0)detail--;}
+        else if(k==K_RIGHT)detail++;
+        else if(k==K_UP||k==K_DOWN||k==K_PGUP||k==K_PGDN||k==K_HOME||k==K_END){
+            if(k==K_UP)sel--;else if(k==K_DOWN)sel++;else if(k==K_PGUP)sel-=rows-5;else if(k==K_PGDN)sel+=rows-5;else if(k==K_HOME)sel=0;else sel=nmatch-1;
+            if(sel>=nmatch)sel=nmatch-1;
+            if(sel<0)sel=0;
+            detail=0;
+        }
+    }
+    return 0;
+}

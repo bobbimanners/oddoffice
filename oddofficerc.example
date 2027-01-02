@@ -2,7 +2,7 @@
 theme = classic
 borders = auto
 mouse = auto
-# All four applications: auto, x11, file, local
+# All five applications: auto, x11, file, local
 clipboard = auto
 
 # Common defaults are already built in; uncomment to REPLACE all aliases.

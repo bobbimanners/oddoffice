@@ -6,13 +6,13 @@ import tempfile
 import pexpect
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-APPS = ("oddtext", "oddsheet", "oddcal", "oddjob")
+APPS = ("oddtext", "oddsheet", "oddcal", "oddjob", "oddperson")
 
 with tempfile.TemporaryDirectory() as tmp:
     home = pathlib.Path(tmp)
     env = dict(os.environ, HOME=tmp, TERM="xterm", LC_ALL="C")
     for name in ("ODDOFFICE_CONFIG", "ODDTEXT_CONFIG", "ODDSHEET_CONFIG",
-                 "ODDCAL_CONFIG", "ODDJOB_CONFIG"):
+                 "ODDCAL_CONFIG", "ODDJOB_CONFIG", "ODDPERSON_CONFIG"):
         env.pop(name, None)
     (home / ".oddofficerc").write_text(
         "theme = amber\nborders = ascii\nmouse = off\n"
@@ -30,7 +30,7 @@ with tempfile.TemporaryDirectory() as tmp:
         out = subprocess.check_output([exe, "--keybindings"], env=env, text=True)
         assert "theme = classic" in out and "bind.quit = Alt-W\n" in out, name
         assert "bind.find = F8\n" in out, name
-        # All four should actually dispatch the remapped physical key.
+        # All five should actually dispatch the remapped physical key.
         args = []
         if name == "oddcal":
             cal = home / "calendars"
@@ -55,7 +55,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 child.expect_exact(b"check")
                 assert (notes / "check.md").read_text().startswith("- [x]")
             child.send(b"\x1bw")
-            if name in ("oddcal", "oddjob"):
+            if name in ("oddcal", "oddjob", "oddperson"):
                 child.expect_exact(("Exit " + name.capitalize() + "?").encode())
                 child.send(b"o")
             child.expect(pexpect.EOF)
