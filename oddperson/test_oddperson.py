@@ -205,7 +205,7 @@ for loc, pip in (("C", b"*"), ("C.UTF-8", "•".encode())):
         env.pop("ODDOFFICE_CONFIG", None)
         child = pexpect.spawn(EXE, [tmp], env=env, dimensions=(25, 80), timeout=5)
         try:
-            child.expect_exact(b"Oddperson 0.1pl3")
+            child.expect_exact(b"Oddperson 0.1pl4")
             child.send(b"\x1bo")
             # Mouse is row 6, marker x=23, label x=25.
             child.expect(rb"\x1b\[6;23H\x1b\[[0-9;]+m"+re.escape(pip)+rb" ")
@@ -243,7 +243,7 @@ with tempfile.TemporaryDirectory() as tmp:
             except pexpect.TIMEOUT:
                 return b"".join(chunks)
     try:
-        child.expect_exact(b"Oddperson 0.1pl3")
+        child.expect_exact(b"Oddperson 0.1pl4")
         child.expect_exact(b"Filter:")
         drain()
         child.send(b"\r")
@@ -279,3 +279,64 @@ with tempfile.TemporaryDirectory() as tmp:
         print(f"Oddperson: targeted dialog repaint passed (editor {len(delta)} bytes, chooser {len(delta2)} bytes per cursor move).")
     finally:
         child.close(force=True)
+
+# The Help menu has the same three entries as the other Oddoffice apps.
+# Its key bindings must reflect actual configured shortcuts, not a static list.
+with tempfile.TemporaryDirectory() as tmp:
+    root = pathlib.Path(tmp)
+    (root / "ada.vcf").write_bytes(CARD)
+    (root / ".oddpersonrc").write_text(
+        "theme = classic\nborders = ascii\nmouse = off\nbind.find = F8\n"
+        "bind.keybindings = Alt-K\n"
+    )
+    env = dict(os.environ, HOME=tmp, TERM="xterm", LC_ALL="C")
+    env.pop("ODDPERSON_CONFIG", None)
+    env.pop("ODDOFFICE_CONFIG", None)
+    child = pexpect.spawn(EXE, [tmp], env=env, dimensions=(25, 80), timeout=5)
+    try:
+        child.expect_exact(b"Filter:")
+        child.send(b"\x1bh")
+        child.expect_exact(b"Using Oddperson")
+        child.expect_exact(b"Key bindings...")
+        child.expect_exact(b"Alt-K")
+        child.expect_exact(b"About Oddperson")
+        child.send(b"a")
+        child.expect(rb"\x1b\[1;2H\x1b\[[0-9;]+mAbout Oddperson")
+        child.expect_exact(b"Oddperson 0.1pl4")
+        child.expect_exact(b"Won't be big and professional like GNU")
+        child.expect_exact(b"Bobbi + GPT6.2")
+        child.expect_exact(b"Local-first vCard address book")
+        child.expect_exact(b"Esc or Enter return")
+        child.send(b"\r")
+        child.expect_exact(b"Filter:")
+        child.send(b"\x1bhk")
+        child.expect_exact(b"Current key bindings")
+        child.expect(rb"Find +F8")
+        child.expect(rb"Keybindings +Alt-K")
+        child.send(b"\x1b[F")
+        child.expect_exact(b"Details down")
+        child.send(b"\r")
+        child.expect_exact(b"Filter:")
+        child.send(b"\x1bk")
+        child.expect_exact(b"Current key bindings")
+        child.send(b"\r")
+        child.expect_exact(b"Filter:")
+        child.send(b"\x1bOP")
+        child.expect_exact(b"Using Oddperson")
+        child.expect_exact(b"Getting around")
+        child.setwinsize(20,42)
+        child.send(b"\x1b[F")
+        child.expect_exact(b"Command line")
+        child.expect_exact(b"Arrows/PgUp/PgDn")
+        child.setwinsize(25,80)
+        child.send(b"\x1b[H")
+        child.expect_exact(b"Getting around")
+        child.send(b"\r")
+        child.expect_exact(b"Filter:")
+        child.send(b"\x1bq")
+        child.expect_exact(b"Exit Oddperson?")
+        child.send(b"o")
+        child.expect(pexpect.EOF)
+    finally:
+        child.close(force=True)
+print("Oddperson: suite Help menu, About page, effective key bindings, help navigation and narrow-terminal wrapping passed.")

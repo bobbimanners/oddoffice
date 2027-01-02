@@ -1,4 +1,4 @@
-# Oddperson 0.1pl3
+# Oddperson 0.1pl4
 
 A small, keyboard-first address book for Oddoffice. GNU89 C, POSIX, ANSI
 terminal, no external library or networking dependencies.
@@ -31,7 +31,9 @@ A missing root is created on interactive startup.
 | Up/Down, PageUp/PageDown, Home/End | Navigate contacts |
 | Left/Right | Scroll contact details |
 | F10 / Alt-; | Menus |
-| F1 | Help |
+| F1 | Using Oddperson (scrollable help) |
+| Alt-H, K | Effective key bindings |
+| Alt-H, A | About Oddperson |
 | Alt-Q | Quit |
 
 The filter bar is always present below the menus. Type to filter by name,
