@@ -111,6 +111,14 @@ typedef struct {
     char *open, *close, *name;
     int atom;
 } Path;
+/* Newly imported resources live in anonymous temporary files, independent
+ * of content revisions. Names are immutable until persisted in the archive. */
+typedef struct {
+    char *name;
+    FILE *stream;
+    size_t len;
+    int png, active;
+} PictureResource;
 /* Document owns source revisions, style definitions and the editable projection. */
 typedef struct {
     char *xml, *styles_xml;
@@ -138,6 +146,8 @@ typedef struct {
     /* Authoritative structure for the active source revision. */
     XmlTree *tree;
     size_t body_node;
+    PictureResource *pictures;
+    size_t npictures, picture_bytes;
     char *file;
     int existing, odfpy_newlines;
     struct stat st;
@@ -216,6 +226,9 @@ const char *face_family(Doc *d, const char *name, int part);
 int editor(Doc *d);
 int package_member(Doc *d, const char *name, Buf *out);
 int package_picture(Doc *d, const char *name, Buf *out);
+const char *package_stage_picture(Doc *d, const char *filename, const Buf *data, int png);
+void package_drop_picture(Doc *d);
+void package_free_pictures(Doc *d);
 int package_list(Doc *d, Buf *out);
 int package_check(const char *file);
 int package_tree(const char *file);

@@ -40,7 +40,15 @@ STYLES = f'''<office:document-styles xmlns:office="{OFF}" xmlns:style="{STY}" xm
 <style:style style:name="Body" style:family="paragraph"><style:paragraph-properties fo:text-align="center"/></style:style>
 <style:style style:name="OldItalic" style:family="text"><style:text-properties fo:font-style="italic"/></style:style>
 </office:styles></office:document-styles>'''
-EXTRAS = {"styles.xml": STYLES.encode(), "META-INF/manifest.xml": b"<manifest/>",
+MAN = "urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"
+MANIFEST = (f'<m:manifest xmlns:m="{MAN}" m:version="1.2">'
+            '<m:file-entry m:full-path="/" m:media-type="application/vnd.oasis.opendocument.text"/>'
+            '<m:file-entry m:full-path="content.xml" m:media-type="text/xml"/>'
+            '<m:file-entry m:full-path="styles.xml" m:media-type="text/xml"/>'
+            '<m:file-entry m:full-path="Pictures/p.png" m:media-type="image/png"/>'
+            '<!-- preserve foreign manifest markup -->'
+            '</m:manifest>').encode()
+EXTRAS = {"styles.xml": STYLES.encode(), "META-INF/manifest.xml": MANIFEST,
           "Pictures/p.png": b"mock binary payload\0\xff", "meta.xml": b"<meta/>",
           "settings.xml": b"<settings/>", "unknown.bin": bytes(range(256))}
 
@@ -1269,10 +1277,12 @@ class Oddtext(unittest.TestCase):
         ch.send("\x1b[B\r");ch.expect("Image width")
         ch.send("\r");ch.expect("Structure updated")
         save(ch);quit_editor(ch)
-        self.assertIn(b'office:binary-data',xml(self.p))
+        self.assertNotIn(b'office:binary-data',xml(self.p))
+        with zipfile.ZipFile(self.p) as z:
+            self.assertEqual(z.read('Pictures/only.png'),image.read_bytes())
 
     def test_picture_insert_resize_replace_remove_undo(self):
-        import base64,shutil
+        import shutil
         first=self.p.with_name('first.png'); first.write_bytes(self.raster_png(2,1))
         second=self.p.with_name('second.png'); second.write_bytes(self.raster_png(1,2))
         svg='urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0'
@@ -1285,7 +1295,15 @@ class Oddtext(unittest.TestCase):
         def frame():
             return ET.fromstring(xml(self.p)).find('.//draw:frame',NS)
         def data():
-            return base64.b64decode(frame().find('.//office:binary-data',NS).text)
+            node=frame().find('.//draw:image',NS)
+            href=node.get(f'{{{XLINK}}}href')
+            self.assertIsNotNone(href)
+            self.assertIsNone(node.find('.//office:binary-data',NS))
+            with zipfile.ZipFile(self.p) as z:
+                entries=ET.fromstring(z.read('META-INF/manifest.xml'))
+                self.assertEqual([e.get(f'{{{MAN}}}media-type') for e in entries
+                                  if e.get(f'{{{MAN}}}full-path') == href],['image/png'])
+                return z.read(href)
         self.assertEqual(data(),first.read_bytes())
         self.assertEqual(frame().get(f'{{{svg}}}width'),'144pt')
         self.assertEqual(frame().get(f'{{{svg}}}height'),'72pt')
@@ -1333,7 +1351,7 @@ class Oddtext(unittest.TestCase):
                '<draw:image xlink:href="Pictures/p.png"/></draw:frame></text:p>')
         fixture(self.p,prefix+frame+'<text:p>After</text:p></office:text></office:body></office:document-content>',
                 {"Pictures/p.png":png})
-        new=self.p.with_name('new.png');new.write_bytes(self.raster_png(1,3))
+        new=self.p.with_name('p.png');new.write_bytes(self.raster_png(1,3))
         ch=open_editor(self.p,dimensions=(35,110))
         ch.send("\x1bnm");ch.expect('Picture properties')
         ch.send(' \r');ch.expect('Replace with PNG/JPEG file:')
@@ -1344,15 +1362,102 @@ class Oddtext(unittest.TestCase):
             self.assertEqual(z.read('unknown.bin'),EXTRAS['unknown.bin'])
         node=ET.fromstring(xml(self.p)).find('.//draw:frame',NS)
         self.assertEqual(node.get(f'{{{DRAW}}}name'),'Imported')
-        self.assertIsNotNone(node.find('.//office:binary-data',NS))
+        self.assertIsNone(node.find('.//office:binary-data',NS))
+        href=node.find('.//draw:image',NS).get(f'{{{XLINK}}}href')
+        self.assertEqual(href,'Pictures/p-2.png')
+        with zipfile.ZipFile(self.p) as z:
+            self.assertEqual(z.read(href),new.read_bytes())
+            self.assertIn(b'<!-- preserve foreign manifest markup -->',z.read('META-INF/manifest.xml'))
         result=subprocess.run([EXE,'--postscript',str(self.p)],capture_output=True,check=True)
         self.assertIn(b'%%OddtextImage: 1 3',result.stdout)
         self.assertIn(b'(After) show',result.stdout)
         self.assertEqual(result.stderr,b'')
 
+    def test_large_picture_pending_resource_recovery_undo_save(self):
+        import random,struct,zlib
+        def chunk(tag,data):
+            return struct.pack(">I",len(data))+tag+data+struct.pack(">I",zlib.crc32(tag+data)&0xffffffff)
+        rng=random.Random(123)
+        pixels=b"".join(b"\0"+bytes(rng.getrandbits(8) for _ in range(512*3)) for _ in range(512))
+        data=(b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",512,512,8,2,0,0,0))+
+              chunk(b"IDAT",zlib.compress(pixels))+chunk(b"IEND",b""))
+        self.assertGreater(len(data),512*1024)
+        image=self.p.with_name("large photo.png");image.write_bytes(data)
+        config=self.p.with_name("picture.rc")
+        config.write_text("autosave = 0\nbind.recovery = Alt-H\n")
+        ch=open_editor(self.p,config=config,home=self.p.parent,dimensions=(35,110))
+        ch.send("\x1bnm");ch.expect("Insert PNG/JPEG file:")
+        ch.send(str(image)+"\r");ch.expect("Image width")
+        ch.send("\r");ch.expect("Structure updated")
+        image.unlink()  # no dependence on the source file after import
+        ch.send("\x1bfp");ch.expect("Export PostScript to:")
+        ch.send("\r");ch.expect("Exported PostScript")
+        self.assertIn(b"%%OddtextImage: 512 512",self.p.with_suffix(".ps").read_bytes())
+        ch.send("\x1bh");ch.expect("Recovery copy saved")
+        recovery=list((self.p.parent/".oddtext-recovery").glob("session-*/recovery.odt"))
+        self.assertEqual(len(recovery),1)
+        href="Pictures/large_photo.png"
+        with zipfile.ZipFile(recovery[0]) as z:
+            self.assertEqual(z.read(href),data)
+            self.assertLess(len(z.read("content.xml")),4096)
+            self.assertIn(href.encode(),z.read("META-INF/manifest.xml"))
+        self.assertFalse(self.p.exists())
+        ch.sendcontrol("z");ch.expect("Undo")
+        save(ch)
+        with zipfile.ZipFile(self.p) as z:
+            self.assertNotIn(href,z.namelist())
+        ch.sendcontrol("y");ch.expect("Redo")
+        save(ch)
+        with zipfile.ZipFile(self.p) as z:
+            self.assertEqual(z.read(href),data)
+            self.assertLess(len(z.read("content.xml")),4096)
+            self.assertIsNone(z.testzip())
+        # A second save must not duplicate the member or manifest entry.
+        save(ch);quit_editor(ch)
+        with zipfile.ZipFile(self.p) as z:
+            self.assertEqual(z.namelist().count(href),1)
+            self.assertEqual(z.read("META-INF/manifest.xml").count(href.encode()),1)
+        result=subprocess.run([EXE,"--postscript",str(self.p)],capture_output=True,check=True)
+        self.assertIn(b"%%OddtextImage: 512 512",result.stdout)
+
+    def test_picture_legacy_inline_replace_and_invalid_manifest(self):
+        import base64
+        prefix=CONTENT.split("<office:text>")[0]+"<office:text>"
+        old=self.raster_png(2,1)
+        frame=('<text:p><draw:frame xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" '
+               'text:anchor-type="as-char" svg:width="2in" svg:height="1in">'
+               '<draw:image draw:mime-type="image/png"><office:binary-data>'+
+               base64.b64encode(old).decode()+'</office:binary-data></draw:image></draw:frame></text:p>')
+        content=prefix+frame+'</office:text></office:body></office:document-content>'
+        image=self.p.with_name("replacement.png");image.write_bytes(self.raster_png(1,2))
+        fixture(self.p,content,{"META-INF/manifest.xml":b"<manifest/>"})
+        original=self.p.read_bytes()
+        ch=open_editor(self.p,dimensions=(35,110))
+        ch.send("\x1bnm");ch.expect("Picture properties")
+        ch.send(" \r");ch.expect("Replace with PNG/JPEG file:")
+        ch.send(str(image)+"\r");ch.expect("Image width")
+        ch.send("\r");ch.expect("Cannot safely update the package manifest")
+        quit_editor(ch)
+        self.assertEqual(self.p.read_bytes(),original)
+        fixture(self.p,content)
+        ch=open_editor(self.p,dimensions=(35,110))
+        ch.send("\x1bnm");ch.expect("Picture properties")
+        ch.send(" \r");ch.expect("Replace with PNG/JPEG file:")
+        ch.send(str(image)+"\r");ch.expect("Image width")
+        ch.send("\r");ch.expect("Structure updated")
+        save(ch)
+        self.assertNotIn(b"office:binary-data",xml(self.p))
+        with zipfile.ZipFile(self.p) as z:
+            self.assertEqual(z.read("Pictures/replacement.png"),image.read_bytes())
+        ch.sendcontrol("z");ch.expect("Undo");save(ch)
+        self.assertEqual(xml(self.p),content.encode())
+        ch.sendcontrol("y");ch.expect("Redo");save(ch)
+        self.assertNotIn(b"office:binary-data",xml(self.p))
+        quit_editor(ch)
+
     def test_picture_reject_bad_and_oversized_data(self):
         bad=self.p.with_name('bad.png');bad.write_bytes(b'not an image')
-        large=self.p.with_name('large.png');large.write_bytes(bytes(512*1024+1))
+        large=self.p.with_name('large.png');large.write_bytes(bytes(8*1024*1024+1))
         ch=open_editor(self.p,dimensions=(35,110))
         ch.send('Text remains')
         for path,expected in ((bad,'Unsupported or corrupt PNG/JPEG'),(large,'Image must be a nonempty regular file')):

@@ -1,5 +1,20 @@
 # Oddtext 0.9.9pl7
 
+### Package-native image resources
+
+- Insert and Replace write standard Pictures/ members with matching
+  manifest entries rather than base64 in content.xml.
+- Accept compressed PNG/JPEG up to 8 MiB, subject to existing renderer
+  dimension and encoding checks. Pending resources use a bounded private
+  temporary-file spool, independent of structural XML revisions.
+- Print, resize, recovery, Save As, undo and redo can resolve pending images.
+  Saves verify each new member and manifest before installing the archive.
+  Existing resources are never overwritten or garbage-collected.
+- Legacy inline images remain readable; only replaced/new images use
+  the new package representation. Unsafe or malformed manifests refuse
+  image insertion/replacement instead of discarding existing entries.
+
+
 ### Changes in 0.9.9pl7 — Oddoffice consistency
 
 - Colour and line drawing now use the same full-screen live-preview chooser

@@ -3914,6 +3914,7 @@ static void picture_command(Editor *editor)
     size_t frame = NO_NODE, im = psimage_candidate(doc, b, &frame), target = editor->pos.b;
     int op = 'i', ok = 0;
     char *v = NULL, *path = NULL, initial[64];
+    const char *member = NULL;
     double width = 0;
     PsImage image = {0};
     Buf data = {0}, xml = {0};
@@ -3990,14 +3991,23 @@ static void picture_command(Editor *editor)
     }
     if (!current_tree(editor, &tree))
         goto done;
+    if (op == 'i' || op == 'p') {
+        member = package_stage_picture(doc, path, &data, image.png);
+        if (!member) {
+            message(editor, "%s", error_msg);
+            goto done;
+        }
+    }
     if (op == 'i')
-        ok = picture_insert(doc, &tree, editor->pos.b, &data, &image, width, &xml, &target);
+        ok = picture_insert(doc, &tree, editor->pos.b, member, &image, width, &xml, &target);
     else
-        ok = picture_change(&tree, editor->pos.b, op, &data, &image, width, &xml);
+        ok = picture_change(&tree, editor->pos.b, op, member, &image, width, &xml);
     if (ok)
-        commit_structure(editor, &xml, 0, target);
+        ok = commit_structure(editor, &xml, 0, target);
     else
         message(editor, "%s", error_msg);
+    if (!ok && member)
+        package_drop_picture(doc);
 done:
     free(v);
     free(path);

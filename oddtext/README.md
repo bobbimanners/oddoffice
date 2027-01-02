@@ -121,3 +121,23 @@ physical dimensions appear inside. Mixed text/image paragraphs, tables,
 lists and Reveal Codes retain compact placeholders. No image decoding or
 document modification occurs. Set `expand_objects = off` in ~/.oddtextrc
 to default to compact view; the menu toggle is session-local.
+
+
+### Embedded image resources
+
+Newly inserted and replaced PNG/JPEG images use native ODT
+`Pictures/` ZIP members and manifest entries, with relative
+`xlink:href` references in content.xml. The original basename is
+sanitised to a safe package name and a numeric suffix avoids collisions.
+The original image file is not consulted after successful insertion.
+
+Compressed images up to 8 MiB (the existing native renderer limit)
+can be imported; the existing pixel dimension/encoding restrictions
+still apply. Pending resources live in anonymous temporary files,
+not in source revisions. The spool is bounded to 64 MiB and 256
+resources; a successful normal save releases persisted entries.
+Undo/redo and recovery retain access to uncommitted resources; an
+undone insertion is not written to the package unless redone.
+Existing archive resources, including unused or replaced ones, are
+preserved conservatively. Older inline base64 images remain readable
+and can be replaced without migrating unrelated markup.

@@ -928,6 +928,7 @@ void doc_free(Doc *doc)
     free(doc->styles);
     free(doc->paths);
     free(doc->file);
+    package_free_pictures(doc);
     memset(doc, 0, sizeof *doc);
 }
 

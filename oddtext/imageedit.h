@@ -3,9 +3,9 @@
 #include "oddtext.h"
 #include "psimage.h"
 double picture_length(const char *value);
-int picture_insert(Doc *doc, XmlTree *tree, size_t block, const Buf *data,
+int picture_insert(Doc *doc, XmlTree *tree, size_t block, const char *member,
     const PsImage *image, double width, Buf *out, size_t *target);
-int picture_change(XmlTree *tree, size_t block, int op, const Buf *data,
+int picture_change(XmlTree *tree, size_t block, int op, const char *member,
     const PsImage *image, double width, Buf *out);
 #define CAPTION_STYLE "Figure_20_Caption"
 int picture_caption_style(Doc *doc, const char *style);

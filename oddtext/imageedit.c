@@ -1,6 +1,5 @@
-/* Standalone as-character image editing. Inline ODF binary-data keeps
- * image bytes inside the ordinary XML source/undo/recovery machinery.
- * Existing packaged Pictures/ members are never deleted or rewritten. */
+/* Standalone as-character image editing. Resources are immutable package
+ * members, separate from XML source revisions and undo history. */
 #include "imageedit.h"
 #include <ctype.h>
 #define D(tag) NS_DRAW "|" tag
@@ -26,28 +25,14 @@ double picture_length(const char *value)
     return v > 0 && v <= 2000 ? v : 0;
 }
 
-/* Standard ODF inline data, not an external file URI. Writer imports it and
- * may choose to externalise it into a Pictures/ member on its next save. */
-static void embedded_image(Buf *out, const Buf *data, const PsImage *image)
+/* The immutable resource lives in Pictures/ (or the pending resource
+ * spool before save). Never encode compressed data in a source revision. */
+static void member_image(Buf *out, const char *member, const PsImage *image)
 {
-    static const char alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    size_t i;
-    fmt(out, "<draw:image xmlns:draw=\"" NS_DRAW "\" draw:mime-type=\"image/%s\">"
-        "<office:binary-data xmlns:office=\"" NS_OFF "\">", image->png ? "png" : "jpeg");
-    for (i = 0; i < data->n; i += 3) {
-        unsigned a = (unsigned char) data->s[i];
-        unsigned b = i + 1 < data->n ? (unsigned char) data->s[i + 1] : 0;
-        unsigned c = i + 2 < data->n ? (unsigned char) data->s[i + 2] : 0;
-        char q[4];
-        q[0] = alphabet[a >> 2];
-        q[1] = alphabet[((a&3) << 4) | (b >> 4)];
-        q[2] = i + 1 < data->n ? alphabet[((b&15) << 2) | (c >> 6)] : '=';
-        q[3] = i + 2 < data->n ? alphabet[c&63] : '=';
-        add(out, q, sizeof q);
-        if (i % 57 == 54)
-            str(out, "\n");
-    }
-    str(out, "</office:binary-data></draw:image>");
+    fmt(out, "<draw:image xmlns:draw=\"" NS_DRAW "\" xmlns:xlink=\"" NS_XLINK
+        "\" draw:mime-type=\"image/%s\" xlink:href=\"", image->png ? "png" : "jpeg");
+    escxml(out, member);
+    str(out, "\" xlink:type=\"simple\" xlink:show=\"embed\" xlink:actuate=\"onLoad\"/>");
 }
 
 static int size_ok(const PsImage *image, double width, double *height)
@@ -60,7 +45,7 @@ static int size_ok(const PsImage *image, double width, double *height)
 
 /* Explicit insertion after the current top-level paragraph; an empty,
  * style-safe paragraph is reused rather than creating a blank line. */
-int picture_insert(Doc *doc, XmlTree *tree, size_t block, const Buf *data,
+int picture_insert(Doc *doc, XmlTree *tree, size_t block, const char *member,
     const PsImage *image, double width, Buf *out, size_t *target)
 {
     size_t node = tree_block_node(tree, block), a, z;
@@ -74,7 +59,7 @@ int picture_insert(Doc *doc, XmlTree *tree, size_t block, const Buf *data,
         err("Insert a picture at an ordinary top-level paragraph");
         return 0;
     }
-    if (!size_ok(image, width, &height) || !data->n || data->n > INLINE_IMAGE_LIMIT) {
+    if (!size_ok(image, width, &height) || !member || !*member) {
         err("Image dimensions exceed the supported range");
         return 0;
     }
@@ -96,7 +81,7 @@ int picture_insert(Doc *doc, XmlTree *tree, size_t block, const Buf *data,
     fmt(&p, "><draw:frame xmlns:draw=\"" NS_DRAW "\" xmlns:svg=\"" NS_SVG
         "\" draw:name=\"%s\" text:anchor-type=\"as-char\" svg:width=\"%.6gpt\" svg:height=\"%.6gpt\">",
         name, width, height);
-    embedded_image(&p, data, image);
+    member_image(&p, member, image);
     str(&p, "</draw:frame></text:p>");
     ok = tree_replace(tree, 0, a, z, p.s, p.n, out);
     free(p.s);
@@ -184,7 +169,7 @@ static int replaceable(XmlTree *tree, size_t node)
     return 1;
 }
 
-int picture_change(XmlTree *tree, size_t block, int op, const Buf *data,
+int picture_change(XmlTree *tree, size_t block, int op, const char *member,
     const PsImage *image, double width, Buf *out)
 {
     size_t node, im, i;
@@ -210,11 +195,11 @@ int picture_change(XmlTree *tree, size_t block, int op, const Buf *data,
     }
     if (op == 'r')
         return frame_size(tree, node, width, height, out);
-    if (op != 'p' || !data || !data->n || data->n > INLINE_IMAGE_LIMIT || !replaceable(tree, im)) {
+    if (op != 'p' || !member || !*member || !replaceable(tree, im)) {
         err("Image contains unsupported replacement attributes or data");
         return 0;
     }
-    embedded_image(&replacement, data, image);
+    member_image(&replacement, member, image);
     if (!tree_replace(tree, 0, tree->n[im].start, tree->n[im].end, replacement.s, replacement.n, &staged))
         goto done;
     if (!tree_parse(&next, 0, "image-replace", staged.s, staged.n) || next.limited)

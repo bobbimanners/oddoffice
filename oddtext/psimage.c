@@ -350,9 +350,8 @@ int psimage_level(Doc *doc, size_t node)
     return 3;
 }
 
-/* Read a local regular raster file for insertion/replacement. The smaller
- * inline limit keeps one base64 text node below the native XML text bound
- * and keeps undo/source revisions practical on low-memory hosts. */
+/* Read a local regular raster file for insertion/replacement. The bound
+ * matches the native compressed-image renderer. */
 int psimage_read_file(const char *path, Buf *raw, PsImage *image)
 {
     int fd = open(path, O_RDONLY | O_NONBLOCK), ok = 0;
@@ -364,16 +363,16 @@ int psimage_read_file(const char *path, Buf *raw, PsImage *image)
         err("Cannot open image: %s", strerror(errno));
         return 0;
     }
-    if (fstat(fd, &st) < 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 || st.st_size > INLINE_IMAGE_LIMIT) {
-        err("Image must be a nonempty regular file up to 512 KiB");
+    if (fstat(fd, &st) < 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 || st.st_size > PICTURE_IMPORT_LIMIT) {
+        err("Image must be a nonempty regular file up to 8 MiB");
         goto done;
     }
     for (; ;) {
         n = read(fd, buf, sizeof buf);
         if (n < 0 && errno == EINTR)
             continue;
-        if (n < 0 || raw->n + (size_t) n > INLINE_IMAGE_LIMIT) {
-            err("Cannot read image or image exceeds 512 KiB");
+        if (n < 0 || raw->n + (size_t) n > PICTURE_IMPORT_LIMIT) {
+            err("Cannot read image or image exceeds 8 MiB");
             goto done;
         }
         if (!n)

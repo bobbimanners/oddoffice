@@ -6,7 +6,7 @@ typedef struct {
     unsigned char palette[768];
     Buf data;
 } PsImage;
-#define INLINE_IMAGE_LIMIT (512u*1024u)
+#define PICTURE_IMPORT_LIMIT (8u*1024u*1024u)
 size_t psimage_candidate(Doc *doc, Block *block, size_t *frame);
 int psimage_load_node(Doc *doc, size_t node, PsImage *image);
 int psimage_level(Doc *doc, size_t node);

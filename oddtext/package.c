@@ -336,15 +336,357 @@ static int unchanged(Doc *doc)
     return 1;
 }
 
-/* Read only literal embedded Pictures/ members from the original archive.
- * Info-ZIP accepts wildcard patterns; reject those and path traversal.
+/* Parse the original manifest without changing its lexical representation.
+ * Refuse malformed manifests rather than silently dropping foreign entries. */
+static int picture_manifest(Doc *doc, Buf *raw, XmlTree *tree, size_t *root)
+{
+    size_t i;
+    *root = NO_NODE;
+    if (!package_member(doc, "META-INF/manifest.xml", raw) ||
+        !tree_parse(tree, 0, "manifest", raw->s, raw->n) || tree->limited)
+        goto bad;
+    for (i = 0; i < tree->count; i++)
+        if (tree_is(tree, i, NS_MAN "|manifest") && tree->n[i].parent != NO_NODE &&
+            tree->n[tree->n[i].parent].kind == XN_PART) {
+            *root = i;
+            return 1;
+        }
+bad:
+    err("Cannot safely update the package manifest");
+    return 0;
+}
+
+static int picture_read(PictureResource *r, Buf *out)
+{
+    char b[8192];
+    size_t n, left = r->len;
+    if (fseek(r->stream, 0, SEEK_SET))
+        return 0;
+    while (left) {
+        n = fread(b, 1, left < sizeof b ? left : sizeof b, r->stream);
+        if (!n)
+            return 0;
+        add(out, b, n);
+        left -= n;
+    }
+    return 1;
+}
+
+static void picture_dispose(Doc *doc, size_t i)
+{
+    PictureResource *r = &doc->pictures[i];
+    doc->picture_bytes -= r->len;
+    fclose(r->stream);
+    free(r->name);
+}
+
+void package_drop_picture(Doc *doc)
+{
+    if (doc->npictures)
+        picture_dispose(doc, --doc->npictures);
+}
+
+void package_free_pictures(Doc *doc)
+{
+    while (doc->npictures)
+        package_drop_picture(doc);
+    free(doc->pictures);
+    doc->pictures = NULL;
+}
+
+static int member_collision(Doc *doc, const Buf *list, XmlTree *manifest,
+    const char *name)
+{
+    const char *p, *end;
+    size_t i, len = strlen(name);
+    for (p = list->s; p && *p; p = end ? end + 1 : NULL) {
+        size_t n;
+        end = strchr(p, '\n');
+        n = end ? (size_t)(end - p) : strlen(p);
+        if (n >= len && !memcmp(p, name, len) && (n == len || p[len] == '/'))
+            return 1;
+    }
+    for (i = 0; i < manifest->count; i++) {
+        const char *path = xml_attr(&manifest->n[i], NS_MAN "|full-path");
+        if (path && !strncmp(path, name, len) && (!path[len] || path[len] == '/'))
+            return 1;
+    }
+    for (i = 0; i < doc->npictures; i++)
+        if (!strcmp(doc->pictures[i].name, name))
+            return 1;
+    /* Avoid satisfying dangling references in current or undo revisions.
+     * Generated safe paths are literal in our lexical source revisions. */
+    for (i = 0; i < doc->nsource; i++)
+        if (strstr(doc->sources[i].xml, name))
+            return 1;
+    /* Also handle character references in the currently parsed tree. */
+    for (i = 0; doc->tree && i < doc->tree->count; i++) {
+        const char *href = xml_attr(&doc->tree->n[i], NS_XLINK "|href");
+        if (href && !strcmp(href, name))
+            return 1;
+    }
+    return 0;
+}
+
+/* Spool each immutable compressed resource once, outside the XML history.
+ * tmpfile() is removed by libc on close and by the OS after a crash.
+ * Bound the pending spool independently of the native XML limits. */
+const char *package_stage_picture(Doc *doc, const char *filename, const Buf *data, int png)
+{
+    Buf manifest = {0}, list = {0};
+    XmlTree tree = {0};
+    size_t root, i, n;
+    const char *base = strrchr(filename, '/'), *ext, *result = NULL;
+    char stem[65], name[128];
+    unsigned suffix = 1;
+    FILE *stream;
+    PictureResource *r;
+    if (!data->n || data->n > 8u*1024u*1024u ||
+        doc->picture_bytes + data->n > 64u*1024u*1024u || doc->npictures >= 256) {
+        err("Pending picture spool limit reached; save and reopen");
+        return NULL;
+    }
+    if ((doc->existing && !unchanged(doc)) || !package_list(doc, &list) ||
+        !picture_manifest(doc, &manifest, &tree, &root))
+        goto done;
+    base = base ? base + 1 : filename;
+    ext = strrchr(base, '.');
+    n = ext && ext > base ? (size_t)(ext - base) : strlen(base);
+    if (n > sizeof stem - 1)
+        n = sizeof stem - 1;
+    for (i = 0; i < n; i++) {
+        unsigned char c = (unsigned char)base[i];
+        stem[i] = ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+            (c >= '0' && c <= '9') || c == '-' || c == '_') ? (char)c : '_';
+    }
+    stem[n] = 0;
+    if (!n)
+        strcpy(stem, "image");
+    do {
+        if (suffix == 1)
+            snprintf(name, sizeof name, "Pictures/%s.%s", stem, png ? "png" : "jpg");
+        else
+            snprintf(name, sizeof name, "Pictures/%s-%u.%s", stem, suffix, png ? "png" : "jpg");
+        suffix++;
+    } while (member_collision(doc, &list, &tree, name) && suffix < 100000);
+    if (suffix >= 100000) {
+        err("Cannot allocate a unique picture member name");
+        goto done;
+    }
+    stream = tmpfile();
+    if (!stream || fwrite(data->s, 1, data->n, stream) != data->n || fflush(stream)) {
+        if (stream)
+            fclose(stream);
+        err("Cannot spool picture data: %s", strerror(errno));
+        goto done;
+    }
+    doc->pictures = xrealloc(doc->pictures, (doc->npictures + 1)*sizeof *doc->pictures);
+    r = &doc->pictures[doc->npictures++];
+    r->name = xs(name);
+    r->stream = stream;
+    r->len = data->n;
+    r->png = png;
+    r->active = 0;
+    doc->picture_bytes += data->n;
+    result = r->name;
+done:
+    tree_free(&tree);
+    free(manifest.s);
+    free(list.s);
+    return result;
+}
+
+/* The save snapshot selects resources from the assembled XML, not from
+ * the undo stack. Unreferenced pending bytes stay in the spool for redo. */
+static int picture_select(Doc *doc, const Buf *xml)
+{
+    XmlTree tree = {0};
+    size_t i, j;
+    if (!doc->npictures)
+        return 1;
+    for (j = 0; j < doc->npictures; j++)
+        doc->pictures[j].active = 0;
+    if (!tree_parse(&tree, 0, "picture-references", xml->s, xml->n) || tree.limited) {
+        tree_free(&tree);
+        err("Cannot validate pending picture references");
+        return 0;
+    }
+    for (i = 0; i < tree.count; i++) {
+        const char *href = xml_attr(&tree.n[i], NS_XLINK "|href");
+        if (href)
+            for (j = 0; j < doc->npictures; j++)
+                if (!strcmp(href, doc->pictures[j].name))
+                    doc->pictures[j].active = 1;
+    }
+    tree_free(&tree);
+    return 1;
+}
+
+/* Copy the spool to a private staging member without buffering a second
+ * compressed image in RAM. Compare the ZIP extraction in bounded chunks. */
+static int picture_stage_file(PictureResource *r, const char *path)
+{
+    char buf[8192];
+    size_t left = r->len, n;
+    int fd, ok = 1;
+    if (fseek(r->stream, 0, SEEK_SET))
+        return 0;
+    fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0600);
+    if (fd < 0)
+        return 0;
+    while (left) {
+        n = fread(buf, 1, left < sizeof buf ? left : sizeof buf, r->stream);
+        if (!n || !odf_writeall(fd, buf, n)) {
+            ok = 0;
+            break;
+        }
+        left -= n;
+    }
+    if (close(fd) < 0)
+        ok = 0;
+    return ok;
+}
+
+static int picture_verify(PictureResource *r, const Buf *data)
+{
+    char buf[8192];
+    size_t pos = 0, n;
+    if (data->n != r->len || fseek(r->stream, 0, SEEK_SET))
+        return 0;
+    while (pos < data->n) {
+        n = fread(buf, 1, data->n - pos < sizeof buf ? data->n - pos : sizeof buf,
+            r->stream);
+        if (!n || memcmp(buf, data->s + pos, n))
+            return 0;
+        pos += n;
+    }
+    return 1;
+}
+
+/* Append manifest entries lexically and add only active new file members.
+ * The original archive is never modified until all bytes are verified. */
+static int picture_write(Doc *doc, const char *dir, const char *archive, const Buf *xml)
+{
+    Buf raw = {0}, entries = {0}, manifest = {0}, path = {0};
+    XmlTree tree = {0};
+    size_t root, i, n = 0;
+    int ok = 0, made_pictures = 0;
+    char *add_manifest[] = {"zip", "-q", "-X", "archive.odt", "META-INF/manifest.xml", NULL};
+    if (!picture_select(doc, xml))
+        return 0;
+    for (i = 0; i < doc->npictures; i++)
+        if (doc->pictures[i].active) {
+            PictureResource *r = &doc->pictures[i];
+            fmt(&entries, "<manifest:file-entry xmlns:manifest=\"" NS_MAN
+                "\" manifest:full-path=\"%s\" manifest:media-type=\"image/%s\"/>",
+                r->name, r->png ? "png" : "jpeg");
+            n++;
+        }
+    if (!n) {
+        ok = 1;
+        goto done;
+    }
+    if (!picture_manifest(doc, &raw, &tree, &root))
+        goto done;
+    if (tree.n[root].close_start < tree.n[root].open_end) {
+        /* Expand a self-closing manifest root without changing its prefix. */
+        size_t a = tree.n[root].start + 1, z = a;
+        Buf tail = {0};
+        while (z < raw.n && raw.s[z] != '/' && raw.s[z] != '>' &&
+            raw.s[z] != ' ' && raw.s[z] != '\t' && raw.s[z] != '\n' && raw.s[z] != '\r')
+            z++;
+        str(&tail, ">");
+        add(&tail, entries.s, entries.n);
+        str(&tail, "</");
+        add(&tail, raw.s + a, z - a);
+        str(&tail, ">");
+        ok = tree_replace(&tree, 0, tree.n[root].close_start, tree.n[root].open_end,
+            tail.s, tail.n, &manifest);
+        free(tail.s);
+        if (!ok)
+            goto done;
+        ok = 0;
+    } else if (!tree_replace(&tree, 0, tree.n[root].close_start, tree.n[root].close_start,
+        entries.s, entries.n, &manifest))
+        goto done;
+    if (!doc_validate_xml(manifest.s, manifest.n))
+        goto done;
+    fmt(&path, "%s/Pictures", dir);
+    if (mkdir(path.s, 0700) < 0)
+        goto done;
+    made_pictures = 1;
+    for (i = 0; i < doc->npictures; i++) {
+        PictureResource *r = &doc->pictures[i];
+        Buf verify = {0}, member_path = {0};
+        char *args[] = {"zip", "-q", "-X", "-0", "archive.odt", r->name, NULL};
+        int good;
+        if (!r->active)
+            continue;
+        fmt(&member_path, "%s/%s", dir, r->name);
+        good = picture_stage_file(r, member_path.s) && odf_child(dir, args, NULL) &&
+            odf_extract(archive, r->name, &verify) && picture_verify(r, &verify);
+        unlink(member_path.s);
+        free(member_path.s);
+        free(verify.s);
+        if (!good) {
+            err("Picture ZIP verification failed; original untouched");
+            goto done;
+        }
+    }
+    {
+        Buf mdir = {0}, mfile = {0}, verify = {0};
+        int good;
+        fmt(&mdir, "%s/META-INF", dir);
+        fmt(&mfile, "%s/META-INF/manifest.xml", dir);
+        good = mkdir(mdir.s, 0700) == 0 || errno == EEXIST;
+        if (good && unlink(mfile.s) < 0 && errno != ENOENT)
+            good = 0;
+        good = good && odf_putfile(dir, "META-INF/manifest.xml", manifest.s, manifest.n) &&
+            odf_child(dir, add_manifest, NULL) &&
+            odf_extract(archive, "META-INF/manifest.xml", &verify) &&
+            verify.n == manifest.n && !memcmp(verify.s, manifest.s, manifest.n);
+        free(mdir.s);
+        free(mfile.s);
+        free(verify.s);
+        if (!good) {
+            err("Manifest ZIP verification failed; original untouched");
+            goto done;
+        }
+    }
+    ok = 1;
+done:
+    if (made_pictures)
+        rmdir(path.s);
+    tree_free(&tree);
+    free(raw.s);
+    free(entries.s);
+    free(manifest.s);
+    free(path.s);
+    return ok;
+}
+
+/* After a normal save, active resources are now in the original archive.
+ * Keep only unsaved resources needed by an alternate undo/redo revision. */
+static void picture_saved(Doc *doc)
+{
+    size_t i, next = 0;
+    for (i = 0; i < doc->npictures; i++)
+        if (doc->pictures[i].active)
+            picture_dispose(doc, i);
+        else
+            doc->pictures[next++] = doc->pictures[i];
+    doc->npictures = next;
+}
+
+/* Read only literal Pictures/ members from the pending spool or original
+ * archive. Info-ZIP accepts wildcard patterns; reject those and traversal.
  * An externally replaced document must not supply unrelated image data. */
 int package_picture(Doc *doc, const char *name, Buf *out)
 {
     const unsigned char *p = (const unsigned char *) name;
     const char *component;
     size_t n;
-    if (!doc->existing || strncmp(name, "Pictures/", 9) || strlen(name) > 1024)
+    if (strncmp(name, "Pictures/", 9) || strlen(name) > 1024)
         return 0;
     for (; *p; p++)
         if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
@@ -362,7 +704,10 @@ int package_picture(Doc *doc, const char *name, Buf *out)
             break;
         component = slash + 1;
     }
-    return unchanged(doc) && odf_extract(doc->file, name, out);
+    for (n = 0; n < doc->npictures; n++)
+        if (!strcmp(doc->pictures[n].name, name))
+            return picture_read(&doc->pictures[n], out);
+    return doc->existing && unchanged(doc) && odf_extract(doc->file, name, out);
 }
 
 /* Assemble an ODT package and atomically replace the destination. */
@@ -490,6 +835,8 @@ static int doc_write(Doc *doc, const char *file, int recovery)
             || !odf_child(dir, add_mime, NULL) || !odf_child(dir, add_rest, NULL))
             goto done;
     }
+    if (!picture_write(doc, dir, archive.s, &xml))
+        goto done;
     /* Check actual output; zip may skip an update when archive timestamps are newer. */
     {
         Buf verify = {0};
@@ -567,6 +914,7 @@ static int doc_write(Doc *doc, const char *file, int recovery)
     target = NULL;
     doc->existing = 1;
     doc->plain = doc->text_existing = 0;
+    picture_saved(doc);
     ok = 1;
 done:
     if (fd >= 0)
