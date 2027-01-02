@@ -94,3 +94,17 @@ The shared file clipboard must be enabled in both applications. Up to 256
 cells can be exchanged; common cell and paragraph styles are transferred,
 but merged cells, dimensions and mixed inline formatting are not reproduced.
 Document cell contents are pasted into Oddsheet as literal text.
+
+### Removing protected document content
+
+Table > Delete table removes a complete body table, including its contents,
+after confirmation. Cancel is the default; use Right then Enter to confirm.
+Undo/redo works for the whole operation.
+
+Delete or Backspace on a selection containing protected content can also
+remove complete body paragraphs, tables, lists and sections in one confirmed
+structural edit. Mark from the end of the preceding paragraph to the start
+of the following paragraph to remove the intervening structures without
+changing either neighbouring paragraph. Partial structures remain protected;
+typing, paste and cut cannot implicitly remove protected content. Tracked
+changes documents remain protected.

@@ -2276,12 +2276,24 @@ static void remove_empty_item(Editor *editor)
     tree_free(&tree);
 }
 
+/* Only explicit Delete/Backspace can request structural destruction.
+ * Typing, paste and cut continue to use the ordinary guarded range path. */
+static int delete_protected_selection(Editor *editor, Pos first, Pos last);
+
 /* Handle forward or backward deletion at the cursor. */
 static void remove_char(Editor *editor, int back)
 {
     Block *block;
     size_t next, at;
     int r, local = !editor->layout_dirty;
+    Pos first, last;
+    if (selection(editor, &first, &last) &&
+        !(first.b == last.b && editor->d->b[first.b].inline_edit &&
+          (first.p || last.p != editor->d->b[first.b].n)) &&
+        !range_safe(editor, first, last)) {
+        delete_protected_selection(editor, first, last);
+        return;
+    }
     if (inline_text_edit(editor, 1, back, 0))
         return;
     if (!editable(editor))
@@ -3261,6 +3273,146 @@ static char *property_choice(Editor *editor, const char *title, const char *labe
     return result;
 }
 
+/* Identify an entire body child, never a fragment of nested XML. */
+static size_t body_child(XmlTree *tree, size_t node)
+{
+    while (node != NO_NODE && tree->n[node].part == 0) {
+        if (tree_is(tree, tree->n[node].parent, NS_OFF "|text"))
+            return node;
+        node = tree->n[node].parent;
+    }
+    return NO_NODE;
+}
+
+/* Declarations, metadata and change tracking are not document chunks. */
+static int deletable_body_child(XmlTree *tree, size_t node)
+{
+    return tree_is(tree, node, NS_TXT "|p") ||
+        tree_is(tree, node, NS_TXT "|h") ||
+        tree_is(tree, node, NS_TXT "|list") ||
+        tree_is(tree, node, NS_TXT "|section") ||
+        tree_is(tree, node, NS_TABLE "|table");
+}
+
+static int confirm_delete_structure(Editor *editor, const char *detail)
+{
+    static const char *const choices[] = {"Cancel", "Delete"};
+    char *choice = property_choice(editor, " Are you sure? ", detail,
+        choices[0], choices, 2);
+    int yes = choice && !strcmp(choice, choices[1]);
+    free(choice);
+    if (!yes)
+        message(editor, "Deletion cancelled");
+    return yes;
+}
+
+/* Allow deleting complete body chunks, including protected objects, without
+ * ever cutting a container in half. Endpoints at the neighbouring paragraph
+ * boundary are excluded. Do not silently expand a partial selection. */
+static int delete_protected_selection(Editor *editor, Pos first, Pos last)
+{
+    XmlTree tree;
+    Buf xml = {0};
+    size_t a, z, i, target, count = 0;
+    int ok = 0;
+    const char *warning = "Selection crosses protected XML structure; select complete blocks";
+    if (editor->d->plain || editor->d->tracked) {
+        message(editor, "Document protected");
+        return 0;
+    }
+    if (first.b != last.b && first.p == editor->d->b[first.b].n && first.p) {
+        first.b = adjacent(editor, first.b, 1);
+        first.p = 0;
+    }
+    if (last.b != first.b && !last.p) {
+        last.b = adjacent(editor, last.b, -1);
+        last.p = editor->d->b[last.b].n;
+    }
+    if (first.p || last.p != editor->d->b[last.b].n || first.b > last.b) {
+        message(editor, "%s", warning);
+        return 0;
+    }
+    if (!current_tree(editor, &tree))
+        return 0;
+    a = body_child(&tree, tree_block_node(&tree, first.b));
+    z = body_child(&tree, tree_block_node(&tree, last.b));
+    if (tree.limited || a == NO_NODE || z == NO_NODE ||
+        tree.n[a].parent != tree.n[z].parent || tree.n[a].start > tree.n[z].start)
+        goto refused;
+    /* Reject a partial table/list/section even when its endpoint is at
+     * the edge of an individual paragraph. */
+    for (i = 0; i < tree.count; i++) {
+        XmlNode *n = &tree.n[i];
+        if (n->part != 0 || n->block == NO_NODE || n->block >= editor->d->n ||
+            n->start < tree.n[a].start || n->end > tree.n[z].end)
+            continue;
+        if (!editor->d->b[n->block].invisible &&
+            (n->block < first.b || n->block > last.b))
+            goto refused;
+    }
+    for (i = a; i != NO_NODE; i = tree.n[i].next) {
+        if (tree.n[i].kind == XN_ELEMENT) {
+            if (!deletable_body_child(&tree, i))
+                goto refused;
+            count++;
+        } else if (!tree_whitespace(&tree, 0, tree.n[i].start, tree.n[i].end))
+            goto refused;
+        if (i == z)
+            break;
+    }
+    if (i == NO_NODE)
+        goto refused;
+    target = first.b;
+    {
+        char detail[96];
+        snprintf(detail, sizeof detail, "Delete %lu whole block(s), protected content too?",
+            (unsigned long) count);
+        if (!confirm_delete_structure(editor, detail))
+            goto done;
+    }
+    if (tree_replace(&tree, 0, tree.n[a].start, tree.n[z].end, NULL, 0, &xml))
+        ok = commit_structure(editor, &xml, 0, target);
+    else
+        message(editor, "%s", error_msg);
+    goto done;
+refused:
+    message(editor, "%s", warning);
+done:
+    free(xml.s);
+    tree_free(&tree);
+    return ok;
+}
+
+/* Delete a whole table independent of its cell geometry or contents. */
+static void delete_table(Editor *editor)
+{
+    XmlTree tree;
+    Buf xml = {0};
+    size_t table, i, target = editor->pos.b;
+    if (editor->d->tracked || !current_tree(editor, &tree))
+        return;
+    table = tree_ancestor(&tree, tree_block_node(&tree, target), NS_TABLE "|table");
+    if (table == NO_NODE || tree.limited ||
+        !tree_is(&tree, tree.n[table].parent, NS_OFF "|text")) {
+        message(editor, "Select a body table to delete");
+        goto done;
+    }
+    for (i = 0; i < tree.count; i++)
+        if (tree.n[i].part == 0 && tree.n[i].block != NO_NODE &&
+            tree.n[i].start >= tree.n[table].start && tree.n[i].end <= tree.n[table].end &&
+            tree.n[i].block < target)
+            target = tree.n[i].block;
+    if (!confirm_delete_structure(editor, "Delete entire table and all contents?"))
+        goto done;
+    if (tree_replace(&tree, 0, tree.n[table].start, tree.n[table].end, NULL, 0, &xml))
+        commit_structure(editor, &xml, 0, target);
+    else
+        message(editor, "%s", error_msg);
+done:
+    free(xml.s);
+    tree_free(&tree);
+}
+
 /* The common table layout properties edit a local automatic style. The
  * selected cell is the logical anchor, even when navigator focus is covered. */
 static int list_mouse(int k, int first, int height, size_t top, size_t count, size_t *sel);
@@ -3774,8 +3926,10 @@ static void table_command(Editor *editor, int op)
         simple = struct_table_shape(&tree, table, &sr, &sc);
     }
     if (op > 1) {
-        if (op == 'f')
+        if (op == 'f') {
             table_format_command(editor, &tree, &table_map, table, r, c);
+            screenfree(editor);
+        }
         else if (op == 'm' || op == 's')
             table_span_command(editor, &tree, &table_map, table, r, c, op == 's');
         else if (!simple && (op == 'c' || op == 'x'))
@@ -4896,7 +5050,7 @@ static void select_all(Editor *editor)
     editor->selecting = 1;
     editor->typing = editor->group = 0;
     editor->preferred = -1;
-    message(editor, "Document selected (protected structures remain protected)");
+    message(editor, "Document selected (Delete confirms protected chunks)");
 }
 
 /* Canonicalize complete paragraphs intersecting the selection; if no mark,
@@ -7832,7 +7986,9 @@ static int available(Editor *editor, int a)
     case A_COPY_TABLE:
         return block->table != NO_NODE;
     case A_DELETE:
-        return !block->ro || block->inline_edit;
+        return marked || !block->ro || block->inline_edit;
+    case A_DELETE_TABLE:
+        return !editor->d->tracked && (block->table != NO_NODE || !strcmp(block->label, "table"));
     case A_ADD_ROW:
     case A_DEL_ROW:
     case A_ADD_COL:
@@ -8765,7 +8921,7 @@ static void help(Editor *e)
         "# Lists, tables and objects",
         "Enter creates a paragraph or list item; Ctrl-J inserts a soft break; Tab inserts a tab. Enter on an empty list item outdents or ends a list. Alt-> indents and Alt-< outdents/removes a bullet. Format > List numbering sets a number, restores automatic numbering, continues a preceding compatible list or restarts at 1. Join lists joins compatible containers.",
         "Table > Copy table sends a rectangular native table to Oddsheet. Paste a copied spreadsheet range after a body paragraph to create a table; Paste as text keeps text only.",
-        "Insert > Table creates a grid. Alt-G navigates logical cells; M merges, S splits and F formats the table; C in Table formatting sets the current column width. Table menu also adds/removes rows and columns.",
+        "Insert > Table creates a grid. Alt-G navigates logical cells; M merges, S splits and F formats the table; C in Table formatting sets the current column width. Table menu also adds/removes rows and columns; Delete table removes the entire table after confirmation.",
         "Insert > Picture (Alt-N, M) opens a PNG/JPEG picker, or edits the image at the cursor. Choose C or Insert > Figure caption to add/edit a caption paragraph; blank removes it. Hyperlink adds a link to marked text or edits an existing link. Footnote/Endnote creates a protected inline note.",
         "Insert > Page header/footer edits a shared simple master-page paragraph. Contents inserts or refreshes a heading index; printing lays out live entries with page numbers; Section wraps top-level paragraphs. Page break before toggles a manual break.",
         "",
@@ -9785,6 +9941,9 @@ static int execute(Editor *editor, int a)
         break;
     case A_COPY_TABLE:
         copy_table(editor);
+        break;
+    case A_DELETE_TABLE:
+        delete_table(editor);
         break;
     case A_GRID:
         table_command(editor, 0);

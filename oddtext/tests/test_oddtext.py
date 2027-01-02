@@ -3115,6 +3115,77 @@ class Oddtext(unittest.TestCase):
         self.assertEqual(xml(self.p),before)
         quit_editor(ch)
 
+    def test_table_dialog_cancel_redraw_and_delete(self):
+        prefix=CONTENT.split('<office:text>')[0]
+        table=TABLE.replace("Keep the table", "Remove this table")
+        content=prefix+'<office:text>'+table+'<text:p>Keep this paragraph</text:p></office:text></office:body></office:document-content>'
+        fixture(self.p,content)
+        ch=open_editor(self.p,dimensions=(35,110))
+        try:
+            ch.send("\x1ba" + "f"); ch.expect("Table formatting")
+            ch.send("\x1b"); ch.expect("Remove this table")
+            ch.send("\x1ba" + "f"); ch.expect("Table formatting")
+            ch.send("a"); ch.expect("Alignment")
+            ch.send("\x1b"); ch.expect("Remove this table")
+            ch.send("\x1ba" + "t"); ch.expect("Are you sure")
+            ch.send("\r"); ch.expect("Deletion cancelled")
+            save(ch)
+            self.assertEqual(xml(self.p),content.encode())
+            ch.send("\x1ba" + "t"); ch.expect("Are you sure")
+            ch.send("\x1b[C\r"); ch.expect("Structure updated")
+            save(ch)
+            root=ET.fromstring(xml(self.p))
+            self.assertIsNone(root.find(".//table:table",NS))
+            self.assertIn(b"Keep this paragraph",xml(self.p))
+            ch.sendcontrol("z"); ch.expect("Undo"); save(ch)
+            self.assertEqual(xml(self.p),content.encode())
+            ch.sendcontrol("y"); ch.expect("Redo"); save(ch)
+            self.assertIsNone(ET.fromstring(xml(self.p)).find(".//table:table",NS))
+            quit_editor(ch)
+        finally:
+            ch.close(force=True)
+
+    def test_delete_table_between_paragraphs_by_selection(self):
+        prefix=CONTENT.split('<office:text>')[0]
+        content=prefix+'<office:text><text:p>Before</text:p>'+TABLE+'<text:p>After</text:p></office:text></office:body></office:document-content>'
+        fixture(self.p,content)
+        ch=open_editor(self.p)
+        try:
+            # Selection starts at the end of Before and ends at the start of After.
+            ch.send("\x1b[F\x1b[14~")
+            ch.send("\x1b[1;5B"*2)
+            ch.send("\x1b[3~"); ch.expect("Are you sure")
+            ch.send("\x1b[C\r"); ch.expect("Structure updated")
+            save(ch)
+            root=ET.fromstring(xml(self.p))
+            self.assertIsNone(root.find(".//table:table",NS))
+            self.assertEqual([p.text for p in root.findall(".//text:p",NS)], ["Before","After"])
+            quit_editor(ch)
+        finally:
+            ch.close(force=True)
+
+    def test_confirmed_protected_selection_delete(self):
+        fixture(self.p)
+        ch=open_editor(self.p)
+        try:
+            ch.sendcontrol("a")
+            ch.send("\x1b[3~"); ch.expect("Are you sure")
+            ch.send("\x1b"); ch.expect("Deletion cancelled")
+            save(ch)
+            self.assertEqual(xml(self.p),CONTENT.encode())
+            ch.send("\x1b[3~"); ch.expect("Are you sure")
+            ch.send("\x1b[C\r"); ch.expect("Structure updated")
+            save(ch)
+            root=ET.fromstring(xml(self.p))
+            self.assertIsNone(root.find(".//table:table",NS))
+            self.assertIsNone(root.find(".//draw:frame",NS))
+            self.assertIsNone(root.find(".//text:list",NS))
+            ch.sendcontrol("z"); ch.expect("Undo"); save(ch)
+            self.assertEqual(xml(self.p),CONTENT.encode())
+            quit_editor(ch)
+        finally:
+            ch.close(force=True)
+
     def test_table_format_controls_native_styles_and_print(self):
         prefix=CONTENT.split('<office:text>')[0]
         prefix=prefix.replace('<office:automatic-styles/>',

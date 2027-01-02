@@ -136,7 +136,8 @@ const Command commands[A_COUNT] = {
     C("figure-caption", "Figure caption...", "", M_INSERT, 'u'),
     C("find-previous", "Find previous", "", M_EDIT, 'v'),
     C("text-editor-view", "Text editor view", "", M_VIEW, 'w'),
-    C("copy-table", "Copy table", "", M_TABLE, 'o')
+    C("copy-table", "Copy table", "", M_TABLE, 'o'),
+    C("delete-table", "Delete table...", "", M_TABLE, 't')
 };
 typedef struct {
     int key;

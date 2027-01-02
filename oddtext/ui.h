@@ -141,6 +141,7 @@ enum {
     A_FIND_PREV,
     A_TEXT_VIEW,
     A_COPY_TABLE,
+    A_DELETE_TABLE,
     A_COUNT
 };
 #include "appearance.h"
