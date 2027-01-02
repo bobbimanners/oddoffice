@@ -5,7 +5,7 @@ PREFIX ?= /usr/local
 all: oddcal
 oddcal: main.o cal.o zones.o layout.o query.o appearance.o suite.o officeclip.o
 	$(CC) $(LDFLAGS) -o $@ main.o cal.o zones.o layout.o query.o appearance.o suite.o officeclip.o
-main.o: main.c ../common/officeclip.h ../common/suite.h cal.h ../common/appearance.h ../common/keys.h ../common/bytebuf.h zones.h layout.h editor.inc location.inc repeat.inc cli.inc actions.inc screen.inc templates.inc
+main.o: main.c ../common/officeclip.h ../common/suite.h cal.h ../common/appearance.h ../common/keys.h ../common/bytebuf.h zones.h layout.h editor.inc location.inc contactpicker.inc repeat.inc cli.inc actions.inc screen.inc templates.inc
 	$(CC) $(CPPFLAGS) $(CSTD) $(CFLAGS) -c main.c
 query.o: query.c cal.h ../common/bytebuf.h
 	$(CC) $(CPPFLAGS) $(CSTD) $(CFLAGS) -c query.c

@@ -83,6 +83,27 @@ Search prints matching formatted names and address book names separated by
 a tab; email and phone print one value per line. Commands do not create
 or modify contacts.
 
+### Interactive email picker
+
+    oddperson --pick-email
+    oddperson --path /path/to/vdir --pick-email
+
+This is a read-only contact chooser for other applications. It starts with
+the live filter focused; type a name and press Enter, or press Down/Tab to
+navigate the results first. Ctrl-F focuses the filter again, Ctrl-G clears it,
+and B selects a book when the list has focus. Escape cancels the picker.
+Contacts without a usable email cannot be selected. If a contact has multiple
+distinct email addresses, choose the required address in a second dialog.
+
+On successful selection the command prints one UTF-8 record consisting of
+formatted contact name, a tab, email address and a newline to stdout, and
+returns zero. It draws its UI on the terminal separately from stdout, so
+a caller can capture the record through a pipe or redirected file. On
+cancellation or failure it returns nonzero and emits no selection. A
+terminal is required; no contacts are created or changed.
+
+Oddcal uses this mode for **Attendees > Address Book (F2)** by default.
+
 ## Storage and safety
 
 New cards are vCard 3.0 with random UUIDs. Single vCard 3.0 or 4.0

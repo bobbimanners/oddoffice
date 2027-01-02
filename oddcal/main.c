@@ -343,6 +343,7 @@ static void sig(int n)
 
 static int enterraw(void)
 {
+    static int registered;
     struct termios t;
     if (tcgetattr(0, &saved))
         return 0;
@@ -355,7 +356,10 @@ static int enterraw(void)
     if (tcsetattr(0, TCSAFLUSH, &t))
         return 0;
     rawon = 1;
-    atexit(restore);
+    if (!registered) {
+        atexit(restore);
+        registered = 1;
+    }
     signal(SIGWINCH, sig);
     signal(SIGTERM, sig);
     signal(SIGHUP, sig);
@@ -2456,7 +2460,8 @@ static void inspector(int y, int x, int w, int h, int offset)
     snprintf(f.location, sizeof f.location, "%s", e->location);
     snprintf(f.notes, sizeof f.notes, "%s", e->notes);
     snprintf(f.rule, sizeof f.rule, "%s", e->rule);
-    snprintf(f.attendees, sizeof f.attendees, "%s", e->attendees);
+    if (!attendee_display(f.attendees, sizeof f.attendees, e->attendees))
+        snprintf(f.attendees, sizeof f.attendees, "%s", e->attendees);
     snprintf(f.reminders, sizeof f.reminders, "%s%s%s", e->reminders, e->other_alarms && *e->reminders ? "; " : "",
         e->other_alarms ? "Other alarms preserved" : "");
     f.calendar = files[e->file].calendar;
@@ -2664,6 +2669,7 @@ static void help(void)
         "Search finds all keywords in any order; quotes match a phrase. Advanced search supports dates, calendars, fields, a search mode selector (F2), and Clear criteria.",
         "Ctrl-F in Title, Location or timezone fields opens history. Copy and paste work on events or on text depending on context. Templates and Duplicate create new events.",
         "F2 in Location opens address lookup if nominatim_url is configured. Only the explicitly entered public-place query is sent; the event itself is not transmitted.",
+        "F2 in Attendees opens the configured contact picker (Oddperson by default). Choose an email address to append a named attendee. Esc cancels; existing attendees are retained.",
         "Undo reverses the latest local transaction. Event history shows exact before/after resources.",
         "",
         "# Local files and synchronization",
@@ -3259,6 +3265,8 @@ static void config(void)
                 appearance_palette_config(s, v);
             else if (!strcmp(s, "clipboard"))
                 officeclip_config(v);
+            else if (!strcmp(s, "contact_picker"))
+                snprintf(contact_picker, sizeof contact_picker, "%s", v);
             else if (!strcmp(s, "nominatim_url"))
                 snprintf(nominatim_url, sizeof nominatim_url, "%s", v);
             else if (!strcmp(s, "path")) {
@@ -3370,7 +3378,7 @@ int main(int argc, char **argv)
         printf("theme = %s\nborders = %s\nmouse = %s\n", themes[theme].id, border_names[borders], mouse_pref == 1
             ? "on" : mouse_pref == 2 ? "off" : "auto");
         if (!strcmp(argv[1], "--default-config"))
-            puts("# default_calendar = Personal\n# nominatim_url = https://your-nominatim-server/search");
+            puts("# default_calendar = Personal\n# nominatim_url = https://your-nominatim-server/search\ncontact_picker = " DEFAULT_CONTACT_PICKER);
         suite_print(bindings, NB);
         return 0;
     }

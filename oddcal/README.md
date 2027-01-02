@@ -315,11 +315,34 @@ but the pair of file operations is not a filesystem transaction.
 
 ### Attendees and reminders
 
-Attendees are a multiline field: one plain email address or complete
-ATTENDEE property per line. Existing parameters (CN, ROLE, PARTSTAT, etc.)
-remain visible and editable. Oddcal does not deliver invitations or RSVP,
-and does not manage an organizer; Google may apply scheduling behaviour
-when changes are synced. Review shared events before syncing.
+Attendees are a multiline field: one plain email address, friendly
+`Full Name <email@example.org>`, or complete ATTENDEE property per line.
+Named attendees are written with an iCalendar CN parameter; simple CN-only
+properties are displayed in the friendly form on reopen. Properties with
+other parameters (ROLE, PARTSTAT, etc.) remain visible and editable in
+their original syntax. Unchanged attendees retain their original properties.
+
+Press **F2** in Attendees (or click **Address Book F2**) to select someone
+from Oddperson. The picker starts in its live filter; type a name, select a
+contact and choose one email address if more than one is available. The
+name and email are appended to the existing attendee list. Repeat for more
+people. An already-present email is not added again, and cancelling leaves
+the existing list unchanged. No contact files are modified.
+
+The integration command is configurable in `~/.oddcalrc`:
+
+    contact_picker = oddperson --pick-email
+
+Oddperson must be on PATH and uses its own normal address-book configuration.
+A custom command can replace it; it must run its UI on the terminal (not
+stdout), emit exactly one UTF-8 `name<TAB>email<LF>` record on stdout and
+exit zero after selection. Nonzero status cancels the operation. An empty
+`contact_picker` disables the integration. The terminal is restored and
+Oddcal redraws its editor when the child returns.
+
+Oddcal does not deliver invitations or RSVP, and does not manage an
+organizer; Google may apply scheduling behaviour when changes are synced.
+Review shared events before syncing.
 
 Reminders are comma-separated minutes before start, e.g. 5,30,1440.
 0 means at the start. Set the field empty to clear supported alarms.

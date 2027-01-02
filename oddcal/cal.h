@@ -116,6 +116,8 @@ char **journal_history(int *);
 void calendar_readonly_add(const char *);
 int valid_reminders(const char *);
 int valid_attendees(const char *);
+int attendee_email_valid(const char *);
+int attendee_display(char *, size_t, const char *);
 int save_event_full(int, int, Date, Date, const char *, const char *, const char *, const char *, const char *,
     const char *);
 int zonevalid(const char *);

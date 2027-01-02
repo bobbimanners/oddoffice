@@ -683,6 +683,7 @@ static void titlepaint(const char *s, int y, int x, int w, int h, int first, int
 }
 
 #include "location.inc"
+#include "contactpicker.inc"
 
 static int multilinefield(int f)
 {
@@ -1094,7 +1095,8 @@ static int edit_mode_ex(int ei, Event *draft, int duplicate, int forced_scope, i
         strcpy(f.location, e->location);
         strcpy(f.notes, e->notes);
         strcpy(f.rule, e->rule);
-        strcpy(f.attendees, e->attendees);
+        if (!attendee_display(f.attendees, sizeof f.attendees, e->attendees))
+            strcpy(f.attendees, e->attendees);
         strcpy(f.reminders, e->reminders);
         a = e->start;
         z = e->finish;
@@ -1223,6 +1225,8 @@ static int edit_mode_ex(int ei, Event *draft, int duplicate, int forced_scope, i
                     put(r, x + w - 15, 13, C_BUTTON, "[History ^F]");
                 if (i == EF_LOCATION && tw >= 39)
                     put(r, x + w - 29, 13, C_BUTTON, "[Lookup F2]");
+                if (i == EF_ATTENDEES && tw >= 32)
+                    put(r, x + w - 20, 18, C_BUTTON, "[Address Book F2]");
                 if (lines)
                     titlepaint(v, r + 1, x + 2, tw, lines, scroll[i], i == field ? C_SELECT : C_NORMAL, pos, i == field
                         ? anchor : -1);
@@ -1268,7 +1272,7 @@ static int edit_mode_ex(int ei, Event *draft, int duplicate, int forced_scope, i
                 }
             }
         }
-        snprintf(scratch, sizeof scratch, "%s", *localmsg ? localmsg : field == EF_ATTENDEES ? "Email or ATTENDEE property per line | Enter newline"
+        snprintf(scratch, sizeof scratch, "%s", *localmsg ? localmsg : field == EF_ATTENDEES ? "F2 Address Book | Name <email> or email per line"
             : field == EF_REMINDERS ? (e && e->other_alarms ? "Minutes before start; other alarm types preserved" : "Minutes before start, comma separated (0 = at start)"
             ) : field == EF_LOCATION ? "F2 lookup | Ctrl-F history | Enter newline | Ctrl-S save" : historyfield(field) ? "Ctrl-F history | Tab fields | Ctrl-S save | Esc"
             : datefield_edit(field) ? "Type date | Enter picker | Tab | Ctrl-S save" : timefield(field) ? "Type time | Enter picker | Tab | Ctrl-S save" : multilinefield(field) ? "Enter newline | Tab fields | Ctrl-S save | Esc"
@@ -1309,7 +1313,10 @@ static int edit_mode_ex(int ei, Event *draft, int duplicate, int forced_scope, i
                 pos = p ? (int) strlen(p) : 0;
                 historyclick = historyfield(i) && my == fieldrow[i] && mx >= x + w - 15 && mx < x + w - 2 && ((multilinefield(i)
                     && tw >= 24) || (!multilinefield(i) && w >= 55));
-                if (i == EF_LOCATION && height[i] > 1 && my == fieldrow[i] && tw >= 39 &&
+                if (i == EF_ATTENDEES && height[i] > 1 && my == fieldrow[i] &&
+                    tw >= 32 && mx >= x + w - 20 && mx < x + w - 2)
+                    k = F2;
+                else if (i == EF_LOCATION && height[i] > 1 && my == fieldrow[i] && tw >= 39 &&
                     mx >= x + w - 29 && mx < x + w - 16)
                     k = F2;
                 else if (historyclick)
@@ -1333,6 +1340,13 @@ static int edit_mode_ex(int ei, Event *draft, int duplicate, int forced_scope, i
                 }
             } else
                 continue;
+        }
+        if (k == F2 && field == EF_ATTENDEES) {
+            if (contact_pick(f.attendees, sizeof f.attendees, localmsg)) {
+                pos = (int)strlen(f.attendees);
+                anchor = -1;
+            }
+            continue;
         }
         if (k == F2 && field == EF_LOCATION) {
             if (location_lookup(f.location, sizeof f.location, localmsg)) {
@@ -1437,7 +1451,7 @@ static int edit_mode_ex(int ei, Event *draft, int duplicate, int forced_scope, i
             change.rule = f.rule;
             change.transp = tr;
             change.visibility = cl;
-            change.attendees = ei >= 0 && !strcmp(e->attendees, f.attendees) ? NULL : f.attendees;
+            change.attendees = ei >= 0 && !strcmp(initial.attendees, f.attendees) ? NULL : f.attendees;
             change.reminders = ei >= 0 && !strcmp(e->reminders, f.reminders) ? NULL : f.reminders;
             progress_begin();
             ok = mutate_reconciled(ei, f.calendar, scope, rid, &change);

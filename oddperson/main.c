@@ -15,6 +15,7 @@
 #include <sys/stat.h>
 #include <sys/ioctl.h>
 #include <sys/select.h>
+#include <fcntl.h>
 #include <termios.h>
 #include <signal.h>
 #include <errno.h>
@@ -23,6 +24,7 @@
 #include <wchar.h>
 static int rows = 24, cols = 80, theme, borders = BORDER_AUTO, mouse_pref, raw, mx, my, mb, drag;
 static SuiteStatus status;
+static int pick_email_mode;
 static void prefs(int writing);
 
 static void msg(const char *s)
@@ -859,15 +861,21 @@ static void draw(void)
         detail = 0;
         if (e && !readcard(e, &preview)) msg("Contact no longer readable; reload the address book.");
     }
-    line(1, 1, cols, C_BAR, " Oddperson 0.1pl7");
-    line(1, 2, 16, C_APP_NAME, "Oddperson 0.1pl7");
-    line(2, 1, cols, C_MENU, " File   Edit   View   Options   Help");
-    for (i = 0; i < 5; i++) {
-        static const int x[] =  { 2, 9, 16, 23, 33 };
-        char s[2];
-        s[0] = "FEVOH"[i];
-        s[1] = 0;
-        line(2, x[i], 1, C_PULL_HOT, s);
+    if (pick_email_mode) {
+        line(1, 1, cols, C_BAR, " Oddperson - Select email contact");
+        line(2, 1, cols, C_MENU, " Choose a contact and email address");
+        line(2, cols - 10, 10, C_BUTTON, "[ Cancel ]");
+    } else {
+        line(1, 1, cols, C_BAR, " Oddperson 0.1pl7");
+        line(1, 2, 16, C_APP_NAME, "Oddperson 0.1pl7");
+        line(2, 1, cols, C_MENU, " File   Edit   View   Options   Help");
+        for (i = 0; i < 5; i++) {
+            static const int x[] =  { 2, 9, 16, 23, 33 };
+            char s[2];
+            s[0] = "FEVOH"[i];
+            s[1] = 0;
+            line(2, x[i], 1, C_PULL_HOT, s);
+        }
     }
     snprintf(buf, sizeof buf, " %s (%d/%d)", filter < 0 ? "All contacts" : books[filter].name, nmatch, count);
     line(4, 1, w, C_BAR, buf);
@@ -883,8 +891,12 @@ static void draw(void)
         line(5 + i, w + 2, cols - w - 1, C_NORMAL, "");
     }
     if (e) details( &preview, w + 2, cols - w - 1, h);
-    line(rows - 1, 1, cols, C_BAR, filter_focus ? " Type to filter  Enter/Esc Done  Ctrl-U Clear" : " Ctrl-N New  Enter Edit  Ctrl-F Filter  Ctrl-G Clear  B Books  Alt-Q Quit");
-    snprintf(buf, sizeof buf, " %d contacts | F1 Help  F10 Menu  Ctrl-R Reload", nmatch);
+    if (pick_email_mode) {
+        line(rows - 1, 1, cols, C_BAR, filter_focus ?
+             " Type to filter  Enter Select  Down List  Esc Cancel" :
+             " Enter Select  Ctrl-F Filter  Ctrl-G Clear  B Books  Esc Cancel");
+    } else line(rows - 1, 1, cols, C_BAR, filter_focus ? " Type to filter  Enter/Esc Done  Ctrl-U Clear" : " Ctrl-N New  Enter Edit  Ctrl-F Filter  Ctrl-G Clear  B Books  Alt-Q Quit");
+    snprintf(buf, sizeof buf, pick_email_mode ? " %d contacts | Enter selects email | Esc cancels" : " %d contacts | F1 Help  F10 Menu  Ctrl-R Reload", nmatch);
     line(rows, 1, cols, * suite_status_text( &status, NULL) ? C_BAR : C_NORMAL, * suite_status_text( &status, NULL) ? suite_status_text( &status, NULL) : buf);
     filterbar();
     fflush(stdout);
@@ -1760,7 +1772,7 @@ static void text_view(const char *title, const char *const * lines, int count)
 
 static void help(void)
 {
-    static const char *lines[] =  { "Oddperson is the local vCard address book in Oddoffice.", "", "# Getting around", "Alt and the underlined menu letter opens a menu. Arrows and Enter select; Esc closes it. Help > Key bindings lists the effective shortcuts.", "Up/Down, Home/End and PageUp/PageDown navigate the contact list. Left/Right scrolls contact details. Click a contact to select it; click the selected contact again to edit it.", "Ctrl-F or / focuses the live filter bar. Matches update as you type. Enter, Esc or Tab returns to the contact list; Ctrl-G or Clear removes the filter. B selects an address book.", "", "# Contacts", "Ctrl-N creates a contact; Enter edits it. A or Insert adds a field, Delete removes an optional field, Ctrl-S saves, Esc cancels. Use the labelled component editors for names, addresses and organisations. Ordinary text fields use vCard escape syntax. R regenerates the formatted display name from structured names or organisation after confirmation.", "D duplicates the selected contact with a new UID. Delete asks before removing a contact. Ctrl-C copies the display name, telephone numbers and email addresses. I imports a single vCard; E exports to a new file.", "", "# Local files and synchronisation", "Contact files are native vCards in a filesystem directory or vdirsyncer collections. Default: ~/.local/share/contacts. Set path in ~/.oddpersonrc or use --path for a temporary override.", "Ctrl-R reloads all address books. Avoid synchronising during edits or deletion; back up your contacts before enabling two-way synchronisation. Unrecognised and encoded properties are preserved.", "Options controls the theme, line drawing and mouse support. Preferences: ~/.oddofficerc and ~/.oddpersonrc. Use --default-config or --keybindings to print settings.", "", "# Command line", "oddperson --search TEXT lists matching names and books. --email TEXT and --phone TEXT list matching contact details." };
+    static const char *lines[] =  { "Oddperson is the local vCard address book in Oddoffice.", "", "# Getting around", "Alt and the underlined menu letter opens a menu. Arrows and Enter select; Esc closes it. Help > Key bindings lists the effective shortcuts.", "Up/Down, Home/End and PageUp/PageDown navigate the contact list. Left/Right scrolls contact details. Click a contact to select it; click the selected contact again to edit it.", "Ctrl-F or / focuses the live filter bar. Matches update as you type. Enter, Esc or Tab returns to the contact list; Ctrl-G or Clear removes the filter. B selects an address book.", "", "# Contacts", "Ctrl-N creates a contact; Enter edits it. A or Insert adds a field, Delete removes an optional field, Ctrl-S saves, Esc cancels. Use the labelled component editors for names, addresses and organisations. Ordinary text fields use vCard escape syntax. R regenerates the formatted display name from structured names or organisation after confirmation.", "D duplicates the selected contact with a new UID. Delete asks before removing a contact. Ctrl-C copies the display name, telephone numbers and email addresses. I imports a single vCard; E exports to a new file.", "", "# Local files and synchronisation", "Contact files are native vCards in a filesystem directory or vdirsyncer collections. Default: ~/.local/share/contacts. Set path in ~/.oddpersonrc or use --path for a temporary override.", "Ctrl-R reloads all address books. Avoid synchronising during edits or deletion; back up your contacts before enabling two-way synchronisation. Unrecognised and encoded properties are preserved.", "Options controls the theme, line drawing and mouse support. Preferences: ~/.oddofficerc and ~/.oddpersonrc. Use --default-config or --keybindings to print settings.", "", "# Command line", "oddperson --search TEXT lists matching names and books. --email TEXT and --phone TEXT list matching contact details. --pick-email opens a read-only contact and email chooser and prints name<Tab>email on success." };
     text_view("Using Oddperson", lines, sizeof lines / sizeof * lines);
 }
 
@@ -1889,9 +1901,158 @@ static void cleanup(void)
     restore();
 }
 
+/* The picker returns one TSV record on its original stdout. All terminal
+ * painting goes to the terminal instead, even when stdout is a pipe. */
+static int picker_email_valid(const char *email)
+{
+    const unsigned char *p;
+    const char *at = strchr(email, '@');
+    if (!at || at == email || !at[1] || strchr(at + 1, '@') ||
+        strpbrk(email, "<>;:,?#%") || strchr(email, 34) || strchr(email, 92)) return 0;
+    for (p = (const unsigned char *)email; *p; p++)
+        if (*p <= 32 || *p == 127) return 0;
+    return 1;
+}
+
+static int pick_contact_email(int output)
+{
+    Card c;
+    Entry *e = selected();
+    char **emails = NULL, *name, *v, *p;
+    int i, j, n = 0, at, ok = 0;
+    FILE *f;
+    if (!readcard(e, &c)) {
+        msg("Select a readable contact.");
+        return 0;
+    }
+    for (i = 0; i < c.n; i++) {
+        if (strcasecmp(c.p[i].name, "EMAIL") || !card_editable(c.p + i)) continue;
+        v = card_text(c.p[i].value);
+        if (!picker_email_valid(v) || strlen(v) > 1024) {
+            free(v);
+            continue;
+        }
+        for (j = 0; j < n; j++) if (!strcasecmp(emails[j], v)) break;
+        if (j != n) { free(v); continue; }
+        emails = grow(emails, (n + 1) * sizeof *emails);
+        emails[n++] = v;
+    }
+    if (!n) msg("This contact has no usable email address.");
+    else {
+        at = n == 1 ? 0 : choose("Choose email address", (const char *const *)emails, n, 0);
+        if (at >= 0) {
+            name = card_display_name(&c);
+            for (p = name; *p; p++)
+                if ((unsigned char)*p < 32 || *p == 127) *p = ' ';
+            if (strlen(name) > 3000) msg("Contact name is too long.");
+            else {
+                /* Restore before emitting the result on the separate stream. */
+                restore();
+                f = fdopen(dup(output), "w");
+                if (f) {
+                    ok = fprintf(f, "%s\t%s\n", name, emails[at]) >= 0;
+                    if (fclose(f)) ok = 0;
+                }
+                if (!ok) stop = 1;
+            }
+            free(name);
+        }
+    }
+    for (i = 0; i < n; i++) free(emails[i]);
+    free(emails);
+    card_free(&c);
+    return ok;
+}
+
+static int email_picker(void)
+{
+    int output, tty, k, i, b, result = 1;
+    if (!isatty(0)) {
+        fprintf(stderr, "Oddperson email picker requires a terminal.\n");
+        return 1;
+    }
+    output = dup(1);
+    tty = open("/dev/tty", O_WRONLY);
+    if (tty < 0 && isatty(2)) tty = dup(2);
+    if (output < 0 || tty < 0 || dup2(tty, 1) < 0) {
+        if (output >= 0) close(output);
+        if (tty >= 0) close(tty);
+        return 1;
+    }
+    close(tty);
+    pick_email_mode = 1;
+    filter_focus = 1;
+    scan(NULL);
+    if (!enter()) { close(output); return 1; }
+    signal(SIGINT, sig);
+    signal(SIGTERM, sig);
+    signal(SIGHUP, sig);
+    while (!stop) {
+        draw();
+        k = key();
+        if (k == K_EOF || k == K_ESC || k == ALT('q')) break;
+        if (k == K_MOUSE) {
+            if (mb & 32) continue;
+            if (mb & 64) {
+                filter_focus = 0;
+                sel += (mb & 1) ? 1 : -1;
+            } else if (my == 2 && mx >= cols - 10) break;
+            else if (my == 3) {
+                if (mx >= cols - 9) {
+                    query[0] = 0;
+                    querypos = queryleft = 0;
+                    rebuild(NULL);
+                } else {
+                    filter_focus = 1;
+                    querypos = strlen(query);
+                }
+                continue;
+            } else if (my >= 5 && my < rows - 1 && mx <= pane() &&
+                       top + my - 5 < nmatch) {
+                i = top + my - 5;
+                filter_focus = 0;
+                if (i == sel) k = 13;
+                else { sel = i; detail = 0; continue; }
+            } else continue;
+        }
+        if (k == 13 || k == 10) {
+            filter_focus = 0;
+            if (pick_contact_email(output)) { result = 0; break; }
+            continue;
+        }
+        if (filter_focus) {
+            filterkey(k);
+            continue;
+        }
+        if (k == CTRL('F') || k == '/' || k == K_F3) {
+            filter_focus = 1;
+            querypos = strlen(query);
+        } else if (k == CTRL('G')) {
+            query[0] = 0;
+            querypos = queryleft = 0;
+            rebuild(NULL);
+        } else if (k == 'b' || k == 'B') {
+            b = bookpicker(1, filter);
+            if (b >= -1) { filter = b; rebuild(NULL); }
+        } else if (k == K_UP) sel--;
+        else if (k == K_DOWN) sel++;
+        else if (k == K_PGUP) sel -= rows - 6;
+        else if (k == K_PGDN) sel += rows - 6;
+        else if (k == K_HOME) sel = 0;
+        else if (k == K_END) sel = nmatch - 1;
+        else if (k == K_LEFT && detail > 0) detail--;
+        else if (k == K_RIGHT) detail++;
+        if (sel >= nmatch) sel = nmatch - 1;
+        if (sel < 0) sel = 0;
+    }
+    restore();
+    close(output);
+    return result;
+}
+
 static void usage(void)
 {
-    puts("Oddperson 0.1pl7\nUsage: oddperson [--path DIRECTORY] [--search TEXT | --email TEXT | --phone TEXT]\n       oddperson [DIRECTORY]\n       oddperson --keybindings | --default-config | --version");
+    puts("Oddperson 0.1pl7\nUsage: oddperson [--path DIRECTORY] [--search TEXT | --email TEXT | --phone TEXT | --pick-email]\n       oddperson [DIRECTORY]\n       oddperson --keybindings | --default-config | --version");
 }
 
 int main(int argc, char * * argv)
@@ -1932,6 +2093,8 @@ int main(int argc, char * * argv)
         if (!strcmp(p, "--path") && i + 1 < argc) {
             if (strlen(argv[++ i]) >= sizeof root) return 1;
             strcpy(root, argv[i]);
+        } else if (!strcmp(p, "--pick-email")) {
+            mode = p;
         } else if ((!strcmp(p, "--search") || !strcmp(p, "--email") || !strcmp(p, "--phone")) && i + 1 < argc) {
             mode = p;
             if (strlen(argv[++ i]) >= sizeof query) return 1;
@@ -1942,6 +2105,7 @@ int main(int argc, char * * argv)
             return 1;
         }
     }
+    if (mode && !strcmp(mode, "--pick-email")) return email_picker();
     if (mode) {
         scan(NULL);
         for (i = 0; i < nmatch; i++) {

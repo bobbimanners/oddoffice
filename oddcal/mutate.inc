@@ -145,8 +145,80 @@ int valid_reminders(const char *s)
     return 1;
 }
 
+/* The friendly form deliberately accepts conventional mailbox addresses.
+ * Unusual URIs or extra iCalendar parameters can still be entered verbatim. */
+int attendee_email_valid(const char *email)
+{
+    const unsigned char *p;
+    const char *at = strchr(email, '@');
+    if (!at || at == email || !at[1] || strchr(at + 1, '@') ||
+        strpbrk(email, "<>;:,?#%") || strchr(email, 34) || strchr(email, 92))
+        return 0;
+    for (p = (const unsigned char *)email; *p; p++)
+        if (*p <= 32 || *p == 127) return 0;
+    return 1;
+}
+
+/* Decode only simple CN-only attendee lines into Name <email>. Keep all
+ * other properties verbatim, including participation and organizer data. */
+int attendee_display(char *dest, size_t cap, const char *raw)
+{
+    Buf b = {0, 0, 0}, name;
+    char *line, *p, *sep;
+    const char *end;
+    size_t n;
+    int simple;
+    while (*raw) {
+        end = strchr(raw, '\n');
+        n = end ? (size_t)(end - raw) : strlen(raw);
+        line = grow(NULL, n + 1);
+        memcpy(line, raw, n);
+        line[n] = 0;
+        sep = colon(line);
+        simple = 0;
+        memset(&name, 0, sizeof name);
+        if (sep && !strncasecmp(sep + 1, "mailto:", 7) &&
+            attendee_email_valid(sep + 8)) {
+            if (sep == line + 8 && !strncasecmp(line, "ATTENDEE:", 9)) {
+                str(&b, sep + 8);
+                simple = 1;
+            } else if (!strncasecmp(line, "ATTENDEE;CN=\"", 13) &&
+                       sep > line + 14 && sep[-1] == '"') {
+                simple = 1;
+                for (p = line + 13; p < sep - 1; p++) {
+                    char ch = *p;
+                    if (ch == '^' && p + 1 < sep - 1) {
+                        ch = *++p;
+                        if (ch == 39) ch = '"';
+                        else if (ch != '^') { simple = 0; break; }
+                    } else if (ch == '"' || ch == '^') { simple = 0; break; }
+                    if ((unsigned char)ch < 32 || ch == 127) { simple = 0; break; }
+                    add(&name, &ch, 1);
+                }
+                if (simple && name.n) {
+                    str(&b, name.s);
+                    str(&b, " <");
+                    str(&b, sep + 8);
+                    str(&b, ">");
+                } else simple = 0;
+            }
+        }
+        if (!simple) str(&b, line);
+        free(name.s);
+        free(line);
+        if (!end) break;
+        str(&b, "\n");
+        raw = end + 1;
+    }
+    if (b.n >= cap) { free(b.s); return 0; }
+    if (b.s) memcpy(dest, b.s, b.n + 1);
+    else dest[0] = 0;
+    free(b.s);
+    return 1;
+}
+
 /* Input accepts either complete ATTENDEE properties (parameters retained) or
- * a bare email address per line. Never accept another property or CR. */
+ * a bare email address or Name <email> per line. Never accept another property or CR. */
 static int attendee_lines(Buf *out, const char *s)
 {
     const char *end;
@@ -165,7 +237,33 @@ static int attendee_lines(Buf *out, const char *s)
                 free(v);
                 return 0;
             }
-            if (!strncasecmp(v, "ATTENDEE:", 9) || !strncasecmp(v, "ATTENDEE;", 9)) {
+            if ((p = strrchr(v, '<')) != NULL && p > v && p[-1] == ' ' && n > 2 && v[n - 1] == '>') {
+                char *name_end = p, *email = p + 1, *q;
+                Buf l = {0, 0, 0};
+                v[n - 1] = 0;
+                /* Remove only the separator; keep spaces in the name. */
+                name_end--;
+                if (name_end == v || !attendee_email_valid(email)) {
+                    free(v);
+                    return 0;
+                }
+                str(&l, "ATTENDEE;CN=\"");
+                for (q = v; q < name_end; q++) {
+                    if ((unsigned char)*q < 32 || *q == 127) {
+                        free(l.s);
+                        free(v);
+                        return 0;
+                    }
+                    /* RFC 6868 parameter encoding: caret and double quote. */
+                    if (*q == '^') str(&l, "^^");
+                    else if (*q == '"') str(&l, "^'");
+                    else add(&l, q, 1);
+                }
+                str(&l, "\":mailto:");
+                str(&l, email);
+                if (out) folded(out, l.s);
+                free(l.s);
+            } else if (!strncasecmp(v, "ATTENDEE:", 9) || !strncasecmp(v, "ATTENDEE;", 9)) {
                 p = colon(v);
                 if (!p || !p[1]) {
                     free(v);
@@ -391,7 +489,7 @@ static int validate(const EventChange *c)
         ? z.day <= a.day : epoch(z) < epoch(a)) || !*c->title || !validrule(c->rule))
         return fail("Invalid title, date range or recurrence rule.");
     if (!valid_attendees(c->attendees))
-        return fail("Attendees: one email or ATTENDEE property per line.");
+        return fail("Attendees: use email, Name <email>, or ATTENDEE property per line.");
     if (!valid_reminders(c->reminders))
         return fail("Reminders: comma-separated minutes before start (0..40320, max 32).");
     return 1;
