@@ -682,6 +682,8 @@ static void titlepaint(const char *s, int y, int x, int w, int h, int first, int
     }
 }
 
+#include "location.inc"
+
 static int multilinefield(int f)
 {
     return f == EF_TITLE || f == EF_LOCATION || f == EF_NOTES || f == EF_ATTENDEES;
@@ -1219,6 +1221,8 @@ static int edit_mode_ex(int ei, Event *draft, int duplicate, int forced_scope, i
                 put(r, x + 2, tw, field == i ? C_ACCENT : C_NORMAL, scratch);
                 if (historyfield(i) && tw >= 24)
                     put(r, x + w - 15, 13, C_BUTTON, "[History ^F]");
+                if (i == EF_LOCATION && tw >= 39)
+                    put(r, x + w - 29, 13, C_BUTTON, "[Lookup F2]");
                 if (lines)
                     titlepaint(v, r + 1, x + 2, tw, lines, scroll[i], i == field ? C_SELECT : C_NORMAL, pos, i == field
                         ? anchor : -1);
@@ -1266,7 +1270,7 @@ static int edit_mode_ex(int ei, Event *draft, int duplicate, int forced_scope, i
         }
         snprintf(scratch, sizeof scratch, "%s", *localmsg ? localmsg : field == EF_ATTENDEES ? "Email or ATTENDEE property per line | Enter newline"
             : field == EF_REMINDERS ? (e && e->other_alarms ? "Minutes before start; other alarm types preserved" : "Minutes before start, comma separated (0 = at start)"
-            ) : field == EF_LOCATION ? "Ctrl-F history | Enter newline | Tab | Ctrl-S save" : historyfield(field) ? "Ctrl-F history | Tab fields | Ctrl-S save | Esc"
+            ) : field == EF_LOCATION ? "F2 lookup | Ctrl-F history | Enter newline | Ctrl-S save" : historyfield(field) ? "Ctrl-F history | Tab fields | Ctrl-S save | Esc"
             : datefield_edit(field) ? "Type date | Enter picker | Tab | Ctrl-S save" : timefield(field) ? "Type time | Enter picker | Tab | Ctrl-S save" : multilinefield(field) ? "Enter newline | Tab fields | Ctrl-S save | Esc"
             : field == EF_REPEAT && scope == SCOPE_ONE ? "Enter: edit series recurrence or inspect | Ctrl-S save"
             : "Tab fields | Enter choose | Ctrl-S save | Esc");
@@ -1305,7 +1309,10 @@ static int edit_mode_ex(int ei, Event *draft, int duplicate, int forced_scope, i
                 pos = p ? (int) strlen(p) : 0;
                 historyclick = historyfield(i) && my == fieldrow[i] && mx >= x + w - 15 && mx < x + w - 2 && ((multilinefield(i)
                     && tw >= 24) || (!multilinefield(i) && w >= 55));
-                if (historyclick)
+                if (i == EF_LOCATION && height[i] > 1 && my == fieldrow[i] && tw >= 39 &&
+                    mx >= x + w - 29 && mx < x + w - 16)
+                    k = F2;
+                else if (historyclick)
                     k = 6;
                 else if ((datefield_edit(i) || (timefield(i) && !f.all_day)) && w >= 35 && mx >= x + w - 13 && mx < x + w - 2)
                     k = F2;
@@ -1326,6 +1333,13 @@ static int edit_mode_ex(int ei, Event *draft, int duplicate, int forced_scope, i
                 }
             } else
                 continue;
+        }
+        if (k == F2 && field == EF_LOCATION) {
+            if (location_lookup(f.location, sizeof f.location, localmsg)) {
+                pos = (int)strlen(f.location);
+                anchor = -1;
+            }
+            continue;
         }
         if (k == 6 && historyfield(field)) {
             if (f.all_day && (field == EF_SZ || field == EF_EZ))

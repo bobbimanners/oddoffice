@@ -359,6 +359,40 @@ zones, supports the same city/region aliases as the catalogue, and uses
 the exact original TZID. Enter on a timezone field still opens the full
 timezone catalogue.
 
+### Address lookup (optional)
+
+In the event editor's **Location** field, press **F2** or click
+**Lookup F2** (where shown). Enter a public place name or address, then
+choose a result to insert its full address. The selected result gets a
+wrapped preview. Esc at either stage preserves your existing location.
+Ctrl-F still opens the separate, offline location history.
+
+The lookup is disabled until you configure a Nominatim-compatible search
+endpoint in `~/.oddcalrc`, for example:
+
+    nominatim_url = https://your-nominatim-server/search
+
+Use your own Nominatim installation or an authorised compatible provider.
+The optional runtime dependency is `curl` on PATH; nothing is linked into
+Oddcal. Normal calendar use and address history remain fully offline.
+Lookups send only the search text you explicitly enter (the prompt starts
+empty), not the appointment or its existing location. Do not submit private,
+personal or confidential data to a public service.
+
+The lookup issues at most one request per second per running Oddcal process,
+requests up to ten results, caches the most recent query in memory, and times
+out after ten seconds. It does not perform autocomplete, recurring requests,
+bulk geocoding or unsolicited network traffic. Responses are bounded to
+128 KiB and only the display address is used. Results include OpenStreetMap
+attribution; network or parsing errors leave the Location field unchanged.
+
+If you independently choose to use the public OSM Foundation Nominatim
+server, first read and comply with its [usage policy](https://operations.osmfoundation.org/policies/nominatim/).
+The limit applies to aggregate application traffic, not just a single
+process; the operator must ensure compliance across processes and users.
+Use a private or authorised provider for larger deployments. The endpoint
+can be switched or disabled without rebuilding Oddcal.
+
 ### Event clipboard
 
 Ctrl-C copies the selected **occurrence** (title, time, location, description,

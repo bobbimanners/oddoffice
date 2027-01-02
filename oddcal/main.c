@@ -10,6 +10,8 @@
 #include <sys/ioctl.h>
 #include <sys/select.h>
 #include <sys/time.h>
+#include <sys/wait.h>
+#include <fcntl.h>
 #include <signal.h>
 #include <locale.h>
 #include <wchar.h>
@@ -2661,6 +2663,7 @@ static void help(void)
         "# Search and productivity",
         "Search finds all keywords in any order; quotes match a phrase. Advanced search supports dates, calendars, fields, a search mode selector (F2), and Clear criteria.",
         "Ctrl-F in Title, Location or timezone fields opens history. Copy and paste work on events or on text depending on context. Templates and Duplicate create new events.",
+        "F2 in Location opens address lookup if nominatim_url is configured. Only the explicitly entered public-place query is sent; the event itself is not transmitted.",
         "Undo reverses the latest local transaction. Event history shows exact before/after resources.",
         "",
         "# Local files and synchronization",
@@ -3256,6 +3259,8 @@ static void config(void)
                 appearance_palette_config(s, v);
             else if (!strcmp(s, "clipboard"))
                 officeclip_config(v);
+            else if (!strcmp(s, "nominatim_url"))
+                snprintf(nominatim_url, sizeof nominatim_url, "%s", v);
             else if (!strcmp(s, "path")) {
                 if (!strncmp(v, "~/", 2))
                     snprintf(root, sizeof root, "%s/%s", home, v + 2);
@@ -3365,7 +3370,7 @@ int main(int argc, char **argv)
         printf("theme = %s\nborders = %s\nmouse = %s\n", themes[theme].id, border_names[borders], mouse_pref == 1
             ? "on" : mouse_pref == 2 ? "off" : "auto");
         if (!strcmp(argv[1], "--default-config"))
-            puts("# default_calendar = Personal");
+            puts("# default_calendar = Personal\n# nominatim_url = https://your-nominatim-server/search");
         suite_print(bindings, NB);
         return 0;
     }
