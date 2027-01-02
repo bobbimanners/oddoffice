@@ -3762,13 +3762,33 @@ class Oddtext(unittest.TestCase):
         quit_editor(ch)
 
     def test_config_template_round_trip(self):
-        template = subprocess.check_output([EXE,"--default-config"],text=True)
         cfg = self.p.parent / "template.rc"
+        shared = self.p.parent / "suite.rc"
+        # Both configuration layers must be isolated from the developer's
+        # actual preferences, including the legacy autosave override.
+        env = dict(os.environ, HOME=str(self.p.parent),
+                   ODDOFFICE_CONFIG=str(shared), ODDTEXT_CONFIG=str(cfg))
+        env.pop("ODDTEXT_AUTOSAVE_SECONDS", None)
+        template = subprocess.check_output([EXE,"--default-config"],text=True,env=env)
         cfg.write_text(template)
-        p = subprocess.run([EXE,"--keybindings"],capture_output=True,text=True,
-                           env={**os.environ,"ODDTEXT_CONFIG":str(cfg)})
-        self.assertEqual(p.stderr,"")
-        self.assertEqual(p.stdout,template)
+
+        def effective_config():
+            p = subprocess.run([EXE,"--keybindings"],capture_output=True,
+                               text=True,env=env,check=True)
+            self.assertEqual(p.stderr,"")
+            return p.stdout
+
+        self.assertEqual(effective_config(),template)
+
+        # Export effective preferences containing shared palette overrides,
+        # then load that export without the shared file.
+        shared.write_text("palette.classic.normal.fg = yellow\n"
+                          "palette.classic.normal.bg = blue\n")
+        customized = effective_config()
+        self.assertIn("palette.classic.normal = 0;33;44\n",customized)
+        cfg.write_text(customized)
+        shared.unlink()
+        self.assertEqual(effective_config(),customized)
 
     def test_vt100_and_border_fallbacks(self):
         cfg = self.p.parent / "border.rc"
