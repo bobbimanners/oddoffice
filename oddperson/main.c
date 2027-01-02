@@ -77,13 +77,20 @@ static int cellwidth(const char *s,size_t n)
 }
 static void text_span(const char *s,int w,int pad,int del)
 {
-    int k,cells;size_t n=strlen(s);(void)del;
+    static const char spaces[]="                                                                ";
+    int k,cells;size_t n=strlen(s),run,limit;(void)del;
     while(n&&w>0){
+        limit=n<(size_t)w?n:(size_t)w;
+        for(run=0;run<limit&&((unsigned char)s[run]>=32&&(unsigned char)s[run]<127);run++);
+        if(run){fwrite(s,1,run,stdout);s+=run;n-=run;w-=(int)run;continue;}
         k=glyph(s,n,&cells);if(cells>w)break;
         if(k<0){putchar(' ');k=-k;}else fwrite(s,1,k,stdout);
         s+=k;n-=k;w-=cells;
     }
-    if(pad)while(w-->0)putchar(' ');
+    if(pad)while(w>0){
+        k=w<(int)sizeof spaces-1?w:(int)sizeof spaces-1;
+        fwrite(spaces,1,k,stdout);w-=k;
+    }
 }
 static void line(int y, int x, int w, int role, const char *s) {
     if (w < 1) return;
@@ -225,11 +232,39 @@ static void box(int y, int x, int w, int h, const char *title) {
     }
     if (*title) {
         int tw=cellwidth(title,strlen(title));
-        if(tw>w-6)tw=w-6;
-        line(y,x+2,tw,C_DIALOG_HEAD,title);
+        if(tw>w-8)tw=w-8;
+        line(y,x+2,tw+2,C_DIALOG_HIGHLIGHT,"");
+        line(y,x+3,tw,C_DIALOG_HIGHLIGHT,title);
     }
 }
 
+static void separator(int y,int x,int w)
+{
+    art(y,x,'t',1);art(y,x+1,'q',w-2);art(y,x+w-1,'u',1);
+}
+static void dialog_row(int y,int x,int w,int focused,const char *text)
+{
+    int role=focused?C_DIALOG_HIGHLIGHT:C_DIALOG;
+    line(y,x,2,role,focused?"> ":"  ");
+    line(y,x+2,w-2,role,text);
+}
+typedef struct {
+    int w,h,x,y,top,at,n,valid;
+} DialogPaint;
+/* Return 1 when a popup needs its frame repainted. Cursor moves alone
+ * must not erase the background, border, or unchanged rows. */
+static int dialog_full(const DialogPaint *p,int w,int h,int x,int y,int n)
+{
+    return !p->valid||p->w!=w||p->h!=h||p->x!=x||p->y!=y||p->n!=n;
+}
+static void dialog_remember(DialogPaint *p,int w,int h,int x,int y,int n,int top,int at)
+{
+    p->w=w;p->h=h;p->x=x;p->y=y;p->n=n;p->top=top;p->at=at;p->valid=1;
+}
+static int dialog_row_dirty(const DialogPaint *p,int full,int top,int index,int at)
+{
+    return full||top!=p->top||(p->at!=at&&(index==p->at||index==at));
+}
 /* Modal confirmation and input dialogs. */
 static int confirm_detail(const char *message, const char *source, const char *destination) {
     ConfirmButtons buttons;
@@ -240,11 +275,11 @@ static int confirm_detail(const char *message, const char *source, const char *d
         x = (cols - w) / 2 + 1;
         y = (rows - h) / 2 + 1;
         if (h < (destination ? 7: source ? 6: 5) || !appearance_confirm_buttons( &buttons, x, w, 0)) return 0;
-        box(y, x, w, h, "");
-        line(y + 1, x + 2, w - 4, C_DIALOG_HEAD, "Confirm");
+        box(y, x, w, h, "Confirm");
         line(y + 2, x + 2, w - 4, C_DIALOG, message);
         if (source) line(y + 3, x + 2, w - 4, C_DIALOG, source);
         if (destination) line(y + 4, x + 2, w - 4, C_DIALOG, destination);
+        if(h>=8)separator(y+h-3,x,w);
         for (i = 0; i < buttons.count; i++) {
             line(y + h - 2, buttons.x[i] - 1, 1, C_DIALOG_ACCENT, i == at ? ">": " ");
             line(y + h - 2, buttons.x[i], buttons.width[i], i == at ? C_BUTTON_SEL: C_BUTTON, buttons.label[i]);
@@ -573,8 +608,8 @@ static void draw(void)
         card_free(&preview);preview_index=e?matches[sel]:-1;detail=0;
         if(e&&!readcard(e,&preview))msg("Contact no longer readable; reload the address book.");
     }
-    line(1,1,cols,C_BAR," Oddperson 0.1pl2");
-    line(1,2,16,C_APP_NAME,"Oddperson 0.1pl2");
+    line(1,1,cols,C_BAR," Oddperson 0.1pl3");
+    line(1,2,16,C_APP_NAME,"Oddperson 0.1pl3");
     line(2,1,cols,C_MENU," File   Edit   View   Options   Help");
     for(i=0;i<5;i++){static const int x[]={2,9,16,23,33};char s[2];s[0]="FEVOH"[i];s[1]=0;line(2,x[i],1,C_PULL_HOT,s);}
     snprintf(buf,sizeof buf," %s (%d/%d)",filter<0?"All contacts":books[filter].name,nmatch,count);
@@ -634,17 +669,23 @@ static void filterkey(int k)
 static int prompt(const char *title,char *s,size_t cap)
 {
     size_t n=strlen(s),pos=n,left=0,a,b,i;int k,w,x,y,field;
+    DialogPaint paint={0};
     OfficeClip clip;Buf text={0},rich={0};char id[64];
     for(;;){
         dimensions();w=cols>78?78:cols-2;x=(cols-w)/2+1;y=rows/2-3;field=w-4;
         if(w<32||rows<10)return 0;
-        box(y,x,w,7,title);
+        if(dialog_full(&paint,w,7,x,y,0)){
+            if(paint.valid)draw();
+            box(y,x,w,7,title);
+            separator(y+4,x,w);
+            line(y+5,x+2,field,C_DIALOG,"Enter OK  Esc Cancel  Ctrl-U Clear");
+            dialog_remember(&paint,w,7,x,y,0,0,0);
+        }
         if(pos<left)left=pos;
         while(left<pos&&cellwidth(s+left,pos-left)>=field){
             left++;while(left<pos&&((unsigned char)s[left]&0xc0)==0x80)left++;
         }
-        line(y+2,x+2,field,C_DIALOG_SEL,s+left);
-        line(y+4,x+2,field,C_DIALOG,"Enter OK  Esc Cancel  Ctrl-U Clear");
+        line(y+2,x+2,field,C_DIALOG_HIGHLIGHT,s+left);
         printf("\033[%d;%dH\033[?25h",y+2,x+2+cellwidth(s+left,pos-left));fflush(stdout);
         k=key();fputs("\033[?25l",stdout);
         if(k==K_ESC||k==K_EOF)return 0;
@@ -677,29 +718,67 @@ static int prompt(const char *title,char *s,size_t cap)
         }
     }
 }
-static int choose(const char *title,const char *const *items,int n,int at)
+/* Choose lists keep the box in place. A scroll paints only the viewport;
+ * a selection move paints two rows. Optional final two entries are actions. */
+static int choose_ex(const char *title,const char *const *items,int n,int at,int actions)
 {
-    int i,k,w,h,x,y,t=0;
+    int i,k,w,h,x,y,t=0,limit=n-actions,room,full,idx,save_x,cancel_x;
+    DialogPaint paint={0};
     if(n<=0)return -1;
-    draw(); /* erase any previous nested prompt before painting the chooser */
     for(;;){
-        dimensions();w=cols>78?70:cols-8;h=rows-6;if(h>n+4)h=n+4;
-        if(w<32||h<5)return -1;
-        x=(cols-w)/2+1;y=(rows-h)/2+1;
-        if(at<t)t=at;
-        if(at>=t+h-3)t=at-h+4;
-        box(y,x,w,h,title);
-        for(i=0;i<h-3&&i+t<n;i++)line(y+1+i,x+2,w-4,i+t==at?C_DIALOG_SEL:C_DIALOG,items[i+t]);
-        line(y+h-2,x+2,w-4,C_DIALOG,"Enter Select   Esc Cancel");
+        dimensions();w=cols>78?70:cols-8;h=rows-6;
+        if(h>limit+(actions?5:4))h=limit+(actions?5:4);
+        if(w<32||h<(actions?6:5))return -1;
+        x=(cols-w)/2+1;y=(rows-h)/2+1;room=h-(actions?5:4);
+        if(at<limit){
+            if(at<t)t=at;
+            if(at>=t+room)t=at-room+1;
+        }
+        if(t>limit-room)t=limit>room?limit-room:0;
+        full=dialog_full(&paint,w,h,x,y,n);
+        if(full){
+            draw();
+            box(y,x,w,h,title);
+            if(actions)separator(y+h-4,x,w);
+            else separator(y+h-3,x,w);
+        }
+        for(i=0;i<room;i++){
+            idx=t+i;
+            if(dialog_row_dirty(&paint,full,t,idx,at))
+                dialog_row(y+1+i,x+2,w-4,idx==at&&idx<limit,idx<limit?items[idx]:"");
+        }
+        save_x=x+(w-19)/2;cancel_x=save_x+9;
+        if(actions&&(full||((at>=limit||paint.at>=limit)&&at!=paint.at))){
+            line(y+h-3,save_x,8,at==limit?C_BUTTON_SEL:C_BUTTON,items[limit]);
+            line(y+h-3,cancel_x,10,at==limit+1?C_BUTTON_SEL:C_BUTTON,items[limit+1]);
+        }
+        if(full)line(y+h-2,x+2,w-4,C_DIALOG,"Enter Select   Esc Cancel");
+        dialog_remember(&paint,w,h,x,y,n,t,at);
         fflush(stdout);k=key();
         if(k==K_ESC||k==K_EOF)return -1;
-        if(k==K_UP)at=(at+n-1)%n;
-        if(k==K_DOWN)at=(at+1)%n;
+        if(k==K_UP||k==K_BTAB)at=(at+n-1)%n;
+        if(k==K_DOWN||k==9)at=(at+1)%n;
+        if(actions&&at>=limit&&(k==K_LEFT||k==K_RIGHT))at=at==limit?limit+1:limit;
         if(k==K_HOME)at=0;
         if(k==K_END)at=n-1;
-        if(k==K_MOUSE&&!(mb&96)&&mx>x&&mx<x+w-1&&my>y&&my<y+h-2&&t+my-y-1<n){at=t+my-y-1;k=13;}
+        if(k==K_PGUP){at-=room;if(at<0)at=0;}
+        if(k==K_PGDN){at+=room;if(at>=n)at=n-1;}
+        if(k==K_MOUSE){
+            if(mb&64){at=(mb&1)?(at+1)%n:(at+n-1)%n;}
+            else if(!(mb&32)&&mx>x&&mx<x+w-1){
+                if(my>y&&my<=y+room&&t+my-y-1<limit){at=t+my-y-1;k=13;}
+                else if(actions&&my==y+h-3){
+                    if(mx>=save_x&&mx<save_x+8){at=limit;k=13;}
+                    else if(mx>=cancel_x&&mx<cancel_x+10){at=limit+1;k=13;}
+                }
+            }
+        }
         if(k==13||k==10)return at;
     }
+}
+static int choose(const char *title,const char *const *items,int n,int at)
+{
+    return choose_ex(title,items,n,at,0);
 }
 static int bookpicker(int all,int initial)
 {
@@ -750,7 +829,7 @@ static int structured_prompt(const char *name,char **value)
         }
         if(org)items[parts.n]=copystr("+ Add division");
         items[n-2]=copystr("[ Save ]");items[n-1]=copystr("[ Cancel ]");
-        k=choose(title,(const char *const *)items,n,at);
+        k=choose_ex(title,(const char *const *)items,n,at,2);
         for(i=0;i<n;i++)free(items[i]);
         free(items);
         if(k<0||k==n-1)break;
@@ -804,7 +883,10 @@ static int addfield(Card *c)
 }
 static int editcard(Card *c,const char *title)
 {
-    int i,j,k,at=0,t=0,h,w,x,y,n,*fields=NULL,changed=0,result=0;
+    int i,j,k,at=0,t=0,h,w,x,y,n,*fields=NULL,changed=0,result=0,room,full;
+    int add_x,save_x,cancel_x,add_w;
+    const char *add_label;
+    DialogPaint paint={0};
     char *s,*value,head[256];
     for(;;){
         dimensions();
@@ -812,41 +894,72 @@ static int editcard(Card *c,const char *title)
         fields=grow(fields,c->n*sizeof *fields);n=0;
         for(i=0;i<c->n;i++)if(shown(c->p+i))fields[n++]=i;
         w=cols-8;if(w>76)w=76;
-        h=rows-6;if(h>n+8)h=n+8;if(h>23)h=23;if(h<8)h=8;
-        x=(cols-w)/2+1;y=(rows-h)/2+1;
+        h=rows-6;if(h>n+6)h=n+6;if(h>23)h=23;if(h<8)h=8;
+        x=(cols-w)/2+1;y=(rows-h)/2+1;room=h-5;
         if(at>=n+3)at=n+2;
-        if(at<t)t=at;
-        if(at>=t+h-5)t=at-h+6;
-        draw();
-        box(y,x,w,h,title);
-        for(i=0;i<h-5&&i+t<n+3;i++){
-            j=i+t;
-            if(j<n)s=propdisplay(c->p+fields[j],0);
-            else s=copystr(j==n?"+ Add field":j==n+1?"[ Save ]":"[ Cancel ]");
-            line(y+1+i,x+2,w-4,j==at?C_DIALOG_SEL:C_DIALOG,s);free(s);
+        if(at<n){
+            if(at<t)t=at;
+            if(at>=t+room)t=at-room+1;
         }
-        line(y+h-4,x+2,w-4,C_DIALOG_DIM,"Enter edits field; Insert/A adds; Delete removes.");
-        line(y+h-3,x+2,w-4,C_DIALOG_DIM,"Select a name, address or organisation to edit its parts.");
-        line(y+h-2,x+2,w-4,C_DIALOG,"Ctrl-S Save    Esc Cancel");
+        if(t>n-room)t=n>room?n-room:0;
+        full=dialog_full(&paint,w,h,x,y,n);
+        if(full){
+            draw();box(y,x,w,h,title);
+            separator(y+h-4,x,w);
+        }
+        for(i=0;i<room;i++){
+            j=i+t;
+            if(dialog_row_dirty(&paint,full,t,j,at)){
+                s=j<n?propdisplay(c->p+fields[j],0):copystr("");
+                dialog_row(y+1+i,x+2,w-4,j<n&&j==at,s);free(s);
+            }
+        }
+        add_label=w>=42?"[ Add field ]":"[ Add ]";add_w=(int)strlen(add_label);
+        add_x=x+2;cancel_x=x+w-12;save_x=cancel_x-9;
+        if(full||((at>=n||paint.at>=n)&&at!=paint.at)){
+            line(y+h-3,add_x,add_w,at==n?C_BUTTON_SEL:C_BUTTON,add_label);
+            line(y+h-3,save_x,8,at==n+1?C_BUTTON_SEL:C_BUTTON,"[ Save ]");
+            line(y+h-3,cancel_x,10,at==n+2?C_BUTTON_SEL:C_BUTTON,"[ Cancel ]");
+        }
+        if(full)line(y+h-2,x+2,w-4,C_DIALOG,w>=64?
+            "Enter Edit  A Add  Del Remove  Ctrl-S Save    Esc Cancel":
+            "Ctrl-S Save    Esc Cancel");
+        dialog_remember(&paint,w,h,x,y,n,t,at);
         fflush(stdout);k=key();
         if(k==K_EOF)break;
-        if(k==K_ESC){if(!changed||confirm("Discard contact changes?"))break;continue;}
+        if(k==K_ESC){if(!changed||confirm("Discard contact changes?"))break;paint.valid=0;continue;}
         if(k==K_UP||k==K_BTAB)at=(at+n+2)%(n+3);
         if(k==K_DOWN||k==9)at=(at+1)%(n+3);
         if(k==K_HOME)at=0;
         if(k==K_END)at=n+2;
-        if(k==K_MOUSE&&!(mb&96)&&mx>x&&mx<x+w-1&&my>y&&my<y+h-4&&t+my-y-1<n+3){at=t+my-y-1;k=13;}
+        if(at>=n&&k==K_LEFT)at=n+(at-n+2)%3;
+        if(at>=n&&k==K_RIGHT)at=n+(at-n+1)%3;
+        if(k==K_PGUP){at-=room;if(at<0)at=0;}
+        if(k==K_PGDN){at+=room;if(at>n+2)at=n+2;}
+        if(k==K_MOUSE){
+            if(mb&64)at=(mb&1)?(at+1)%(n+3):(at+n+2)%(n+3);
+            else if(!(mb&32)&&mx>x&&mx<x+w-1){
+                if(my>y&&my<=y+room&&t+my-y-1<n){at=t+my-y-1;k=13;}
+                else if(my==y+h-3){
+                    if(mx>=add_x&&mx<add_x+add_w){at=n;k=13;}
+                    else if(mx>=save_x&&mx<save_x+8){at=n+1;k=13;}
+                    else if(mx>=cancel_x&&mx<cancel_x+10){at=n+2;k=13;}
+                }
+            }
+        }
         if(k=='a'||k==ALT('a')||k==0x110200||(k==13&&at==n)){
             if(addfield(c))changed=1;
-            continue;
+            paint.valid=0;continue;
         }
         if(k==K_DEL&&at<n){
             Property *p=c->p+fields[at];
-            if(card_editable(p)&&strcasecmp(p->name,"FN")&&strcasecmp(p->name,"N")&&confirm("Remove this field?")){card_remove(c,fields[at]);changed=1;}
+            if(card_editable(p)&&strcasecmp(p->name,"FN")&&strcasecmp(p->name,"N")){
+                if(confirm("Remove this field?")){card_remove(c,fields[at]);changed=1;}paint.valid=0;
+            }
             continue;
         }
         if(k==CTRL('S')||(k==13&&at==n+1)){
-            if(!card_valid(c)){confirm_detail("Name fields and a name, organisation or contact detail required.",NULL,NULL);continue;}
+            if(!card_valid(c)){confirm_detail("Name fields and a name, organisation or contact detail required.",NULL,NULL);paint.valid=0;continue;}
             /* New contacts get a formatted name even when only ORG/N was
              * entered. Do not rewrite blank FN in Google's existing cards. */
             if(!c->original&&!*card_get(c,"FN")){
@@ -856,9 +969,10 @@ static int editcard(Card *c,const char *title)
             }
             result=1;break;
         }
-        if(k==13&&at==n+2){if(!changed||confirm("Discard contact changes?"))break;}
+        if(k==13&&at==n+2){if(!changed||confirm("Discard contact changes?"))break;paint.valid=0;}
         if(k==13&&at<n){
             Property *p=c->p+fields[at];
+            paint.valid=0;
             if(!card_editable(p)){confirm_detail("This property is preserved without editing.",NULL,NULL);continue;}
             value=copystr(p->value);snprintf(head,sizeof head,"Edit %s",label(p->name));
             if(editvalue(p->name,head,&value)&&strcmp(value,p->value)){
@@ -983,7 +1097,7 @@ static void prefs(int writing)
 }
 static void help(void)
 {
-    static const char *lines[]={"Oddperson 0.1pl2 - Local vCard address books","Ctrl-N: New contact     Enter: Edit selected contact","Ctrl-F: Filter  Ctrl-G: Clear     B: Address book","D: Duplicate            Delete: Delete (confirm)","I: Import single card   E: Export selected card","Ctrl-C: Copy name, phone(s) and email(s)","Left/Right: Scroll details  Ctrl-R: Reload files","F10 / Alt-;: Menus      Alt-Q: Quit","Editor: A adds fields; Del removes; Ctrl-S saves.","Names, addresses and organisations have separate fields.","Plain text fields may use \\n for newline.","Unknown or encoded properties are retained, not edited."};
+    static const char *lines[]={"Oddperson 0.1pl3 - Local vCard address books","Ctrl-N: New contact     Enter: Edit selected contact","Ctrl-F: Filter  Ctrl-G: Clear     B: Address book","D: Duplicate            Delete: Delete (confirm)","I: Import single card   E: Export selected card","Ctrl-C: Copy name, phone(s) and email(s)","Left/Right: Scroll details  Ctrl-R: Reload files","F10 / Alt-;: Menus      Alt-Q: Quit","Editor: A adds fields; Del removes; Ctrl-S saves.","Names, addresses and organisations have separate fields.","Plain text fields may use \\n for newline.","Unknown or encoded properties are retained, not edited."};
     choose("Using Oddperson",lines,sizeof lines/sizeof *lines,0);
 }
 static int menu_at(int x){return x<8?0:x<15?1:x<22?2:x<32?3:x<39?4:-1;}
@@ -1028,7 +1142,7 @@ static int menu(int g)
 static void cleanup(void){clear_index();free(art_buffer.s);restore();}
 static void usage(void)
 {
-    puts("Oddperson 0.1pl2\nUsage: oddperson [--path DIRECTORY] [--search TEXT | --email TEXT | --phone TEXT]\n       oddperson [DIRECTORY]\n       oddperson --keybindings | --default-config | --version");
+    puts("Oddperson 0.1pl3\nUsage: oddperson [--path DIRECTORY] [--search TEXT | --email TEXT | --phone TEXT]\n       oddperson [DIRECTORY]\n       oddperson --keybindings | --default-config | --version");
 }
 int main(int argc,char **argv)
 {
@@ -1042,7 +1156,7 @@ int main(int argc,char **argv)
     for(i=1;i<argc;i++){
         p=argv[i];
         if(!strcmp(p,"--help")){usage();return 0;}
-        if(!strcmp(p,"--version")){puts("Oddperson 0.1pl2");return 0;}
+        if(!strcmp(p,"--version")){puts("Oddperson 0.1pl3");return 0;}
         if(!strcmp(p,"--default-config")||!strcmp(p,"--keybindings")){
             if(!strcmp(p,"--default-config")){suite_defaults(bindings,NB);theme=borders=mouse_pref=0;officeclip_config("auto");}
             printf("clipboard = %s\ntheme = %s\nborders = %s\nmouse = %s\n",officeclip_mode(),themes[theme].id,border_names[borders],mouse_pref==1?"on":mouse_pref==2?"off":"auto");
@@ -1116,7 +1230,7 @@ int main(int argc,char **argv)
         else if(k=='l')picker(1);
         else if(k=='m'){mouse_pref=appearance_mouse_enabled(mouse_pref)?2:1;fputs(appearance_mouse_sequence(appearance_mouse_enabled(mouse_pref),0),stdout);prefs(3);}
         else if(k==K_F1)help();
-        else if(k=='i')confirm_detail("Oddperson 0.1pl2","Native vCard address book for Oddoffice","No network access or external libraries.");
+        else if(k=='i')confirm_detail("Oddperson 0.1pl3","Native vCard address book for Oddoffice","No network access or external libraries.");
         else if(k==K_LEFT){if(detail>0)detail--;}
         else if(k==K_RIGHT)detail++;
         else if(k==K_UP||k==K_DOWN||k==K_PGUP||k==K_PGDN||k==K_HOME||k==K_END){

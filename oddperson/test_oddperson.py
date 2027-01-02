@@ -205,7 +205,7 @@ for loc, pip in (("C", b"*"), ("C.UTF-8", "•".encode())):
         env.pop("ODDOFFICE_CONFIG", None)
         child = pexpect.spawn(EXE, [tmp], env=env, dimensions=(25, 80), timeout=5)
         try:
-            child.expect_exact(b"Oddperson 0.1pl2")
+            child.expect_exact(b"Oddperson 0.1pl3")
             child.send(b"\x1bo")
             # Mouse is row 6, marker x=23, label x=25.
             child.expect(rb"\x1b\[6;23H\x1b\[[0-9;]+m"+re.escape(pip)+rb" ")
@@ -224,3 +224,58 @@ for loc, pip in (("C", b"*"), ("C.UTF-8", "•".encode())):
         finally:
             child.close(force=True)
 print("Oddperson: mouse toggle Unicode and ASCII pip state passed.")
+
+# A stationary popup must emit only the old/new selection rows, not
+# re-paint every border, the contact list, and the whole background.
+with tempfile.TemporaryDirectory() as tmp:
+    root = pathlib.Path(tmp)
+    (root / "ada.vcf").write_bytes(CARD)
+    (root / ".oddpersonrc").write_text("theme = classic\nborders = ascii\nmouse = off\n")
+    env = dict(os.environ, HOME=tmp, TERM="xterm", LC_ALL="C")
+    env.pop("ODDPERSON_CONFIG", None)
+    env.pop("ODDOFFICE_CONFIG", None)
+    child = pexpect.spawn(EXE, [tmp], env=env, dimensions=(25, 80), timeout=5)
+    def drain():
+        chunks = []
+        while True:
+            try:
+                chunks.append(child.read_nonblocking(65536, timeout=.15))
+            except pexpect.TIMEOUT:
+                return b"".join(chunks)
+    try:
+        child.expect_exact(b"Oddperson 0.1pl3")
+        child.expect_exact(b"Filter:")
+        drain()
+        child.send(b"\r")
+        child.expect_exact(b"Ctrl-S Save")
+        drain()
+        child.send(b"\x1b[B")
+        delta = drain()
+        assert b"\x1b[0;30;43m> " in delta, delta
+        assert b"Structured name: Ada Example" in delta, delta
+        assert b"Oddperson" not in delta and len(delta)<300, len(delta)
+        child.send(b"a")
+        child.expect_exact(b"Enter Select   Esc Cancel")
+        drain()
+        child.send(b"\x1b[B")
+        delta2 = drain()
+        assert b"Structured name" in delta2 and b"\x1b[0;30;43m> " in delta2, delta2
+        assert b"Oddperson" not in delta2 and len(delta2)<300, len(delta2)
+        # Scroll past the bottom of the chooser: no frame/background clear.
+        child.send(b"\x1b[B"*15)
+        drain()
+        child.send(b"\x1b[B")
+        scroll = drain()
+        assert b"Oddperson" not in scroll and b"Add contact field" not in scroll
+        assert b"\x1b[2J" not in scroll
+        child.send(b"\x1b")
+        child.expect_exact(b"Ctrl-S Save")
+        child.send(b"\x1b")
+        child.expect_exact(b"Filter:")
+        child.send(b"\x1bq")
+        child.expect_exact(b"Exit Oddperson?")
+        child.send(b"o")
+        child.expect(pexpect.EOF)
+        print(f"Oddperson: targeted dialog repaint passed (editor {len(delta)} bytes, chooser {len(delta2)} bytes per cursor move).")
+    finally:
+        child.close(force=True)
