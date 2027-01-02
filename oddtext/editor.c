@@ -20,6 +20,8 @@
 #include "tableclip.h"
 #include "officeclip.h"
 #include "imageedit.h"
+#include "numbering.h"
+#include "fields.h"
 #include <limits.h>
 #include <sys/time.h>
 #include <time.h>
@@ -577,6 +579,11 @@ static int block_prefix(Block *block, char *out, size_t cap)
                 || block->table_cspan > 1) ? "+" : "");
         n = strlen(out);
     }
+    if (block->outline_label && n < cap - 1) {
+        strncat(out, block->outline_label, cap - n - 1);
+        n = strlen(out);
+        if (n < cap - 1) { out[n++] = ' '; out[n] = 0; }
+    }
     if (block->list != NO_NODE && n < cap - 1) {
         level = block->list_level > 4 ? 4 : block->list_level;
         if (block->list_first) {
@@ -600,6 +607,8 @@ static int prefix_width(Editor *editor, Block *block)
 {
     char p[64];
     size_t cap = (size_t) editor->width;
+    if (block->outline_label && cap > 10)
+        cap -= 8;
     if (cap > sizeof p)
         cap = sizeof p;
     return block_prefix(block, p, cap);
@@ -735,6 +744,7 @@ static void layout(Editor *editor)
 {
     size_t bi, prev = NO_NODE;
     editor->nl = 0;
+    outline_refresh(editor->d);
     for (bi = 0; bi < editor->d->n; bi++) {
         Block *block = &editor->d->b[bi];
         if (block->hidden || block->invisible)
@@ -1116,6 +1126,24 @@ static void paint_line(Editor *editor, Buf *buffer, Line *line)
                         fmt(&code, "cell %d,%d%s%s | ", blk->table_row, blk->table_col, (blk->table_rspan > 1 ||
                                 blk->table_cspan > 1) ? " merged" : "",
                             (blk->table_rrepeat > 1 || blk->table_crepeat > 1) ? " repeated" : "");
+                    if (line->blank==2 && blk->outline_label)
+                        fmt(&code,"Outline %d: %s | ",blk->heading,blk->outline_label);
+                    if (path) {
+                        unsigned atom=path_atom(editor->d,path);
+                        if(atom && (editor->d->paths[atom].atom==ATOM_BOOKMARK ||
+                            editor->d->paths[atom].atom==ATOM_FIELD || editor->d->paths[atom].atom==ATOM_SEQUENCE)) {
+                            size_t node=doc_atom_node(editor->d,blk,atom);
+                            if(node!=NO_NODE) {
+                                XmlNode *n=&editor->d->tree->n[node];
+                                const char *name=xml_attr(n,NS_TXT "|name");
+                                fmt(&code,"%s%s%s | ",strrchr(n->name,'|')+1,name?": ":"",name?name:"");
+                                if(editor->d->paths[atom].atom==ATOM_SEQUENCE) {
+                                    const char *formula=xml_attr(n,NS_TXT "|formula");
+                                    if(formula) fmt(&code,"%s | ",formula);
+                                }
+                            }
+                        }
+                    }
                     style_summary(editor->d, blk, path, &code, 1);
                 }
                 str(&code, "]");
@@ -1149,8 +1177,10 @@ static void paint_line(Editor *editor, Buf *buffer, Line *line)
     }
     {
         char pre[64];
-        int pw = block_prefix(blk, pre,
-            (size_t) editor->width < sizeof pre ? (size_t) editor->width : sizeof pre);
+        size_t cap = (size_t) editor->width;
+        int pw;
+        if (blk->outline_label && cap > 10) cap -= 8;
+        pw = block_prefix(blk, pre, cap < sizeof pre ? cap : sizeof pre);
         pad(buffer, editor->margin - (ro && line->a == 0));
         if (pw) {
             if (!line->a) {
@@ -1358,6 +1388,8 @@ static void pane_line(Editor *editor, Buf *out, int y)
         color(editor, out, active ? C_SELECT : C_NORMAL);
         pad(out, indent);
         fmt(out, "%c H%d ", editor->fold_count && editor->folds[at] ? '+' : ' ', block->heading);
+        if (block->outline_label)
+            fmt(&title,"%s ",block->outline_label);
         for (j = 0; j < block->n && j < (size_t) width * 4; j++)
             utfput(&title, block->g[j].ch == '\n' || block->g[j].ch == '\t' ? ' ' : block->g[j].ch);
         safe_text(editor, out, title.s ? title.s : "", width - indent - 6);
@@ -1710,6 +1742,16 @@ static int commit_structure(Editor *editor, Buf *xml, int part, size_t target)
     if (!history.n) {
         message(editor, "Document too large for a reversible structural edit");
         return 0;
+    }
+    if (part==0 && xml->s && strstr(xml->s,"ooow:") && strstr(xml->s,"sequence")) {
+        Buf refreshed={0};
+        if(fields_refresh(editor->d,xml,&refreshed,1) &&
+            (xml->n!=refreshed.n || memcmp(xml->s,refreshed.s,xml->n))) {
+            free(xml->s);
+            *xml=refreshed;
+            memset(&refreshed,0,sizeof refreshed);
+        }
+        free(refreshed.s);
     }
     ok = part == 0 ? doc_rebase(editor->d, xml) : part == 1 ? doc_style_revision(editor->d,
         xml) : part == 3 ? doc_meta_revision(editor->d,
@@ -4667,6 +4709,8 @@ static void outline(Editor *editor)
                 fmt(&rowbuf, "%c H%d ", q < doc->n &&
                     doc->b[q].heading > block->heading ? (folded[list[index]] ? '+' : '-') : ' ',
                     block->heading);
+                if (block->outline_label)
+                    fmt(&title,"%s ",block->outline_label);
                 for (q = 0; q < block->n; q++)
                     utfput(&title, block->g[q].ch == '\n' || block->g[q].ch == '\t' ? ' ' : block->g[q].ch);
                 safe_text(editor, &rowbuf, title.s ? title.s : "", editor->cols - indent - 9);
@@ -7101,6 +7145,366 @@ static char *value_pick(Editor *editor, const char *title, const char *current,
     return result;
 }
 
+/* Separate document/outline numbering from ordinary list numbering. */
+static void document_numbering(Editor *editor)
+{
+    static const char *const formats[] = {"None","Decimal (1, 2, 3)","Lowercase letters (a, b, c)",
+        "Uppercase letters (A, B, C)","Lowercase Roman (i, ii, iii)","Uppercase Roman (I, II, III)"};
+    const char codes[] = {0,'1','a','A','i','I'};
+    OutlineRule rules[10];
+    char rows[12][160], levels[16], start[16];
+    const char *choices[12];
+    char *choice;
+    int k, level, format, mode;
+    FormField f[5];
+    Buf xml = {0};
+    if (!outline_rules(editor->d,rules)) {
+        message(editor,"Outline numbering style is ambiguous or unsupported");
+        return;
+    }
+    choices[0] = "Preset: Legal numbering (1.1.1.1.)";
+    choices[1] = "Preset: No outline numbering";
+    for (k = 0; k < 10; k++) {
+        Buf example = {0};
+        size_t j;
+        const char *style = NULL;
+        for (j = 0; j < editor->d->n; j++)
+            if (!editor->d->b[j].hidden && editor->d->b[j].heading == k+1) {
+                const char *name = editor->d->b[j].style;
+                if (!style)
+                    style = *name ? style_display(editor->d,name,"paragraph") : "(default)";
+                else if (strcmp(style,*name ? style_display(editor->d,name,"paragraph") : "(default)")) {
+                    style = "(mixed styles)";
+                    break;
+                }
+            }
+        outline_example(rules,k,&example);
+        snprintf(rows[k],sizeof rows[k],"Level %2d  %-18.18s  %-24.24s  start %d",k+1,
+            style ? style : "(semantic heading)",rules[k].protected_level ? "[protected]" :
+            example.n ? example.s : "(unnumbered)",rules[k].start);
+        free(example.s);
+        choices[k+2] = rows[k];
+    }
+    choice = value_pick(editor," Document numbering ",NULL,choices,12,NULL,
+        "Heading level / paragraph style in use / example / starting value");
+    if (!choice)
+        return;
+    for (mode = 0; mode < 12 && strcmp(choice,choices[mode]); mode++)
+        ;
+    free(choice);
+    if (mode < 2) {
+        for (k = 0; k < 10; k++) {
+            if (rules[k].protected_level) {
+                message(editor,"Preset would replace an unsupported outline level");
+                return;
+            }
+            rules[k].format = mode ? 0 : '1';
+            rules[k].levels = mode ? 1 : k+1;
+            rules[k].start = 1;
+            rules[k].prefix[0] = 0;
+            strcpy(rules[k].suffix, ".");
+        }
+        level = -1;
+    } else if (mode < 12) {
+        char *end;
+        long n, m;
+        level = mode-2;
+        if (rules[level].protected_level) {
+            message(editor,"Imported outline level is protected");
+            return;
+        }
+        for (format = 0; format < 5 && codes[format] != rules[level].format; format++)
+            ;
+        snprintf(levels,sizeof levels,"%d",rules[level].levels);
+        snprintf(start,sizeof start,"%d",rules[level].start);
+        form_init(f,"Number format",formats[format],"None disables the label at this heading level.");
+        form_choices(f,formats,6,format);
+        form_init(f+1,"Display levels",levels,"Number of current and ancestor levels to include.");
+        form_init(f+2,"Start at",start,"1-999999; restarts after a higher-level heading.");
+        form_init(f+3,"Prefix",rules[level].prefix,"Text before the numbering label.");
+        form_init(f+4,"Suffix",rules[level].suffix,"Text after the numbering label.");
+        if (!form_run(editor," Outline level properties ",f,5,NULL,NULL,NULL,NULL)) {
+            form_free(f,5);
+            return;
+        }
+        n = strtol(f[1].value.s,&end,10);
+        if (*end || n < 1 || n > level+1) n = -1;
+        m = strtol(f[2].value.s,&end,10);
+        if (*end || m < 1 || m > 999999) m = -1;
+        if (n < 0 || m < 0 || f[3].value.n >= sizeof rules[level].prefix ||
+            f[4].value.n >= sizeof rules[level].suffix) {
+            form_free(f,5);
+            message(editor,"Invalid display levels, start number or label length");
+            return;
+        }
+        for (k = 3; k <= 4; k++) {
+            size_t j;
+            for (j = 0; j < f[k].value.n; j++)
+                if ((unsigned char)f[k].value.s[j] < 32 || (unsigned char)f[k].value.s[j] > 126) {
+                    form_free(f,5);
+                    message(editor,"Outline prefix/suffix must be printable ASCII");
+                    return;
+                }
+        }
+        rules[level].format = codes[f[0].choice];
+        rules[level].levels = (int)n;
+        rules[level].start = (int)m;
+        strcpy(rules[level].prefix,f[3].value.s);
+        strcpy(rules[level].suffix,f[4].value.s);
+        form_free(f,5);
+    } else
+        return;
+    if (outline_write(editor->d,rules,level,&xml)) {
+        if (commit_structure(editor,&xml,1,editor->pos.b))
+            message(editor,"Document numbering updated");
+    } else
+        message(editor,"%s",error_msg);
+    free(xml.s);
+}
+
+/* Insert simple direct native atoms without converting their labels into
+ * document text. The temporary projection is serialized and committed once. */
+static int author_atom(Editor *editor,const Buf *raw,int kind,const char *declare)
+{
+    Doc *doc=editor->d;
+    Block *b=&doc->b[editor->pos.b],old;
+    Pos a,z;
+    Buf xml={0},next={0};
+    size_t bi=editor->pos.b,at=editor->pos.p,oldn=doc->n;
+    unsigned atom;
+    Glyph g;
+    int ok=0;
+    if(doc->tracked || (b->ro && !b->inline_edit) || !b->style_safe ||
+        b->table!=NO_NODE || selection(editor,&a,&z) ||
+        (at && at<b->n && path_atom(doc,b->g[at-1].path) &&
+         path_atom(doc,b->g[at-1].path)==path_atom(doc,b->g[at].path))) {
+        message(editor,"Use an unmarked editable paragraph outside tables and protected objects");
+        return 0;
+    }
+    atom=doc_raw_atom(doc,raw->s,kind);
+    g.ch='?';g.path=atom;
+    old=*b;
+    *b=block_copy(&old);
+    glyph_insert(b,at,&g,1);b->changed=1;
+    doc_xml(doc,&xml);
+    block_free(b);*b=old;
+    if(declare) {
+        if(!fields_declare(&xml,declare,&next))
+            goto fail;
+        free(xml.s);xml=next;memset(&next,0,sizeof next);
+    }
+    if(commit_structure(editor,&xml,0,bi)) {
+        if(declare && doc->n>oldn && bi+1<doc->n)
+            editor->pos.b=bi+1;
+        if(at<=doc->b[editor->pos.b].n)
+            editor->pos.p=at;
+        ok=1;
+    }
+    goto done;
+fail:
+    message(editor,"%s",error_msg);
+done:
+    free(xml.s);free(next.s);
+    return ok;
+}
+
+static void insert_bookmark(Editor *editor)
+{
+    Doc *doc=editor->d;
+    Block *b=&doc->b[editor->pos.b];
+    XmlTree tree={0};
+    char *name;
+    size_t i;
+    Buf raw={0},xml={0};
+    unsigned atom=editor->pos.p<b->n?path_atom(doc,b->g[editor->pos.p].path):0;
+    if(atom && doc->paths[atom].atom==ATOM_BOOKMARK) {
+        size_t node=doc_atom_node(doc,b,atom),j;
+        const char *old=node==NO_NODE?NULL:xml_attr(&doc->tree->n[node],NS_TXT "|name");
+        if(old && tree_is(doc->tree,node,NS_TXT "|bookmark") && current_tree(editor,&tree)) {
+            for(j=0;j<tree.count;j++)
+                if(tree_is(&tree,j,NS_TXT "|bookmark") &&
+                    xml_attr(&tree.n[j],NS_TXT "|name") &&
+                    !strcmp(old,xml_attr(&tree.n[j],NS_TXT "|name")))
+                    break;
+            if(j<tree.count) {
+                size_t k;
+                for(k=0;k<tree.count;k++) {
+                    const char *ref=xml_attr(&tree.n[k],NS_TXT "|ref-name");
+                    const char *href=xml_attr(&tree.n[k],NS_XLINK "|href");
+                    const char *other=xml_attr(&tree.n[k],NS_TXT "|name");
+                    if((ref && !strcmp(ref,old)) || (href && href[0]=='#' && !strcmp(href+1,old)) ||
+                        (k!=j && tree_is(&tree,k,NS_TXT "|bookmark") && other && !strcmp(other,old))) {
+                        message(editor,"Bookmark is referenced or ambiguous; original preserved");
+                        tree_free(&tree);free(xml.s);
+                        return;
+                    }
+                }
+            }
+            if(j<tree.count && !doc->tracked && confirm_delete_structure(editor,"Remove this bookmark?") &&
+                tree_replace(&tree,0,tree.n[j].start,tree.n[j].end,NULL,0,&xml) &&
+                commit_structure(editor,&xml,0,editor->pos.b))
+                message(editor,"Bookmark removed");
+            tree_free(&tree);free(xml.s);
+            return;
+        }
+    }
+    name=prompt(editor,"Bookmark name (letters, digits, underscore): ","");
+    if(!name) return;
+    if(!fields_name_valid(name)) {
+        message(editor,"Bookmark requires an identifier of 1-63 characters");
+        goto done;
+    }
+    if(!current_tree(editor,&tree)) goto done;
+    for(i=0;i<tree.count;i++)
+        if(tree_is(&tree,i,NS_TXT "|bookmark") || tree_is(&tree,i,NS_TXT "|bookmark-start") ||
+            tree_is(&tree,i,NS_TXT "|reference-mark") || tree_is(&tree,i,NS_TXT "|reference-mark-start")) {
+            const char *n=xml_attr(&tree.n[i],NS_TXT "|name");
+            if(n && !strcmp(n,name)) {
+                message(editor,"Bookmark name already exists");goto done;
+            }
+        }
+    fmt(&raw,"<text:bookmark xmlns:text=\"" NS_TXT "\" text:name=\"%s\"/>",name);
+    if(author_atom(editor,&raw,ATOM_BOOKMARK,NULL))
+        message(editor,"Bookmark inserted");
+done:
+    free(raw.s);free(name);tree_free(&tree);
+}
+
+static void bookmark_manager(Editor *editor)
+{
+    XmlTree tree={0};
+    const char *choices[256];
+    size_t nodes[256],count=0,i,j;
+    char *choice;
+    if(!current_tree(editor,&tree))
+        return;
+    for(i=0;i<tree.count && count<256;i++)
+        if(tree_is(&tree,i,NS_TXT "|bookmark") || tree_is(&tree,i,NS_TXT "|bookmark-start") ||
+            tree_is(&tree,i,NS_TXT "|reference-mark") || tree_is(&tree,i,NS_TXT "|reference-mark-start")) {
+            const char *name=xml_attr(&tree.n[i],NS_TXT "|name");
+            if(name && *name) {choices[count]=name;nodes[count++]=i;}
+        }
+    if(!count) {message(editor,"No bookmarks or named anchors");goto done;}
+    choice=value_pick(editor," Bookmarks and named anchors ",NULL,choices,count,NULL,"Enter jumps to the selected anchor");
+    if(!choice) goto done;
+    for(i=0;i<count && strcmp(choice,choices[i]);i++) ;
+    free(choice);
+    if(i<count) {
+        size_t at=nodes[i];
+        const char *name=choices[i];
+        while(at!=NO_NODE && tree.n[at].block==NO_NODE) at=tree.n[at].parent;
+        if(at!=NO_NODE && tree.n[at].block<editor->d->n) {
+            Block *b;
+            outline_jump(editor,tree.n[at].block);
+            b=&editor->d->b[editor->pos.b];
+            for(j=0;j<b->n;j++) {
+                unsigned atom=path_atom(editor->d,b->g[j].path);
+                if(atom && editor->d->paths[atom].atom==ATOM_BOOKMARK) {
+                    size_t k=doc_atom_node(editor->d,b,atom);
+                    const char *n=k==NO_NODE?NULL:xml_attr(&editor->d->tree->n[k],NS_TXT "|name");
+                    if(n && !strcmp(n,name)) {editor->pos.p=j;break;}
+                }
+            }
+            message(editor,"Bookmark: %s",name);
+        } else message(editor,"Anchor is inside a protected structure");
+    }
+done:
+    tree_free(&tree);
+}
+
+static void insert_document_field(Editor *editor)
+{
+    static const char *const choices[]={"Document title","Document subject","Author","Filename","Word count","Date","Time"};
+    static const char *const tags[]={"title","subject","creator","file-name","word-count","date","time"};
+    char *choice=value_pick(editor," Insert document field ",NULL,choices,7,NULL,"Native field; Edit > Update fields refreshes caches");
+    Buf value={0},raw={0};
+    int i;
+    if(!choice) return;
+    for(i=0;i<7 && strcmp(choice,choices[i]);i++) ;
+    free(choice);
+    if(i==7 || !fields_value(editor->d,tags[i],&value)) goto done;
+    fmt(&raw,"<text:%s xmlns:text=\"" NS_TXT "\"",tags[i]);
+    if(!strcmp(tags[i],"file-name")) str(&raw," text:display=\"name-and-extension\"");
+    str(&raw,">");
+    if(value.n) escxml(&raw,value.s);
+    fmt(&raw,"</text:%s>",tags[i]);
+    if(author_atom(editor,&raw,ATOM_FIELD,NULL))
+        message(editor,"Document field inserted");
+done:
+    free(value.s);free(raw.s);
+}
+
+static void counter_command(Editor *editor,int insert)
+{
+    XmlTree tree={0};
+    SequenceCounter c[FIELD_LIMIT];
+    char rows[FIELD_LIMIT][128],*choice=NULL,*name=NULL,id[64];
+    const char *choices[FIELD_LIMIT+1],*declare=NULL;
+    size_t count,i;
+    Buf raw={0},xml={0},next={0};
+    if(!current_tree(editor,&tree)) return;
+    if(!fields_counters(&tree,c,&count)) {
+        message(editor,"Ambiguous or oversized sequence declarations");goto done;
+    }
+    choices[0]="New named counter...";
+    for(i=0;i<count;i++) {
+        snprintf(rows[i],sizeof rows[i],"%-24.24s  %4u fields   %s",c[i].name,c[i].count,
+            c[i].protected_counter?"Protected/imported scope":"Document scope");
+        choices[i+1]=rows[i];
+    }
+    choice=value_pick(editor,insert?" Insert counter field ":" Named sequence counters ",NULL,
+        choices,count+1,NULL,"Name / occurrences / scope; document-wide simple increments");
+    if(!choice) goto done;
+    if(!strcmp(choice,choices[0])) {
+        name=prompt(editor,"Counter name (letters, digits, underscore): ","");
+        if(!name) goto done;
+        if(!fields_name_valid(name)) {message(editor,"Invalid counter identifier");goto done;}
+        for(i=0;i<count;i++)
+            if(!strcmp(name,c[i].name)) {message(editor,"Counter already exists");goto done;}
+        declare=name;
+    } else {
+        for(i=0;i<count && strcmp(choice,rows[i]);i++) ;
+        if(i==count) goto done;
+        if(c[i].protected_counter) {message(editor,"Imported counter scope/formula is protected");goto done;}
+        name=xs(c[i].name);
+        if(!insert) {message(editor,"Counter %s: %u sequence fields, document scope",name,c[i].count);goto done;}
+    }
+    if(!insert) {
+        doc_xml(editor->d,&xml);
+        if(fields_declare(&xml,name,&next)) {
+            size_t bi=editor->pos.b,oldn=editor->d->n;
+            if(commit_structure(editor,&next,0,bi)) {
+                if(editor->d->n>oldn && bi+1<editor->d->n) editor->pos.b=bi+1;
+                message(editor,"Counter declared");
+            }
+        } else message(editor,"%s",error_msg);
+        goto done;
+    }
+    do {
+        snprintf(id,sizeof id,"Oddtext_Sequence_%u",++editor->d->serial);
+    } while(strstr(tree.raw[0],id));
+    fmt(&raw,"<text:sequence xmlns:text=\"" NS_TXT "\" xmlns:style=\"" NS_STY
+        "\" xmlns:ooow=\"http://openoffice.org/2004/writer\" text:name=\"%s\" text:ref-name=\"%s\" "
+        "style:num-format=\"1\" text:formula=\"ooow:%s+1\">1</text:sequence>",name,id,name);
+    if(author_atom(editor,&raw,ATOM_SEQUENCE,declare))
+        message(editor,"Counter field inserted");
+done:
+    free(name);free(choice);free(raw.s);free(xml.s);free(next.s);tree_free(&tree);
+}
+
+static void update_fields(Editor *editor)
+{
+    Buf raw={0},xml={0};
+    doc_xml(editor->d,&raw);
+    if(fields_refresh(editor->d,&raw,&xml,0)) {
+        if(raw.n==xml.n && !memcmp(raw.s,xml.s,raw.n))
+            message(editor,"Fields already current");
+        else if(commit_structure(editor,&xml,0,editor->pos.b))
+            message(editor,"Fields updated");
+    } else message(editor,"%s",error_msg);
+    free(raw.s);free(xml.s);
+}
+
 /* A small named Unicode catalogue plus a validated arbitrary code point.
  * The ASCII names remain legible in a non-Unicode terminal. */
 static void special_character(Editor *editor)
@@ -8130,6 +8534,12 @@ static int available(Editor *editor, int a)
         return !block->ro && block->table == NO_NODE;
     case A_PAGE_BREAK:
         return !block->ro && block->style_safe && block->table == NO_NODE && block->list == NO_NODE;
+    case A_DOCUMENT_NUMBERING:
+    case A_COUNTER_MANAGER:
+    case A_INSERT_COUNTER:
+    case A_INSERT_FIELD:
+    case A_INSERT_BOOKMARK:
+    case A_UPDATE_FIELDS:
     case A_HEADER:
     case A_FOOTER:
     case A_PAGE_SETUP:
@@ -8249,6 +8659,8 @@ static int menu_loop(Editor *editor, int m)
         A_NAMED_STYLES,
         A_DEFAULT_STYLE,
         A_NONE,
+        A_DOCUMENT_NUMBERING,
+        A_COUNTER_MANAGER,
         A_LIST_NUMBERING,
         A_LIST_INDENT,
         A_LIST_OUTDENT,
@@ -8270,6 +8682,7 @@ static int menu_loop(Editor *editor, int m)
         A_SELECT_ALL,
         A_DELETE,
         A_CANONICALIZE,
+        A_UPDATE_FIELDS,
         A_SPELL,
         A_SHARED_CLEAR
     };
@@ -8279,6 +8692,7 @@ static int menu_loop(Editor *editor, int m)
         A_EXPAND_OBJECTS,
         A_TREE,
         A_OUTLINE,
+        A_BOOKMARK_MANAGER,
         A_OUTLINE_PANE,
         A_STATS,
         A_DIAGNOSTICS,
@@ -9079,6 +9493,8 @@ static void help(Editor *e)
         "# Formatting",
         "Format > Font family (F) and Font size (Z) pick common values or allow a custom entry. They affect marked text or subsequent typing, like Bold, Italic, Underline and Strikethrough. Superscript (R) and Subscript (T) set text position; status flags show it on a terminal.",
         "The terminal cannot display actual fonts or sizes; use Reveal Codes or Print preview to inspect them. A font need not be installed to name it in ODT.",
+        "Format > Document numbering (O): legal-numbering preset or edit each heading level independently. Format > Named counters (Q) manages separate document-wide sequence definitions; Insert > Counter field (V) inserts a native increment.",
+        "Insert > Bookmark (K) creates a point anchor; invoke on its marker to remove an unreferenced bookmark. View > Bookmarks (B) jumps to anchors. Insert > Document field (D) inserts metadata, filename, date/time or word count; Edit > Update fields (W) refreshes simple field caches.",
         "Insert > Special character (R) lists common symbols. C accepts a hexadecimal Unicode code point, e.g. U+03C0 for pi. PostScript supports common Greek and mathematical symbols.",
         "Insert > Page header or Page footer: Tab to Page number and choose Current page for a live decimal number, with optional text before and after.",
         "Format > Alignment directly changes the current or marked paragraphs. Use Properties (Alt-P) to change margins, line spacing, tab stops and other properties.",
@@ -9883,6 +10299,7 @@ static int folded_command_safe(int a)
     switch (a) {
     case A_TEXT_VIEW:
     case A_EXPAND_OBJECTS:
+    case A_BOOKMARK_MANAGER:
     case A_BODY_FOLD:
     case A_UNFOLD_ALL:
     case A_OUTLINE_PANE:
@@ -10198,6 +10615,27 @@ static int execute(Editor *editor, int a)
         break;
     case A_SECTION:
         section_insert(editor);
+        break;
+    case A_INSERT_BOOKMARK:
+        insert_bookmark(editor);
+        break;
+    case A_BOOKMARK_MANAGER:
+        bookmark_manager(editor);
+        break;
+    case A_INSERT_FIELD:
+        insert_document_field(editor);
+        break;
+    case A_COUNTER_MANAGER:
+        counter_command(editor,0);
+        break;
+    case A_INSERT_COUNTER:
+        counter_command(editor,1);
+        break;
+    case A_UPDATE_FIELDS:
+        update_fields(editor);
+        break;
+    case A_DOCUMENT_NUMBERING:
+        document_numbering(editor);
         break;
     case A_LIST_NUMBERING:
         list_numbering(editor);

@@ -1,6 +1,8 @@
 /* Semantic document export. The live projection is read only; generated
  * markup deliberately contains no raw XML, scripts or external resources. */
 #include "oddtext.h"
+#include "fields.h"
+#include "numbering.h"
 #include <ctype.h>
 #include <strings.h>
 
@@ -126,9 +128,23 @@ static void inline_content(Export *e, const Block *b)
                         linked = 1;
                     } else
                         e->warnings |= EW_LINK;
-                } else
+                } else if (e->doc->paths[atom].atom != ATOM_BOOKMARK &&
+                    e->doc->paths[atom].atom != ATOM_FIELD && e->doc->paths[atom].atom != ATOM_SEQUENCE)
                     e->warnings |= EW_OBJECT;
             }
+        }
+        if (atom && (e->doc->paths[atom].atom==ATOM_BOOKMARK ||
+            e->doc->paths[atom].atom==ATOM_FIELD || e->doc->paths[atom].atom==ATOM_SEQUENCE)) {
+            size_t node=doc_atom_node(e->doc,b,atom);
+            Buf cached={0};
+            if(e->doc->paths[atom].atom!=ATOM_BOOKMARK && node!=NO_NODE &&
+                fields_cached(e->doc->tree,node,&cached)) {
+                size_t at=0;
+                while(at<cached.n) character(e,utfget(cached.s,cached.n,&at),0);
+            }
+            free(cached.s);
+            while(i+1<b->n && path_atom(e->doc,b->g[i+1].path)==atom) i++;
+            continue;
         }
         if (g.path != prev_path) {
             resolved = glyph_bits(e->doc, b, g.path);
@@ -179,6 +195,7 @@ static void html_paragraph(Export *e, const Block *b)
     str(e->out, ">");
     if (!b->n && !b->ro)
         str(e->out, "<br />");
+    if(b->outline_label) { escxml(e->out,b->outline_label); str(e->out," "); }
     inline_content(e, b);
     fmt(e->out, "</%s>\n", tag);
 }
@@ -283,6 +300,7 @@ static void markdown_paragraph(Export *e, const Block *b, int *list_active)
         str(e->out, "#");
     if (level)
         str(e->out, " ");
+    if(b->outline_label) { const char *q; for(q=b->outline_label;*q;q++) character(e,(unsigned char)*q,0); str(e->out," "); }
     inline_content(e, b);
     str(e->out, *list_active ? "\n" : "\n\n");
 }
@@ -406,6 +424,7 @@ static void export_range(Export *e, size_t begin, size_t end, int tables)
 void doc_markup(Doc *doc, Buf *out, int markdown, unsigned *warnings)
 {
     Export e;
+    outline_refresh(doc);
     e.doc = doc;
     e.out = out;
     e.warnings = 0;

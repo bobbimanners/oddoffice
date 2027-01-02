@@ -1,6 +1,8 @@
 /* ODT ZIP packaging, file I/O, text conversion and atomic saves. */
 #include "oddtext.h"
 #include "odfzip.h"
+#include "numbering.h"
+#include "fields.h"
 #include <unistd.h>
 #include <fcntl.h>
 #include <errno.h>
@@ -974,6 +976,8 @@ void doc_text(Doc *doc, Buf *out, int native_text)
 {
     size_t i, j;
     int first = 1, eol = native_text ? doc->text_eol : 1;
+    if (!native_text)
+        outline_refresh(doc);
     if (native_text && doc->text_bom)
         str(out, "\xef\xbb\xbf");
     for (i = 0; i < doc->n; i++) {
@@ -984,6 +988,8 @@ void doc_text(Doc *doc, Buf *out, int native_text)
         if (!first)
             text_newline(out, eol);
         first = 0;
+        if (block->outline_label && !native_text)
+            fmt(out,"%s ",block->outline_label);
         if (block->list != NO_NODE) {
             for (k = 1; k < block->list_level; k++)
                 str(out, "  ");
@@ -999,6 +1005,15 @@ void doc_text(Doc *doc, Buf *out, int native_text)
             fmt(out, "[%s]", block->label);
         for (j = 0; j < block->n; j++) {
             uint32_t c = block->g[j].ch;
+            unsigned atom=path_atom(doc,block->g[j].path);
+            if(atom && (doc->paths[atom].atom==ATOM_BOOKMARK || doc->paths[atom].atom==ATOM_FIELD ||
+                doc->paths[atom].atom==ATOM_SEQUENCE)) {
+                size_t node=doc_atom_node(doc,block,atom);
+                if(doc->paths[atom].atom!=ATOM_BOOKMARK && node!=NO_NODE)
+                    { Buf v={0}; if(fields_cached(doc->tree,node,&v)) add(out,v.s,v.n); free(v.s); }
+                while(j+1<block->n && path_atom(doc,block->g[j+1].path)==atom) j++;
+                continue;
+            }
             if (c == '\n')
                 text_newline(out, eol);
             else

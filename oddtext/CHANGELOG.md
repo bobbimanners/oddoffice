@@ -1,5 +1,22 @@
 # Oddtext 0.9.9pl7
 
+### Phase 1 — structured document numbering and fields
+
+- Explicit Document numbering manager, independent of ordinary lists:
+  native ten-level heading numbering, legal/no-numbering presets, per-level
+  format, ancestors, starts and affixes, and example labels. Derived
+  numbering in the editor, outline, native printing and exports.
+- Native point bookmarks, bookmark navigator and guarded removal; named
+  reference anchors are protected inline objects, not printed text.
+- Native document metadata/date/time/filename/word-count fields, named
+  document-wide sequence declarations and simple increment fields.
+  Refresh supported caches explicitly; simple sequences also renumber
+  on structural changes. Complex imports and chapter scopes preserved.
+- Undoable lexical edits, existing style geometry retained, no new
+  mandatory dependencies. Cross-reference and caption automation comes
+  in Phase 2.
+
+
 ### Package-native image resources
 
 - Insert and Replace write standard Pictures/ members with matching

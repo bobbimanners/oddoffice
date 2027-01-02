@@ -25,7 +25,7 @@ typedef struct {
     int table_rrepeat, table_crepeat, table_rspan, table_cspan, table_header;
     unsigned empty_path;
     int original, changed, hidden, invisible, ro, heading, join_safe, style_safe, inline_edit;
-    char *open, *close, *style, *label;
+    char *open, *close, *style, *label, *outline_label;
     Glyph *g;
     size_t n, cap;
 } Block;
@@ -103,7 +103,10 @@ enum {
     ATOM_OBJECT,
     ATOM_LINK,
     ATOM_FOOTNOTE,
-    ATOM_ENDNOTE
+    ATOM_ENDNOTE,
+    ATOM_BOOKMARK,
+    ATOM_FIELD,
+    ATOM_SEQUENCE
 };
 /* Nested inline markup. Atomic paths own opaque XML and are not split. */
 typedef struct {
@@ -195,6 +198,7 @@ unsigned glyph_bits(Doc *d, const Block *b, unsigned path);
 int block_align(Doc *d, const Block *b);
 unsigned path_atom(Doc *d, unsigned path);
 size_t doc_atom_node(Doc *d, const Block *b, unsigned atom);
+unsigned doc_raw_atom(Doc *d, const char *xml, int kind);
 unsigned pathadd(Doc *d, unsigned parent, const char *open, const char *close, const char *name);
 unsigned style_overlay(Doc *d, unsigned path, unsigned bit, int on);
 Block new_block(const Block *prev);

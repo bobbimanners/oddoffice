@@ -1,6 +1,7 @@
 /* Document projection and XML serialization. Original source bytes remain authoritative for unedited blocks. */
 #include "oddtext.h"
 #include "tabs.h"
+#include "fields.h"
 #include <ctype.h>
 #define X(ns,tag) ns "|" tag
 
@@ -96,6 +97,13 @@ static unsigned atom_path(Doc *doc, XmlTree *tree, const XmlNode *node)
     path->close = xs("");
     path->name = xs(xml_attr(node, X(NS_TXT, "style-name")) ? xml_attr(node, X(NS_TXT, "style-name")) : "");
     return (unsigned) doc->np++;
+}
+
+unsigned doc_raw_atom(Doc *doc, const char *xml, int kind)
+{
+    unsigned p = pathadd(doc,0,xml,"","");
+    doc->paths[p].atom=kind;
+    return p;
 }
 
 /* Find the nearest atomic object in the inline path ancestry. */
@@ -341,6 +349,34 @@ static void inline_text(Doc *doc, XmlTree *tree, size_t node_index, Block *block
         if (n->na || n->first != NO_NODE)
             block->ro = 1;
         return;
+    }
+    {
+        int kind=fields_kind(tree,node_index);
+        if(kind) {
+            Buf value={0};
+            unsigned atom;
+            if(path || tree->limited || !fields_cached(tree,node_index,&value)) {
+                block->ro=1;
+                free(value.s);
+                return;
+            }
+            atom=atom_path(doc,tree,n);
+            doc->paths[atom].atom=kind;
+            block->inline_edit=1;
+            if(kind==ATOM_BOOKMARK) {
+                const char *name=xml_attr(n,X(NS_TXT,"name"));
+                free(value.s);
+                memset(&value,0,sizeof value);
+                fmt(&value,"[Bookmark: %s]",name?name:"?");
+            } else if(!value.n)
+                str(&value,"[Field]");
+            offset=0;
+            while(offset<value.n)
+                append_glyph(block,utfget(value.s,value.n,&offset),atom,raw,0);
+            *raw=0;
+            free(value.s);
+            return;
+        }
     }
     /* Direct children can be retained as atomic XML while editing adjacent
      * ordinary text. Nested objects remain protected until namespace and

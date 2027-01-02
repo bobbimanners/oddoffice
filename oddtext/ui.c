@@ -138,7 +138,14 @@ const Command commands[A_COUNT] = {
     C("text-editor-view", "Text editor view", "", M_VIEW, 'w'),
     C("copy-table", "Copy table", "", M_TABLE, 'o'),
     C("delete-table", "Delete table...", "", M_TABLE, 't'),
-    C("expand-objects", "Expand embedded objects", "", M_VIEW, 'e')
+    C("expand-objects", "Expand embedded objects", "", M_VIEW, 'e'),
+    C("document-numbering", "Document numbering...", "", M_FORMAT, 'o'),
+    C("insert-bookmark", "Bookmark...", "", M_INSERT, 'k'),
+    C("bookmarks", "Bookmarks...", "", M_VIEW, 'b'),
+    C("insert-field", "Document field...", "", M_INSERT, 'd'),
+    C("counters", "Named counters...", "", M_FORMAT, 'q'),
+    C("insert-counter", "Counter field...", "", M_INSERT, 'v'),
+    C("update-fields", "Update fields", "", M_EDIT, 'w')
 };
 typedef struct {
     int key;

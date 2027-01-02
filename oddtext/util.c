@@ -14,6 +14,7 @@ void block_free(Block *block)
     free(block->close);
     free(block->style);
     free(block->label);
+    free(block->outline_label);
     free(block->g);
     memset(block, 0, sizeof *block);
 }
@@ -26,6 +27,7 @@ Block block_copy(const Block *block)
     c.close = xs(block->close);
     c.style = xs(block->style);
     c.label = xs(block->label);
+    c.outline_label = block->outline_label ? xs(block->outline_label) : NULL;
     c.cap = c.n;
     c.g = xmalloc(c.n * sizeof *c.g);
     if (c.n)

@@ -6,6 +6,8 @@
 #include "psmetrics.h"
 #include "psimage.h"
 #include "imageedit.h"
+#include "numbering.h"
+#include "fields.h"
 #include "tabs.h"
 #include "ui.h"
 #include <strings.h>
@@ -1041,8 +1043,14 @@ static void para_plan(Doc *doc, Block *block, PsPage *p, PsParagraph *para)
     para->next = keep_property(doc, block, P_KEEP_NEXT, block->heading != 0, p);
     para->orphans = line_minimum(doc, block, P_ORPHANS, p);
     para->widows = line_minimum(doc, block, P_WIDOWS, p);
-    para->cap = block->n + 1;
+    para->cap = block->n + 1 + (block->outline_label ? strlen(block->outline_label) + 1 : 0);
     para->c = xmalloc(para->cap * sizeof *para->c);
+    if (block->outline_label) {
+        const char *q;
+        for (q = block->outline_label; *q; q++)
+            para_char(para, character((unsigned char)*q, para->base, p));
+        para_char(para, character(' ', para->base, p));
+    }
     for (i = 0; i < block->n; i++) {
         unsigned atom;
         int note;
@@ -1066,6 +1074,20 @@ static void para_plan(Doc *doc, Block *block, PsPage *p, PsParagraph *para)
             }
             while (i + 1 < block->n && path_atom(doc, block->g[i + 1].path) == atom)
                 i++;
+            continue;
+        }
+        if (atom && (doc->paths[atom].atom == ATOM_BOOKMARK ||
+            doc->paths[atom].atom == ATOM_FIELD || doc->paths[atom].atom == ATOM_SEQUENCE)) {
+            size_t node=doc_atom_node(doc,block,atom);
+            Buf cached={0};
+            if (doc->paths[atom].atom != ATOM_BOOKMARK && node != NO_NODE &&
+                fields_cached(doc->tree,node,&cached)) {
+                size_t at=0;
+                while(at<cached.n)
+                    para_char(para,character(utfget(cached.s,cached.n,&at),s,p));
+            }
+            free(cached.s);
+            while(i+1<block->n && path_atom(doc,block->g[i+1].path)==atom) i++;
             continue;
         }
         if (atom && doc->paths[atom].atom != ATOM_LINK)
@@ -2448,10 +2470,17 @@ static void toc_draw(Doc *doc, PsPage *page)
         limit = right - left - reserve;
         if (limit < 1)
             limit = 1;
-        c = xmalloc((b->n + 25)*sizeof *c);
-        for (n = 0; n < b->n; n++) {
-            uint32_t ch = b->g[n].ch;
-            c[n] = character(ch < 32 ? ' ' : ch, base, page);
+        c = xmalloc((b->n + 25 + (b->outline_label ? strlen(b->outline_label)+1 : 0))*sizeof *c);
+        n = 0;
+        if (b->outline_label) {
+            const char *q;
+            for (q = b->outline_label; *q; q++)
+                c[n++] = character((unsigned char)*q, base, page);
+            c[n++] = character(' ', base, page);
+        }
+        for (k = 0; k < b->n; k++) {
+            uint32_t ch = b->g[k].ch;
+            c[n++] = character(ch < 32 ? ' ' : ch, base, page);
         }
         while (n > 1 && c[n - 1].code == ' ')
             n--;
@@ -2562,6 +2591,7 @@ int doc_postscript(Doc *doc, FILE *out, unsigned *warnings)
     memset(&page, 0, sizeof page);
     page.out = out;
     page.doc = doc;
+    outline_refresh(doc);
     ui_load(&config);
     page.config = &config;
     geometry(doc, &page);

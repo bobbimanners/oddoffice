@@ -3721,8 +3721,111 @@ class Oddtext(unittest.TestCase):
         self.assertNotEqual(p.returncode, 0)
         self.assertIn("Signed ODT", p.stderr)
 
+    def test_phase1_outline_numbering_native_and_undo(self):
+        prefix=CONTENT.split("<office:text>")[0]+"<office:text>"
+        headings=[(1,"First"),(2,"Second"),(3,"Third"),(4,"Fourth"),(2,"Another"),(1,"Next")]
+        content=prefix+"".join(f'<text:h text:outline-level="{n}">{t}</text:h>' for n,t in headings)+                "</office:text></office:body></office:document-content>"
+        fixture(self.p,content)
+        ch=open_editor(self.p,dimensions=(32,100))
+        ch.send("\x1bmo");ch.expect("Document numbering")
+        ch.send("\r");ch.expect("Document numbering updated")
+        save(ch)
+        self.assertEqual(xml(self.p),content.encode())
+        with zipfile.ZipFile(self.p) as z:
+            styles=ET.fromstring(z.read("styles.xml"))
+            rules=styles.findall(".//text:outline-level-style-number",NS)
+            self.assertEqual(len(rules),10)
+            self.assertEqual(rules[3].get(f"{{{TXT}}}display-levels"),"4")
+        text=subprocess.check_output([EXE,"--text",str(self.p)],text=True)
+        for line in ("1. First","1.1. Second","1.1.1. Third","1.1.1.1. Fourth","1.2. Another","2. Next"):
+            self.assertIn(line,text)
+        ps=subprocess.check_output([EXE,"--postscript",str(self.p)])
+        self.assertIn(b"1.1.1.1.",ps)
+        ch.sendcontrol("z");ch.expect("Undo");save(ch)
+        self.assertNotIn("1. First",subprocess.check_output([EXE,"--text",str(self.p)],text=True))
+        ch.sendcontrol("y");ch.expect("Redo");save(ch)
+        self.assertIn("1.1.1.1. Fourth",subprocess.check_output([EXE,"--text",str(self.p)],text=True))
+        quit_editor(ch)
+
+    def test_phase1_imported_outline_level_edit_preserves_geometry(self):
+        prefix=CONTENT.split("<office:text>")[0]+"<office:text>"
+        content=prefix+'<text:h text:outline-level="1">Root</text:h><text:h text:outline-level="2">Child</text:h>'+                '</office:text></office:body></office:document-content>'
+        geometry='<style:list-level-properties text:space-before="0.5in"/>'
+        rule=('<text:outline-style xmlns:text="'+TXT+'" style:name="ImportedOutline">'
+              '<text:outline-level-style-number text:level="1" style:num-format="I" style:num-suffix="."/>'
+              '<text:outline-level-style-number text:level="2" style:num-format="1" text:display-levels="2" '
+              'style:num-suffix=".">'+geometry+'</text:outline-level-style-number></text:outline-style>')
+        styles=STYLES.replace("</office:styles>",rule+"</office:styles>")
+        fixture(self.p,content,{"styles.xml":styles.encode()})
+        ch=open_editor(self.p,dimensions=(32,100))
+        ch.send("\x1bmo");ch.expect("Document numbering")
+        ch.send("\x1b[B"*3+"\r");ch.expect("Outline level properties")
+        ch.send("\t\t");ch.sendcontrol("u");ch.send("5\r")
+        ch.expect("Document numbering updated");save(ch)
+        with zipfile.ZipFile(self.p) as z:
+            new=z.read("styles.xml")
+            self.assertIn(geometry.encode(),new)
+            self.assertIn(b'style:num-format="I"',new)
+        self.assertIn("I.5. Child",subprocess.check_output([EXE,"--text",str(self.p)],text=True))
+        quit_editor(ch)
+
+    def test_phase1_sequence_reorders_with_outline(self):
+        prefix=CONTENT.split("<office:text>")[0]+"<office:text>"
+        decl='<text:sequence-decls><text:sequence-decl text:name="Figure" text:display-outline-level="0"/></text:sequence-decls>'
+        def section(title,n):
+            return (f'<text:h text:outline-level="1">{title}</text:h><text:p>{title} figure '
+                    f'<text:sequence xmlns:ooow="http://openoffice.org/2004/writer" '
+                    f'text:name="Figure" text:ref-name="seq{n}" style:num-format="1" '
+                    f'text:formula="ooow:Figure+1">{n}</text:sequence></text:p>')
+        content=prefix+decl+section("One",1)+section("Two",2)+"</office:text></office:body></office:document-content>"
+        fixture(self.p,content)
+        ch=open_editor(self.p,dimensions=(32,100))
+        ch.send("\x1by");ch.expect("Document outline")
+        ch.send("j");ch.expect("Section moved")
+        ch.send("\x1b");save(ch)
+        root=ET.fromstring(xml(self.p))
+        self.assertEqual([x.text for x in root.findall(".//text:h",NS)],["Two","One"])
+        self.assertEqual([x.text for x in root.findall(".//text:sequence",NS)],["1","2"])
+        self.assertEqual([x.get(f"{{{TXT}}}ref-name") for x in root.findall(".//text:sequence",NS)],["seq2","seq1"])
+        ch.sendcontrol("z");ch.expect("Undo");save(ch)
+        self.assertEqual(xml(self.p),content.encode())
+        quit_editor(ch)
+
+    def test_phase1_bookmarks_fields_and_counters(self):
+        ch=open_editor(self.p,dimensions=(35,110))
+        ch.send("Alpha")
+        ch.send("\x1bnk");ch.expect("Bookmark name")
+        ch.send("Anchor_1\r");ch.expect("Bookmark inserted")
+        ch.send("\x1b[1;5F")
+        ch.send("\x1bnv");ch.expect("Insert counter field")
+        ch.send("\r");ch.expect("Counter name")
+        ch.send("Figure\r");ch.expect("Counter field inserted")
+        ch.send("\x1b[1;5F")
+        ch.send("\x1bnv");ch.expect("Insert counter field")
+        ch.send("\x1b[B\r");ch.expect("Counter field inserted")
+        ch.send("\x1b[1;5F")
+        ch.send("\x1bnd");ch.expect("Insert document field")
+        ch.send("\x1b[B"*4+"\r");ch.expect("Document field inserted")
+        save(ch)
+        root=ET.fromstring(xml(self.p))
+        self.assertEqual(root.find(".//text:bookmark",NS).get(f"{{{TXT}}}name"),"Anchor_1")
+        self.assertEqual(root.find(".//text:sequence-decl",NS).get(f"{{{TXT}}}name"),"Figure")
+        self.assertEqual([x.text for x in root.findall(".//text:sequence",NS)],["1","2"])
+        self.assertEqual(root.find(".//text:word-count",NS).text,"1")
+        self.assertNotIn("Bookmark",subprocess.check_output([EXE,"--text",str(self.p)],text=True))
+        ps=subprocess.check_output([EXE,"--postscript",str(self.p)])
+        self.assertNotIn(b"Bookmark",ps)
+        ch.send("\x1bvb");ch.expect("Bookmarks and named anchors")
+        ch.send("\r");ch.expect("Bookmark: Anchor_1")
+        ch.send("\x1b[1;5F");ch.send(" Beta")
+        ch.send("\x1bew");ch.expect("Fields updated")
+        save(ch)
+        root=ET.fromstring(xml(self.p))
+        self.assertEqual(root.find(".//text:word-count",NS).text,"2")
+        quit_editor(ch)
+
     def test_unsupported_inline_preserved(self):
-        content = CONTENT.replace("Hello ", "<text:bookmark text:name='mark'/>Hello ")
+        content = CONTENT.replace("Hello ", "<text:variable-get text:name='unsupported'>value</text:variable-get>Hello ")
         fixture(self.p, content)
         ch = open_editor(self.p)
         ch.send("X")

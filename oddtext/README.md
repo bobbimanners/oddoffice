@@ -141,3 +141,40 @@ undone insertion is not written to the package unless redone.
 Existing archive resources, including unused or replaced ones, are
 preserved conservatively. Older inline base64 images remain readable
 and can be replaced without migrating unrelated markup.
+
+### Structured document numbering, bookmarks and fields
+
+Format > Document numbering (Alt-M, O) shows the ten semantic heading
+levels, the paragraph styles actually in use, examples, and start values.
+Choose legal numbering (1.1.1.1.) or no numbering as a preset, or edit an
+individual level's decimal, alphabetic, Roman or disabled number format,
+number of ancestor levels, starting value, and prefix/suffix. Heading
+labels derive from native text:outline-style in styles.xml; they are
+not inserted into the paragraph. Native PostScript/PDF, outline views,
+text/HTML/Markdown export and native printed contents use the labels.
+Imported supported numeric levels are edited lexically, retaining
+their geometry and unrelated properties. Unsupported numbering formats,
+non-ASCII affixes, and ambiguous levels are protected. The terminal and
+native print geometry are approximate; the numbering logic is independent
+of the heading paragraph style. Change semantic levels using Heading level.
+
+Insert > Bookmark (Alt-N, K) inserts a native point bookmark with a unique
+ASCII identifier. The marker is visible in the editor and Reveal Codes,
+not in printed or exported text. View > Bookmarks (Alt-V, B) lists up to
+256 point/range anchors and jumps to them. Invoke Bookmark at a point
+marker to remove it with confirmation; referenced or ambiguous bookmarks
+are protected. Range creation/editing is not yet supported.
+
+Format > Named counters (Alt-M, Q) declares or inspects native
+document-wide sequence counters. Insert > Counter field (Alt-N, V)
+inserts a native increment field for an existing or new counter with a
+unique reference identity. Simple decimal increments refresh in document
+order during structural edits. Imported complex formulas and chapter
+scopes remain protected; no arbitrary formula evaluator is installed.
+Insert > Document field (Alt-N, D) inserts title, subject, author,
+filename, approximate word count, date or time. Edit > Update fields
+(Alt-E, W) explicitly refreshes supported caches in one undoable edit;
+complex/fixed imported fields remain unchanged. Bookmark and field
+atoms keep their original XML and protect the object itself while
+allowing adjacent ordinary text editing. Phase 2 will use these native
+counter/reference identities for automatic captions and cross-references.
