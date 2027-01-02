@@ -50,6 +50,31 @@ appearance and keybinding settings. The built-in editor is byte-oriented,
 limited to 4 MiB and soft-wraps long lines without changing the file. Full Unicode-aware editing, general
 YAML parsing, automatic synchronisation and reminders are outside this release.
 
+## Copy to Calendar
+
+Select a note and press **Y**, click **Copy to Calendar**, or use the Edit
+menu. Oddcal opens its event editor with the note title and Markdown body.
+Choose a date/time and save (Ctrl-S), or cancel with Esc. After a successful
+local save, Oddjob records `calendar_event: true` in the note's front matter;
+the note and all its checkboxes remain unchanged. The tree shows ▦ (C on
+ASCII terminals). Note Properties can clear or set the flag manually.
+Copying a flagged note asks for confirmation; the flag is not a live link
+to the appointment and does not track edits or deletions in Oddcal.
+
+The default command can be overridden in `~/.oddjobrc`:
+
+    calendar-command = oddcal new --calendar ToDo --title "$ODDJOB_TITLE" --notes "$ODDJOB_BODY"
+
+Set it to an empty value to disable the integration. The configured command
+runs via /bin/sh with the note title, body (excluding front matter) and
+filename in ODDJOB_TITLE, ODDJOB_BODY and ODDJOB_FILE, respectively.
+Keep variable expansions quoted; exit zero only after saving the event.
+A nonzero exit or interrupted command leaves the flag unchanged. Oddcal
+must be on PATH and the destination calendar must exist and be writable.
+Run vdirsyncer separately if remote synchronisation is desired. The existing
+Oddcal editor limits the description to 16383 bytes; long notes are rejected
+rather than silently truncated.
+
 ## Development
 
 Version 1.0 is a source readability and documentation release of 0.9pl2.

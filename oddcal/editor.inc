@@ -68,6 +68,8 @@ static void border(int y, int x, int w, int h)
     art(y + h - 1, x + w - 1, 1, 'j', role);
 }
 
+static int compose_only;
+
 static void box(int *y, int *x, int *w, int *h, const char *title, int maxw, int maxh)
 {
     int r, nested = parent_w > 0;
@@ -86,7 +88,7 @@ static void box(int *y, int *x, int *w, int *h, const char *title, int maxw, int
         *w = parent_w;
         *h = parent_h;
     } else if (!nested) {
-        draw();
+        if (!compose_only) draw();
         if (cols >= maxw + 8 && rows >= maxh + 4) {
             *w = maxw;
             *h = maxh;
@@ -1030,7 +1032,7 @@ static int repeat_scope(int allow_inspect)
     return k == 0 ? SCOPE_ALL : k == 1 ? SCOPE_FOLLOWING : k == 2 && allow_inspect ? SCOPE_ONE : -1;
 }
 
-static void edit_mode_ex(int ei, Event *draft, int duplicate, int forced_scope, int open_repeat)
+static int edit_mode_ex(int ei, Event *draft, int duplicate, int forced_scope, int open_repeat, int compose)
 {
     EditForm f, initial;
     Event *e = draft ? draft : ei >= 0 ? &events[ei] : NULL;
@@ -1047,11 +1049,11 @@ static void edit_mode_ex(int ei, Event *draft, int duplicate, int forced_scope, 
     const char *v, *tr, *cl;
     if (readonly) {
         strcpy(msg, "Read-only mode");
-        return;
+        return 0;
     }
     if (ei >= 0 && (e->unsafe || !cals[files[e->file].calendar].writable)) {
         strcpy(msg, "Protected or unsupported event: view only.");
-        return;
+        return 0;
     }
     if (ei >= 0) {
         rid = selected_rid(ei);
@@ -1060,12 +1062,12 @@ static void edit_mode_ex(int ei, Event *draft, int duplicate, int forced_scope, 
         if (recurring_event(ei)) {
             scope = forced_scope >= 0 ? forced_scope : recurrence_scope("Edit recurring event");
             if (scope < 0)
-                return;
+                return 0;
             if (scope != SCOPE_ONE) {
                 ei = event_master(ei);
                 if (ei < 0) {
                     strcpy(msg, "Series master not found.");
-                    return;
+                    return 0;
                 }
                 e = &events[ei];
             }
@@ -1074,7 +1076,7 @@ static void edit_mode_ex(int ei, Event *draft, int duplicate, int forced_scope, 
         memset(&rid, 0, sizeof rid);
     if (!nc) {
         strcpy(msg, "No calendar directory configured");
-        return;
+        return 0;
     }
     memset(&f, 0, sizeof f);
     f.existing = ei >= 0;
@@ -1084,7 +1086,7 @@ static void edit_mode_ex(int ei, Event *draft, int duplicate, int forced_scope, 
         if (strlen(e->title) >= sizeof f.title || strlen(e->location) >= sizeof f.location || strlen(e->notes) >= sizeof f.notes
             || strlen(e->rule) >= sizeof f.rule || strlen(e->attendees) >= sizeof f.attendees || strlen(e->reminders) >= sizeof f.reminders) {
             strcpy(msg, "Event text too long to safely edit.");
-            return;
+            return 0;
         }
         strcpy(f.title, e->title);
         strcpy(f.location, e->location);
@@ -1113,7 +1115,7 @@ static void edit_mode_ex(int ei, Event *draft, int duplicate, int forced_scope, 
             z = occurrence_end(e, rid);
             if (!split_tail_rule(ei, rid, f.rule, sizeof f.rule)) {
                 strcpy(msg, error);
-                return;
+                return 0;
             }
         }
         f.calendar = draft ? (draft_calendar >= 0 && draft_calendar < nc && cals[draft_calendar].writable ? draft_calendar
@@ -1167,7 +1169,7 @@ static void edit_mode_ex(int ei, Event *draft, int duplicate, int forced_scope, 
     }
     while (!stopflag) {
         parent_w = 0;
-        box(&y, &x, &w, &h, draft ? (duplicate ? "Duplicate event" : "New from template") : e ? (scope == SCOPE_ONE
+        box(&y, &x, &w, &h, compose ? "New event" : draft ? (duplicate ? "Duplicate event" : "New from template") : e ? (scope == SCOPE_ONE
             ? "Edit event - this occurrence" : scope == SCOPE_FOLLOWING ? "Edit event - this and following" : "Edit event")
             : "New event", 84, rows >= 38 ? 34 : 26);
         parent_x = x;
@@ -1377,7 +1379,7 @@ static void edit_mode_ex(int ei, Event *draft, int duplicate, int forced_scope, 
             break;
         if (field == EF_DELETE && (k == 13 || k == 10 || k == ' ')) {
             if (request_delete_scope(original, scope, rid))
-                return;
+                return 0;
             strcpy(localmsg, msg);
             msg[0] = 0;
             continue;
@@ -1437,12 +1439,14 @@ static void edit_mode_ex(int ei, Event *draft, int duplicate, int forced_scope, 
                 }
                 writecal = f.calendar;
                 parent_w = 0;
+                if (compose)
+                    return 1;
                 if (scope == SCOPE_ALL)
                     reload_saved(f.calendar, a);
                 else
                     reload_saved_occurrence(f.calendar, a, rid, scope);
                 strcpy(msg, "Event saved. Sync using vdirsyncer.");
-                return;
+                return 1;
             }
             if (!strncmp(error, "Both you and", 12)) {
                 if (confirm_detail("Discard your edits and reload this appointment?", error)) {
@@ -1450,8 +1454,7 @@ static void edit_mode_ex(int ei, Event *draft, int duplicate, int forced_scope, 
                     if (refreshed >= 0) {
                         parent_w = 0;
                         rebuild_keep();
-                        edit_mode_ex(ei, NULL, 0, -1, 0);
-                        return;
+                        return edit_mode_ex(ei, NULL, 0, -1, 0, 0);
                     }
                 }
             }
@@ -1543,8 +1546,7 @@ static void edit_mode_ex(int ei, Event *draft, int duplicate, int forced_scope, 
                         !confirm("Switch recurrence scope? Unsaved occurrence edits will be discarded."))
                         break;
                     parent_w = 0;
-                    edit_mode_ex(original, NULL, 0, target_scope, 1);
-                    return;
+                    return edit_mode_ex(original, NULL, 0, target_scope, 1, 0);
                 }
                 break;
             }
@@ -1576,11 +1578,12 @@ static void edit_mode_ex(int ei, Event *draft, int duplicate, int forced_scope, 
     }
     parent_w = 0;
     strcpy(msg, "Event editing cancelled.");
+    return 0;
 }
 
 static void edit_mode(int ei, Event *draft, int duplicate)
 {
-    edit_mode_ex(ei, draft, duplicate, -1, 0);
+    edit_mode_ex(ei, draft, duplicate, -1, 0, 0);
 }
 
 static void edit_recurrence(int ei)
@@ -1593,7 +1596,7 @@ static void edit_recurrence(int ei)
         return;
     }
     if (recurring_event(ei)) scope = repeat_scope(0);
-    if (scope >= 0) edit_mode_ex(ei, NULL, 0, scope, 1);
+    if (scope >= 0) edit_mode_ex(ei, NULL, 0, scope, 1, 0);
 }
 
 static void edit(int ei)

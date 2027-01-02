@@ -392,6 +392,17 @@ escaped. calendars prints display name and directory. zones prints
 installed timezone matches and offsets. All CLI operations use the
 same calendar engine as the TUI.
 
+To open just the interactive event editor, omit `--start`:
+
+    oddcal new --calendar ToDo --title "Call dentist" --notes "Ask about Thursday"
+
+This requires a terminal. The editor starts with the supplied title, notes
+(and optional location) and destination calendar, and supports its usual
+date/time pickers. Ctrl-S saves and exits zero, printing the UID; Esc exits
+nonzero without creating an appointment. The terminal is restored on return,
+so another TUI can invoke this command and redraw itself. With `--start`,
+the existing noninteractive CLI works as before.
+
 Create an appointment and capture the newly generated UID:
 
     uid=$(oddcal new --calendar Personal \

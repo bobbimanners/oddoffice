@@ -63,6 +63,44 @@ static int cli_error(const char *s)
     return 2;
 }
 
+/* Compose a new appointment in the existing editor without running the
+ * calendar main loop. Only a successful local save returns zero. */
+static int cli_compose(int ci, const char *title, const char *notes,
+                       const char *location)
+{
+    Event draft;
+    int saved_event;
+    if (!cals[ci].writable)
+        return cli_error("Calendar is read-only");
+    if (!isatty(0) || !isatty(1))
+        return cli_error("Interactive new requires a terminal (or supply --start)");
+    memset(&draft, 0, sizeof draft);
+    draft.title = (char *)title;
+    draft.notes = (char *)(notes ? notes : "");
+    draft.location = (char *)(location ? location : "");
+    draft.rule = draft.attendees = draft.reminders = draft.transp = draft.visibility = "";
+    draft.start.day = focus;
+    draft.start.sec = 9 * 3600;
+    draft.start.kind = *localzone ? 2 : 0;
+    strcpy(draft.start.zone, localzone);
+    draft.finish = addminutes(draft.start, default_minutes);
+    if (!enterraw())
+        return cli_error("Cannot initialise terminal");
+    size();
+    compose_only = 1;
+    draft_calendar = ci;
+    saved_event = edit_mode_ex(-1, &draft, 0, -1, 0, 1);
+    draft_calendar = -1;
+    compose_only = 0;
+    restore();
+    if (saved_event) {
+        tsv(saved_uid);
+        putchar('\n');
+        return 0;
+    }
+    return 1;
+}
+
 static int cli(int argc, char **argv, int ix)
 {
     const char *cmd = argv[ix++], *uid = NULL, *calendar = NULL, *title = NULL, *location = NULL, *notes = NULL,
@@ -383,8 +421,8 @@ static int cli(int argc, char **argv, int ix)
         }
         old = a;
     } else {
-        if (!title || !start)
-            return cli_error("new requires --title and --start");
+        if (!title || !*title)
+            return cli_error("new requires --title");
         if (ci < 0 && *preferred_calendar) {
             ci = configured_calendar();
             if (ci < 0)
@@ -394,6 +432,12 @@ static int cli(int argc, char **argv, int ix)
             ci = calid(NULL);
         if (ci < 0)
             return cli_error("Specify --calendar (multiple calendars)");
+        if (!start) {
+            if (end || tz || etz || rule || tr || cl || attendees || reminders ||
+                destination || occurrence || explicit_scope)
+                return cli_error("Interactive new accepts --title, --calendar, --notes and --location");
+            return cli_compose(ci, title, notes, location);
+        }
         memset(&a, 0, sizeof a);
         a.kind = *localzone ? 2 : 0;
         strcpy(a.zone, localzone);

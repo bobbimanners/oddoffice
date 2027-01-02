@@ -25,6 +25,8 @@
 static char root[2048], **names;
 static int count, sel, top, rows = 24, cols = 80, theme, raw, offset, focus, cursor;
 static SuiteStatus status;
+#define DEFAULT_CALENDAR_COMMAND "oddcal new --calendar ToDo --title \"$ODDJOB_TITLE\" --notes \"$ODDJOB_BODY\""
+static char calendar_command[4096] = DEFAULT_CALENDAR_COMMAND;
 static int borders = BORDER_AUTO, mouse_pref = 0, mx, my, mb, drag;
 static SuiteBinding bindings[] = {
     {"new", 'n', "Ctrl-N, n", {0}},
@@ -41,6 +43,7 @@ static SuiteBinding bindings[] = {
     {"paste", 22, "Ctrl-V", {0}},
     {"delete", 'd', "Delete, d", {0}},
     {"metadata", 'm', "m", {0}},
+    {"copy-to-calendar", 'Y', "Y", {0}},
     {"pin", 'p', "p", {0}},
     {"archive", 'a', "a", {0}},
     {"archived", 'v', "v", {0}},
@@ -118,7 +121,7 @@ static void path(char *p, const char *n) {
 
 typedef struct {
     char title[256], tags[256], colour[32], created[40];
-    int pinned, archived, done, total;
+    int pinned, archived, calendar_event, done, total;
     size_t body;
 } Meta;
 static Meta *meta;
@@ -214,6 +217,10 @@ static Meta parse(const char *s, const char *name) {
         if (!strncmp(s + a, "pinned:", 7)) {
             value(v, sizeof v, s + a + 7, b - a - 7);
             m.pinned = !strcmp(v, "true");
+        }
+        if (!strncmp(s + a, "calendar_event:", 15)) {
+            value(v, sizeof v, s + a + 15, b - a - 15);
+            m.calendar_event = !strcmp(v, "true");
         }
         if (!strncmp(s + a, "archived:", 9)) {
             value(v, sizeof v, s + a + 9, b - a - 9);
@@ -574,7 +581,7 @@ static void draw(void) {
                 char suffix[40];
                 suffix[0] = 0;
                 if (progress && meta[note].total) snprintf(suffix, sizeof suffix, " (%d/%d)", meta[note].done, meta[note].total);
-                snprintf(buf, sizeof buf, "    %s%s%s", meta[note].pinned ? "* ": "", meta[note].title, suffix);
+                snprintf(buf, sizeof buf, "    %s%s%s%s", meta[note].pinned ? "* ": "", meta[note].calendar_event ? "C " : "", meta[note].title, suffix);
                 line(i + 4, 1, w, j == treepos ? C_SELECT: C_NORMAL, buf);
                 if (!strcmp(v, "red")) c = 31;
                 else if (!strcmp(v, "green")) c = 32;
@@ -586,6 +593,11 @@ static void draw(void) {
                 if (c && j != treepos) {
                     printf("\033[%d;5H%s\033[%d%s", i + 4, themes[theme].sgr[C_NORMAL], c, light ? "m": ";1m");
                     text_span(buf + 4, w - 4, 0, 0);
+                }
+                if (meta[note].calendar_event && wcwidth((wchar_t)0x25a6) == 1 &&
+                    w >= (meta[note].pinned ? 7 : 5)) {
+                    printf("\033[%d;%dH%s%s", i + 4, meta[note].pinned ? 7 : 5,
+                           themes[theme].sgr[j == treepos ? C_SELECT : C_NORMAL], "▦");
                 }
                 art_role(i + 4, 2, last ? 'm': 't', 1, j == treepos ? C_SELECT: C_NORMAL);
                 art_role(i + 4, 3, 'q', 1, j == treepos ? C_SELECT: C_NORMAL);
@@ -617,7 +629,9 @@ static void draw(void) {
             free(s);
         }
     }
-    line(rows - 1, 1, cols, C_BAR, " Ctrl-N New  Enter Edit  Tab Pane  Space Check  Ctrl-F Search  Alt-Q Quit");
+    line(rows - 1, 1, cols, C_BAR, cols >= 95 || cols < 74 || !note_selected() ? " Ctrl-N New  Enter Edit  Tab Pane  Space Check  Ctrl-F Search  Alt-Q Quit" : " ^N New  Enter Edit  Tab Pane  Y Calendar  Alt-Q Quit");
+    if (note_selected() && cols >= 74)
+        line(rows - 1, cols - 21, 22, C_BUTTON, "[ Copy to Calendar ]");
     snprintf(buf, sizeof buf, " M Properties/Rename P Pin A Archive V View G Tag H Hide:%s | %s", hide_done ? "on": "off", tag);
     line(rows, 1, cols, *suite_status_text(&status, NULL) ? C_BAR : C_NORMAL,
          *suite_status_text(&status, NULL) ? suite_status_text(&status, NULL) : buf);
@@ -1361,6 +1375,7 @@ static void prefs(int writing) {
             if (!strncmp(s, "bind.", 5)) suite_bind(bindings, NB, s + 5, v);
             else if (!strncmp(s, "palette.", 8)) appearance_palette_config(s, v);
             else if (!strcmp(s, "clipboard")) officeclip_config(v);
+            else if (!strcmp(s, "calendar-command")) snprintf(calendar_command, sizeof calendar_command, "%s", v);
             else if (!strcmp(s, "theme")) {
                 i = appearance_theme(v);
                 if (i >= 0) theme = i;
@@ -1490,6 +1505,7 @@ static void help_page(void)
         "Space in the right pane toggles a checkbox. J/K move sibling checklist subtrees; </> outdent or indent. Z resets checkboxes after confirmation. Show completed items before moving or indenting.", "",
         "# Properties and organisation",
         "M on a note opens Note Properties: title, labels, colour, pin and archive. A note with multiple labels appears in multiple categories but remains a single file.",
+        "Y or Edit > Copy to Calendar sends the note title and body to the configured command. Successful copies set the calendar event flag; clear it in Note Properties.",
         "Manage Labels renames, merges or removes labels across all notes, including archived notes. Removing a label does not delete notes.",
         "Search offers title/content scope and case sensitivity; Filter tag opens a label picker. Select All labels to clear the filter. View switches between active and archived notes and controls checklist progress.", "",
         "# Local files and preferences",
@@ -1553,11 +1569,11 @@ static int checklist_menu(void) {
 }
 
 static int menu(int g) {
-    static const char *items[5][11] = {
+    static const char *items[5][12] = {
         {
             "New note", "Reload", "Quit"
         }, {
-            "Edit note", "External editor", "Note Properties", "Delete", "Pin", "Archive", "Manage Labels...", "Checklist commands...", "Cut note", "Copy note", "Paste note"
+            "Edit note", "External editor", "Note Properties", "Delete", "Pin", "Archive", "Manage Labels...", "Checklist commands...", "Cut note", "Copy note", "Paste note", "Copy to Calendar"
         }, {
             "Search...", "Filter tag...", "Archived notes", "Hide completed", "Checklist progress"
         }, {
@@ -1567,15 +1583,15 @@ static int menu(int g) {
         }
     };
     static const char *actions[] = {
-        "nrq", "\remdpaL!\030\003\026", "/gvhC", "tbl", ""
+        "nrq", "\remdpaL!\030\003\026Y", "/gvhC", "tbl", ""
     };
     static int ns[] = {
-        3, 11, 5, 3, 3
+        3, 12, 5, 3, 3
     }, xs[] = {
         1, 8, 15, 22, 32
     };
     static const char *acc[] = {
-        "nrq", "exmdpalctoy", "sfahc", "clm", "uka"
+        "nrq", "exmdpalctoyr", "sfahc", "clm", "uka"
     };
     int i, k, j = 0, x, w = 32;
     char lab[64], keylabel[32];
@@ -1609,7 +1625,7 @@ static int menu(int g) {
             const char *p = items[g][i];
             int checked = (g == 1 && note_selected() && ((i == 4 && meta[sel].pinned) || (i == 5 && meta[sel].archived))) || (g == 2 && ((i == 0 && *query) || (i == 1 && *tag) || (i == 2 && archived) || (i == 3 && hide_done) || (i == 4 && progress))) || (g == 3 && i == 2 && appearance_mouse_enabled(mouse_pref));
             char hot[2];
-            suite_shortcut(bindings, NB, g == 1 ? "\remdpaL!\030\003\026"[i]: g == 4 ? (i == 0 ? K_F1: i == 1 ? K_F4: 'i'): actions[g][i], keylabel, sizeof keylabel);
+            suite_shortcut(bindings, NB, g == 1 ? "\remdpaL!\030\003\026Y"[i]: g == 4 ? (i == 0 ? K_F1: i == 1 ? K_F4: 'i'): actions[g][i], keylabel, sizeof keylabel);
             if ((int)(strlen(p) + strlen(keylabel) + 2) < w - 4) snprintf(lab, sizeof lab, "%-*s%s", w - 4 - (int) strlen(keylabel), p, keylabel);
             else snprintf(lab, sizeof lab, "%s", p);
             printf("\033[%d;%dH%s%s ", 4 + i, x + 1, themes[theme].sgr[i == j ? C_PULL_SEL : C_MENU],
@@ -1649,7 +1665,7 @@ static int menu(int g) {
             }
         }
         if (k == 13 || k == 10) {
-            if (g == 1) return "\remdpaL!\030\003\026"[j];
+            if (g == 1) return "\remdpaL!\030\003\026Y"[j];
             if (g == 4) return j == 0 ? K_F1: j == 1 ? K_F4: 'i';
             return actions[g][j];
         }
@@ -1771,15 +1787,15 @@ static int properties(Meta *m, const char *p) {
     if (!all_labels( &list, &num) || !collect( &list, &num, m->tags, 1)) goto done;
     if (num) qsort(list, num, sizeof * list, labelcmp);
     for (i = 0; i < 7; i++) if (!strcmp(m->colour, colours[i])) colour = i;
-    if (rows < 16 || cols < 40) {
-        msg("Properties requires a 40x16 terminal.");
+    if (rows < 17 || cols < 40) {
+        msg("Properties requires a 40x17 terminal.");
         goto done;
     }
     for (; ; ) {
         w = cols > 64 ? 64: cols - 2;
-        shown = rows - 13;
+        shown = rows - 14;
         if (shown > 9) shown = 9;
-        h = shown + 12;
+        h = shown + 13;
         x = (cols - w) / 2 + 1;
         y = (rows - h) / 2 + 1;
         if (at < first) first = at;
@@ -1807,18 +1823,20 @@ static int properties(Meta *m, const char *p) {
         line(y + 5 + shown, x + 2, w - 4, focus == 4 ? C_DIALOG_SEL: C_DIALOG, buf);
         snprintf(buf, sizeof buf, "[%c] Archived", m->archived ? 'x': ' ');
         line(y + 6 + shown, x + 2, w - 4, focus == 5 ? C_DIALOG_SEL: C_DIALOG, buf);
+        snprintf(buf, sizeof buf, "[%c] Calendar event", m->calendar_event ? 'x' : ' ');
+        line(y + 7 + shown, x + 2, w - 4, focus == 6 ? C_DIALOG_SEL : C_DIALOG, buf);
         buf[0] = 0;
         if (!stat(p, &st) && (tm = localtime( &st.st_mtime))) strftime(buf, sizeof buf, "Modified: %Y-%m-%d %H:%M", tm);
-        line(y + 7 + shown, x + 2, w - 4, C_DIALOG, buf);
-        snprintf(buf, sizeof buf, "Created: %s", *m->created ? m->created: "Unknown (recorded on save)");
         line(y + 8 + shown, x + 2, w - 4, C_DIALOG, buf);
-        line(y + 9 + shown, x + 2, 12, focus == 6 ? C_BUTTON_SEL: C_BUTTON, "[ OK ]");
-        line(y + 9 + shown, x + 16, 12, focus == 7 ? C_BUTTON_SEL: C_BUTTON, "[ Cancel ]");
+        snprintf(buf, sizeof buf, "Created: %s", *m->created ? m->created: "Unknown (recorded on save)");
+        line(y + 9 + shown, x + 2, w - 4, C_DIALOG, buf);
+        line(y + 10 + shown, x + 2, 12, focus == 7 ? C_BUTTON_SEL: C_BUTTON, "[ OK ]");
+        line(y + 10 + shown, x + 16, 12, focus == 8 ? C_BUTTON_SEL: C_BUTTON, "[ Cancel ]");
         fflush(stdout);
         k = key();
         if (k == K_ESC || k == K_EOF) break;
         if (k == 9 || k == K_BTAB) {
-            focus = (focus + (k == 9 ? 1: 7)) % 8;
+            focus = (focus + (k == 9 ? 1: 8)) % 9;
             continue;
         }
         if (k == K_MOUSE) {
@@ -1829,8 +1847,8 @@ static int properties(Meta *m, const char *p) {
                 focus = 1;
                 at = first + i - 3;
                 if (at >= num) at = num ? num - 1: 0;
-            } else if (i >= 3 + shown && i <= 6 + shown) focus = i - shown - 1;
-            else if (i == 9 + shown) focus = mx < x + 16 ? 6: 7;
+            } else if (i >= 3 + shown && i <= 7 + shown) focus = i - shown - 1;
+            else if (i == 10 + shown) focus = mx < x + 16 ? 7: 8;
             else continue;
             k = 13;
         }
@@ -1860,8 +1878,9 @@ static int properties(Meta *m, const char *p) {
         } else if (focus == 3) colour = (colour + 1) % 7;
         else if (focus == 4) m->pinned = !m->pinned;
         else if (focus == 5) m->archived = !m->archived;
-        else if (focus == 7) break;
-        else if (focus == 6) {
+        else if (focus == 6) m->calendar_event = !m->calendar_event;
+        else if (focus == 8) break;
+        else if (focus == 7) {
             used = 1;
             tags[0] = '[';
             tags[1] = 0;
@@ -1921,16 +1940,77 @@ static int write_meta(const char *p, const char *s, size_t n, Meta m) {
             b = endline(s, a);
             z = nextline(s, a);
             if ((b - a == 3 && !memcmp(s + a, "---", 3)) || (b - a == 4 && !memcmp(s + a, "---\r", 4))) break;
-            if (strncmp(s + a, "title:", 6) && strncmp(s + a, "tags:", 5) && strncmp(s + a, "labels:", 7) && strncmp(s + a, "colour:", 7) && strncmp(s + a, "pinned:", 7) && strncmp(s + a, "archived:", 9) && strncmp(s + a, "created:", 8)) add(&out, s + a, z - a);
+            if (strncmp(s + a, "title:", 6) && strncmp(s + a, "tags:", 5) && strncmp(s + a, "labels:", 7) && strncmp(s + a, "colour:", 7) && strncmp(s + a, "pinned:", 7) && strncmp(s + a, "calendar_event:", 15) && strncmp(s + a, "archived:", 9) && strncmp(s + a, "created:", 8)) add(&out, s + a, z - a);
             a = z;
         }
     }
-    snprintf(buf, sizeof buf, "title: \"%s\"\ntags: %s\ncolour: \"%s\"\npinned: %s\narchived: %s\ncreated: %s\n---\n", m.title, *m.tags ? m.tags: "[]", m.colour, m.pinned ? "true": "false", m.archived ? "true": "false", m.created);
+    snprintf(buf, sizeof buf, "title: \"%s\"\ntags: %s\ncolour: \"%s\"\npinned: %s\narchived: %s\ncalendar_event: %s\ncreated: %s\n---\n", m.title, *m.tags ? m.tags: "[]", m.colour, m.pinned ? "true": "false", m.archived ? "true": "false", m.calendar_event ? "true" : "false", m.created);
     str(&out, buf);
     add(&out, s + m.body, n - m.body);
     ok = savefile(p, out.s, out.n);
     free(out.s);
     return ok;
+}
+
+/* The configured shell command receives note data separately from its
+ * source text. A successful child must mean that the event was saved. */
+static void copy_to_calendar(void)
+{
+    char p[4096], *s, *current;
+    size_t n, current_size;
+    Meta m;
+    pid_t pid, waited;
+    int result = 0;
+
+    if (!*calendar_command) {
+        msg("Calendar command is disabled.");
+        return;
+    }
+    path(p, names[sel]);
+    s = load(p, &n);
+    if (!s) {
+        msg("Cannot read note.");
+        return;
+    }
+    m = parse(s, names[sel]);
+    if (m.calendar_event && !confirm("Already copied to calendar. Copy again?")) {
+        free(s);
+        return;
+    }
+    restore();
+    pid = fork();
+    if (!pid) {
+        if (setenv("ODDJOB_TITLE", m.title, 1) ||
+            setenv("ODDJOB_BODY", s + m.body, 1) ||
+            setenv("ODDJOB_FILE", p, 1))
+            _exit(127);
+        execl("/bin/sh", "sh", "-c", calendar_command, (char *)0);
+        _exit(127);
+    }
+    waited = -1;
+    if (pid > 0) {
+        do { waited = waitpid(pid, &result, 0); }
+        while (waited < 0 && errno == EINTR);
+    }
+    if (!enter()) stop = 1;
+    if (waited != pid || pid < 0 || !WIFEXITED(result) || WEXITSTATUS(result)) {
+        free(s);
+        msg("Calendar copy cancelled or failed; note unchanged.");
+        return;
+    }
+    current = load(p, &current_size);
+    if (!current || current_size != n || memcmp(current, s, n)) {
+        msg("Event saved; note changed externally, flag not set.");
+    } else {
+        m.calendar_event = 1;
+        if (!write_meta(p, current, current_size, m))
+            msg("Event saved; could not set note flag.");
+        else
+            msg("Copied to calendar.");
+    }
+    free(current);
+    free(s);
+    scan();
 }
 
 static void metadata(int k) {
@@ -2242,6 +2322,7 @@ int main(int argc, char **argv) {
         printf("clipboard = %s\n", officeclip_mode());
         if (!strcmp(argv[1], "--keybindings")) appearance_palette_print();
         printf("theme = %s\nborders = %s\nmouse = %s\n", themes[theme].id, border_names[borders], mouse_pref == 1 ? "on": mouse_pref == 2 ? "off": "auto");
+        printf("calendar-command = %s\n", !strcmp(argv[1], "--default-config") ? DEFAULT_CALENDAR_COMMAND : calendar_command);
         suite_print(bindings, NB);
         return 0;
     }
@@ -2295,7 +2376,9 @@ int main(int argc, char **argv) {
                 continue;
             }
             if (mb & 96) continue;
-            if (my == 2) {
+            if (my == rows - 1 && cols >= 74 && mx >= cols - 21 && note_selected()) {
+                k = 'Y';
+            } else if (my == 2) {
                 int m = menu_at(mx);
                 k = m < 0 ? 0: menu(m);
             } else if (my >= 4 && my < rows - 1) {
@@ -2420,6 +2503,7 @@ int main(int argc, char **argv) {
             hide_done = !hide_done;
             offset = cursor = 0;
         }
+        if (note_selected() && k == 'Y') copy_to_calendar();
         if (note_selected() && (k == 'm' || k == 'p' || k == 'a')) metadata(k);
         if (k == 'L') manage_labels(NULL);
         if (k == 'n') create();
