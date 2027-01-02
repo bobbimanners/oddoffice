@@ -267,3 +267,13 @@ synthetic formatted workbook in a pseudo-terminal and compares warm redraws
 with and without caching. It requires Python 3 and pexpect for the test only.
 The timings depend on hardware; the regression assertions check rendering
 and operation counts, not elapsed time.
+
+### Exchanging tables with Oddtext
+
+Copy a selected range normally to transfer displayed values, or use Edit >
+Copy formatted cells to transfer common cell styles as well. Ctrl-V in an
+ordinary Oddtext body paragraph inserts a native document table. In Oddtext,
+Table > Copy table copies a simple rectangular table back to the shared file
+clipboard; paste at the top-left destination cell in Oddsheet. Document
+contents are imported as literal text. The exchange supports up to 256 cells,
+without merged cells, row/column dimensions or mixed inline formatting.

@@ -17,6 +17,7 @@
 #include "filelist.h"
 #include "spell.h"
 #include "clipboard.h"
+#include "tableclip.h"
 #include "officeclip.h"
 #include "imageedit.h"
 #include <limits.h>
@@ -2031,6 +2032,20 @@ static void paste(Editor *editor, int plain)
         officeclip_free(&data);
         return;
     }
+    if (!plain && !editor->d->plain && data.kind == OFFCLIP_ODS && data.rich.n &&
+        editor->d->b[editor->pos.b].table == NO_NODE && !selection(editor, &first, &last)) {
+        XmlTree tree;
+        Buf xml = {0};
+        if (current_tree(editor, &tree)) {
+            if (tableclip_insert(editor->d, &tree, editor->pos.b, &data, &xml))
+                commit_structure(editor, &xml, 0, editor->pos.b + 1);
+            else message(editor, "%s", error_msg);
+            tree_free(&tree);
+        }
+        free(xml.s);
+        officeclip_free(&data);
+        return;
+    }
     rich = !plain && !editor->d->plain && data.kind == OFFCLIP_ODT && data.rich.n;
     ok = rich ? shared_clip_import(editor->d, &clip, &data.rich) : shared_clip_text(&data.text, &clip);
     if (ok)
@@ -3684,6 +3699,22 @@ done:
     free(data.s);
     free(image.data.s);
     free(xml.s);
+    tree_free(&tree);
+}
+
+/* Copy the whole current native table to the suite clipboard. */
+static void copy_table(Editor *editor)
+{
+    XmlTree tree;
+    size_t node, table;
+    int rows, cols;
+    if (!current_tree(editor, &tree)) return;
+    node = tree_block_node(&tree, editor->pos.b);
+    table = tree_ancestor(&tree, node, NS_TABLE "|table");
+    if (table != NO_NODE && tableclip_copy(editor->d, &tree, table, &rows, &cols)) {
+        clipfree(editor);
+        message(editor, "Copied %d x %d table", rows, cols);
+    } else message(editor, "%s", table == NO_NODE ? "Move into a table first" : error_msg);
     tree_free(&tree);
 }
 
@@ -7798,6 +7829,7 @@ static int available(Editor *editor, int a)
     case A_HYPERLINK:
         return !editor->d->tracked && (block->heading || !strcmp(block->label, "p"));
     case A_GRID:
+    case A_COPY_TABLE:
         return block->table != NO_NODE;
     case A_DELETE:
         return !block->ro || block->inline_edit;
@@ -8732,6 +8764,7 @@ static void help(Editor *e)
         "",
         "# Lists, tables and objects",
         "Enter creates a paragraph or list item; Ctrl-J inserts a soft break; Tab inserts a tab. Enter on an empty list item outdents or ends a list. Alt-> indents and Alt-< outdents/removes a bullet. Format > List numbering sets a number, restores automatic numbering, continues a preceding compatible list or restarts at 1. Join lists joins compatible containers.",
+        "Table > Copy table sends a rectangular native table to Oddsheet. Paste a copied spreadsheet range after a body paragraph to create a table; Paste as text keeps text only.",
         "Insert > Table creates a grid. Alt-G navigates logical cells; M merges, S splits and F formats the table; C in Table formatting sets the current column width. Table menu also adds/removes rows and columns.",
         "Insert > Picture (Alt-N, M) opens a PNG/JPEG picker, or edits the image at the cursor. Choose C or Insert > Figure caption to add/edit a caption paragraph; blank removes it. Hyperlink adds a link to marked text or edits an existing link. Footnote/Endnote creates a protected inline note.",
         "Insert > Page header/footer edits a shared simple master-page paragraph. Contents inserts or refreshes a heading index; printing lays out live entries with page numbers; Section wraps top-level paragraphs. Page break before toggles a manual break.",
@@ -9749,6 +9782,9 @@ static int execute(Editor *editor, int a)
         break;
     case A_INSERT_TABLE:
         table_command(editor, 1);
+        break;
+    case A_COPY_TABLE:
+        copy_table(editor);
         break;
     case A_GRID:
         table_command(editor, 0);

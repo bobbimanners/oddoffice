@@ -80,3 +80,17 @@ dependency.
 Table alignment and cell vertical alignment use the standard choice dialog.
 Existing pictures offer Resize, Replace, Remove and Caption in a choice dialog;
 removal defaults to Cancel. Alt-Q is the default quit shortcut across Oddoffice.
+
+### Exchanging tables with Oddsheet
+
+Copy a rectangular range in Oddsheet (use Edit > Copy formatted cells to
+include styles), then press Ctrl-V in an ordinary Oddtext body paragraph.
+A native ODT table is inserted after that paragraph. Formula results become
+displayed text, not live formulas. Paste as text remains available.
+
+To go the other way, place the cursor inside a simple rectangular table and
+choose Table > Copy table. Paste in Oddsheet at the intended top-left cell.
+The shared file clipboard must be enabled in both applications. Up to 256
+cells can be exchanged; common cell and paragraph styles are transferred,
+but merged cells, dimensions and mixed inline formatting are not reproduced.
+Document cell contents are pasted into Oddsheet as literal text.

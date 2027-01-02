@@ -11,6 +11,7 @@ test: all
 	python3 tests/test_suite.py
 	python3 tests/test_papercuts.py
 	python3 tests/test_clipboard.py
+	python3 tests/test_table_exchange.py
 	python3 tests/test_palette.py
 	python3 tests/test_status.py
 install: all

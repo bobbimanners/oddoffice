@@ -5,7 +5,7 @@ CPPFLAGS ?=
 INCLUDES = -I. -I../common
 LDFLAGS ?=
 LDLIBS ?=
-OBJ = main.o util.o document.o package.o editor.o format.o tree.o structure.o table.o ui.o filelist.o recovery.o postscript.o print.o psimage.o export.o diagnostics.o spell.o tabs.o clipboard.o imageedit.o buffer.o xmltree.o xmlparse.o zip.o printcmd.o appearance.o suite.o officeclip.o
+OBJ = main.o util.o document.o package.o editor.o format.o tree.o structure.o table.o ui.o filelist.o recovery.o postscript.o print.o psimage.o export.o diagnostics.o spell.o tabs.o clipboard.o tableclip.o imageedit.o buffer.o xmltree.o xmlparse.o zip.o printcmd.o appearance.o suite.o officeclip.o
 PREFIX ?= /usr/local
 all: oddtext
 oddtext: $(OBJ)
@@ -20,6 +20,7 @@ imageedit.o editor.o: imageedit.h psimage.h
 spell.o editor.o: spell.h
 clipboard.o editor.o ui.o officeclip.o: ../common/officeclip.h
 clipboard.o editor.o: clipboard.h
+tableclip.o editor.o: tableclip.h
 tabs.o editor.o document.o format.o tree.o postscript.o: tabs.h
 tests/xml_probe: tests/xml_probe.c $(filter-out main.o,$(OBJ))
 	$(CC) $(CPPFLAGS) $(INCLUDES) $(CFLAGS) $(CSTD) $(LDFLAGS) -o $@ $^ $(LDLIBS)
