@@ -107,3 +107,84 @@ with tempfile.TemporaryDirectory() as tmp:
     finally:
         child.close(force=True)
 print("Oddperson: CLI, shared RC, editing, opaque properties, conflict check, duplicate, new, import/export, delete and quit passed.")
+
+# Google commonly emits organisation-only contacts with FN: and N:;;;;.
+# Test fallback names, escaped separators, live filter and structured editing.
+with tempfile.TemporaryDirectory() as tmp:
+    root = pathlib.Path(tmp)
+    company = root / "company.vcf"
+    raw = (b"BEGIN:VCARD\r\nVERSION:3.0\r\nUID:company\r\n"
+           b"N:;;;;\r\nFN:\r\nORG:Example Bank;Retail\r\n"
+           b"ADR;TYPE=WORK:;;12 Main\\; Unit 2;Reading;Berks;RG1;UK\r\n"
+           b"TEL;TYPE=WORK:5550100\r\nEND:VCARD\r\n")
+    company.write_bytes(raw)
+    (root / "name.vcf").write_bytes(
+        b"BEGIN:VCARD\r\nVERSION:3.0\r\nUID:person\r\n"
+        b"N:Doe;Jane;;Dr.;Jr.\r\nFN:\r\nEND:VCARD\r\n")
+    (root / "email.vcf").write_bytes(
+        b"BEGIN:VCARD\r\nVERSION:3.0\r\nUID:email\r\nN:;;;;\r\nFN:\r\n"
+        b"EMAIL:unknown@example.test\r\nEND:VCARD\r\n")
+    env = dict(os.environ, HOME=tmp, TERM="xterm", LC_ALL="C")
+    env.pop("ODDPERSON_CONFIG", None)
+    env.pop("ODDOFFICE_CONFIG", None)
+    (root / ".oddpersonrc").write_text("borders = ascii\nmouse = on\n")
+    def cli(query):
+        return subprocess.check_output([EXE, "--path", tmp, "--search", query], env=env, text=True)
+    assert cli("Bank") == "Example Bank / Retail\tPersonal\n"
+    assert cli("Jane Doe") == "Dr. Jane Doe Jr.\tPersonal\n"
+    assert cli("unknown@example") == "unknown@example.test\tPersonal\n"
+    assert cli("12 Main; Unit 2") == "Example Bank / Retail\tPersonal\n"
+    child = pexpect.spawn(EXE, [tmp], env=env, dimensions=(25, 80), timeout=5)
+    try:
+        child.expect_exact(b"Filter:")
+        child.send(b"\x06Bank")
+        child.expect_exact(b"All contacts (1/3)")
+        child.expect_exact(b"Example Bank / Retail")
+        child.expect_exact(b"12 Main; Unit 2")
+        child.expect_exact(b"Filter ON:")
+        child.expect_exact(b"Bank")
+        child.send(b"\r")
+        child.expect_exact(b"Ctrl-G Clear")
+        child.expect_exact(b"Filter ON:")
+        # Contact dialog fits inside the 80-column viewport.
+        child.send(b"\r")
+        child.expect_exact(b"Edit contact")
+        child.expect_exact(b"Structured name:")
+        child.expect_exact(b"Organisation: Example Bank / Retail")
+        child.expect_exact(b"Address (Work): 12 Main; Unit 2")
+        child.expect_exact(b"Ctrl-S Save")
+        # Edit the street component rather than the semicolon syntax.
+        child.send(b"\x1b[B"*3+b"\r")
+        child.expect_exact(b"Edit Address")
+        child.expect_exact(b"PO box:")
+        child.expect_exact(b"Extended address:")
+        child.expect_exact(b"Street: 12 Main; Unit 2")
+        child.send(b"\x1b[B"*2+b"\r")
+        child.expect_exact(b"Street")
+        child.send(b"\x15" + b"34 Main; Suite 5, West" + b"\r")
+        child.expect_exact(b"Street: 34 Main; Suite 5, West")
+        child.send(b"\x1b[F\x1b[A\r")
+        child.expect_exact(b"Ctrl-S Save")
+        child.send(b"\x13")
+        child.expect_exact(b"Contact saved.")
+        assert company.read_bytes() == raw.replace(b"12 Main\\; Unit 2", b"34 Main\\; Suite 5\\, West")
+        # Clear outside the focused bar via the global shortcut.
+        child.send(b"\x07")
+        child.expect_exact(b"All contacts (3/3)")
+        child.expect_exact(b"Filter:")
+        # Mouse click on filter, then clear button (rightmost 10 columns).
+        child.send(b"\x1b[<0;16;3M" + b"Jane")
+        child.expect_exact(b"All contacts (1/3)")
+        child.expect_exact(b"Filter ON:")
+        child.send(b"\x1b[<0;76;3M")
+        child.expect_exact(b"All contacts (3/3)")
+        child.expect_exact(b"Filter:")
+        child.send(b"\r")
+        child.expect_exact(b"Ctrl-G Clear")
+        child.send(b"\x1bq")
+        child.expect_exact(b"Exit Oddperson?")
+        child.send(b"o")
+        child.expect(pexpect.EOF)
+    finally:
+        child.close(force=True)
+print("Oddperson: company-only and structured names, display formatting, structured address edit, live text filter and mouse clearing passed.")

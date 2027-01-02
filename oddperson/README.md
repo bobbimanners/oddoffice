@@ -1,4 +1,4 @@
-# Oddperson 0.1
+# Oddperson 0.1pl1
 
 A small, keyboard-first address book for Oddoffice. GNU89 C, POSIX, ANSI
 terminal, no external library or networking dependencies.
@@ -22,7 +22,8 @@ A missing root is created on interactive startup.
 | Enter | Edit |
 | D | Duplicate (new UID) |
 | Delete | Delete (confirmation defaults to Cancel) |
-| Ctrl-F | Search by name or other editable fields; clear with Ctrl-U |
+| Ctrl-F | Focus live contact filter (or click the bar) |
+| Ctrl-G | Clear the contact filter |
 | B | Address book filter |
 | I / E | Import single vCard / export selected card |
 | Ctrl-C | Copy name, phones and emails as shared text |
@@ -33,16 +34,30 @@ A missing root is created on interactive startup.
 | F1 | Help |
 | Alt-Q | Quit |
 
-The contact editor lists repeatable properties with their original TYPE
-parameters. Enter edits a field, A or Insert adds one (including common
-home/work/mobile types), Delete removes an editable optional field,
-Ctrl-S saves, Esc cancels. In input fields Home/End, arrows, Backspace,
-Delete, Ctrl-U and the suite clipboard work. Values use **vCard syntax**:
-N is family;given;additional;prefix;suffix, ADR is
-PO box;extended;street;city;region;postal code;country, ORG separates
-components with semicolons. Use backslash-n for line breaks, backslash
-before a literal semicolon, comma or backslash where required. FN and N
-are editable separately; for a new contact FN initially seeds N.
+The filter bar is always present below the menus. Type to filter by name,
+organisation or other editable values. Matches update as you type.
+Enter, Esc or Tab returns focus to the contact list, retaining the filter.
+The bar says Filter ON when active; use Ctrl-G, the clickable Clear
+button, or Ctrl-U while typing to clear it. The B address-book selector
+is independent of the text filter.
+
+Names in the list use FN, a formatted structured name, organisation,
+nickname, email or phone, in that order. Empty name/address placeholders
+are omitted in the preview. Addresses are formatted as readable
+multi-line blocks; telephone and email types have readable labels.
+
+The contact editor is a centred, line-drawn popup. Enter edits a field,
+A or Insert adds one (including common home/work/mobile types), Delete
+removes an editable optional field, Ctrl-S saves, Esc cancels. Names,
+addresses and organisations have separately labelled component editors;
+select the desired component, edit it, then select Save. Semicolons,
+commas and backslashes entered into components are escaped automatically.
+Existing unedited components retain their original escaping.
+In ordinary input fields Home/End, arrows, Backspace, Delete, Ctrl-U and
+the suite clipboard work; non-structured fields retain vCard text escape
+syntax (e.g. backslash-n for a line break).
+FN and N are independently editable; for new contacts FN initially seeds
+N, or FN can be derived from the entered organisation or structured name.
 
 Shared configuration: ~/.oddofficerc then ~/.oddpersonrc (or
 ODDPERSON_CONFIG). Theme, borders, mouse, palette, clipboard and

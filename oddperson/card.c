@@ -131,6 +131,103 @@ char *card_text(const char *s)
     }
     return b.s?b.s:copystr("");
 }
+/* Split only unescaped semicolons; preserve each original component verbatim.
+ * A backslash quotes the following byte (including another backslash). */
+void card_parts(CardParts *parts,const char *s,int minimum)
+{
+    const char *start=s,*p=s;
+    memset(parts,0,sizeof *parts);
+    for(;;){
+        if(*p=='\\'&&p[1]){p+=2;continue;}
+        if(*p==';'||!*p){
+            parts->v=alloc(parts->v,(parts->n+1)*sizeof *parts->v);
+            parts->v[parts->n++]=copyn(start,p-start);
+            if(!*p)break;
+            start=p+1;
+        }
+        p++;
+    }
+    while(parts->n<minimum){
+        parts->v=alloc(parts->v,(parts->n+1)*sizeof *parts->v);
+        parts->v[parts->n++]=copystr("");
+    }
+}
+void card_parts_free(CardParts *parts)
+{
+    int i;
+    for(i=0;i<parts->n;i++)free(parts->v[i]);
+    free(parts->v);memset(parts,0,sizeof *parts);
+}
+char *card_parts_join(const CardParts *parts)
+{
+    Buf b={0};int i;
+    for(i=0;i<parts->n;i++){if(i)str(&b,";");str(&b,parts->v[i]);}
+    return b.s?b.s:copystr("");
+}
+char *card_escape(const char *s)
+{
+    Buf b={0};
+    for(;*s;s++){
+        if(*s=='\r'||*s=='\n'){
+            if(*s=='\r'&&s[1]=='\n')s++;
+            str(&b,"\\n");
+        }else{
+            if(*s=='\\'||*s==';'||*s==',')str(&b,"\\");
+            add(&b,s,1);
+        }
+    }
+    return b.s?b.s:copystr("");
+}
+int card_structured(const char *name)
+{
+    if(!strcasecmp(name,"N"))return 5;
+    if(!strcasecmp(name,"ADR"))return 7;
+    if(!strcasecmp(name,"ORG"))return 1;
+    return 0;
+}
+static int meaningful(const char *s)
+{
+    while(*s&&isspace((unsigned char)*s))s++;
+    return *s!=0;
+}
+static void display_part(Buf *b,const char *raw,const char *sep)
+{
+    char *s=card_text(raw);
+    if(meaningful(s)){
+        if(b->n)str(b,sep);
+        str(b,s);
+    }
+    free(s);
+}
+char *card_display_value(const char *name,const char *value,int multiline)
+{
+    CardParts p;Buf b={0};int i,min=card_structured(name);
+    static const int order[]={3,1,2,0,4};
+    if(!min)return card_text(value);
+    card_parts(&p,value,min);
+    if(min==5){
+        for(i=0;i<5;i++)display_part(&b,p.v[order[i]]," ");
+        for(i=5;i<p.n;i++)display_part(&b,p.v[i]," ");
+    }else if(min==7){
+        for(i=0;i<p.n;i++)display_part(&b,p.v[i],multiline?"\n":", ");
+    }else{
+        for(i=0;i<p.n;i++)display_part(&b,p.v[i]," / ");
+    }
+    card_parts_free(&p);return b.s?b.s:copystr("");
+}
+char *card_display_name(const Card *c)
+{
+    static const char *keys[]={"FN","N","ORG","NICKNAME","EMAIL","TEL"};
+    char *s;unsigned i;int j;
+    for(i=0;i<sizeof keys/sizeof *keys;i++){
+        for(j=0;j<c->n;j++)if(!strcasecmp(c->p[j].name,keys[i])&&card_editable(c->p+j)){
+            s=card_display_value(keys[i],c->p[j].value,0);
+            if(meaningful(s))return s;
+            free(s);
+        }
+    }
+    return copystr("");
+}
 int card_editable(const Property *p)
 {
     static const char *names[]={"FN","N","NICKNAME","TEL","EMAIL","ADR","ORG","TITLE","ROLE","BDAY","ANNIVERSARY","URL","NOTE","CATEGORIES","IMPP"};
@@ -143,8 +240,14 @@ int card_editable(const Property *p)
 }
 int card_valid(const Card *c)
 {
-    return *card_get(c,"FN") && *card_get(c,"UID") &&
-        (strcmp(card_get(c,"VERSION"),"3.0") || *card_get(c,"N"));
+    int i,fn=0,n=0,ok;char *name;
+    for(i=0;i<c->n;i++){
+        if(!strcasecmp(c->p[i].name,"FN"))fn=1;
+        if(!strcasecmp(c->p[i].name,"N"))n=1;
+    }
+    name=card_display_name(c);
+    ok=fn&&*name&&*card_get(c,"UID")&&(strcmp(card_get(c,"VERSION"),"3.0")||n);
+    free(name);return ok;
 }
 static void fold(Buf *out,const char *s)
 {
