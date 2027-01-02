@@ -45,11 +45,11 @@ with tempfile.TemporaryDirectory() as td:
         cursor=send(b"\x1b[D");assert len(cursor)<80,len(cursor)
         send(b"\t"*4,.35);assert has("[Pick time]")
         send(b"\r");assert has("Choose time")
-        send(b"\x1b[B\x1b[C\x1b[B\x1b[B\x1b[B") # 10:03
-        assert has("Time: 10:03")
+        send(b"\x1b[B\x1b[C\x1b[B\x1b[B\x1b[B") # 10:15
+        assert has("Time: 10:15")
         click("[ OK ]")
-        assert has("10:03")
-        click("[ Save ]");assert "start\t2027-01-04T10:03:00" in cli("show",single),cli("show",single)
+        assert has("10:15")
+        click("[ Save ]");assert "start\t2027-01-04T10:15:00" in cli("show",single),cli("show",single)
         # Ordinary appointment: exactly one confirmation, Cancel default.
         send(b"\r");click("[ Delete ]");assert has("Delete this appointment?") and not has("entire repeating series")
         send(b"\r");assert exists(single) and has("Edit event")

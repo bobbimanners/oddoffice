@@ -58,6 +58,13 @@ def open_editor(path, config=None, dimensions=(25,80), home=None):
     return ch
 
 def save(ch):
+    # Status messages survive redraws. Consume any pending output before
+    # issuing Save, so an earlier "Saved" cannot acknowledge this request.
+    while True:
+        try:
+            ch.expect(r"(?s).+", timeout=0.1)
+        except pexpect.TIMEOUT:
+            break
     ch.sendcontrol("s")
     ch.expect("Saved ")
 
@@ -256,9 +263,9 @@ class Oddtext(unittest.TestCase):
         ch=open_editor(self.p)
         ch.send("Marked")
         ch.sendcontrol("a")
-        ch.send("\x1bmf");ch.expect("Choose common family")
+        ch.send("\x1bmf");ch.expect("Custom family...")
         ch.send("\x1b[B\r");ch.expect("Property applied locally")
-        ch.send("\x1bmz");ch.expect("Choose point size")
+        ch.send("\x1bmz");ch.expect("Custom size...")
         ch.send("c");ch.expect("Enter OK")
         ch.sendcontrol("u");ch.send("18\r");ch.expect("Property applied locally")
         ch.send("\x1bmk");ch.expect("Selection formatted")
@@ -501,7 +508,7 @@ class Oddtext(unittest.TestCase):
     def test_font_typing_and_modal_cursor_edit(self):
         ch=open_editor(self.p)
         ch.send("Before ")
-        ch.send("\x1bmf");ch.expect("Choose common family")
+        ch.send("\x1bmf");ch.expect("Custom family...")
         ch.send("c");ch.expect("Enter OK")
         ch.send("Courier Nw");ch.send("\x1b[D");ch.send("e\r")
         ch.expect("Courier New for typing")
@@ -1882,7 +1889,7 @@ class Oddtext(unittest.TestCase):
         ch.expect("Edit hyperlink")
         ch.sendcontrol("u")
         ch.send("https://example.org/new\r")
-        ch.expect("Hyperlink target updated")
+        ch.expect("Hyperlink updated")
         save(ch)
         link=ET.fromstring(xml(self.p)).find(".//text:a",NS)
         self.assertEqual(link.get("{%s}href"%XLINK),"https://example.org/new")
