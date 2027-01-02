@@ -33,6 +33,8 @@ typedef struct {
 typedef struct {
     size_t b, a, z, next;
     int width, blank;
+    size_t object_node;
+    int object_row, object_height; /* zero height for ordinary lines */
 } Line;
 /* One local rewrap replaces [start, old_end) by [start, new_end). */
 typedef struct {
@@ -603,6 +605,67 @@ static int prefix_width(Editor *editor, Block *block)
     return block_prefix(block, p, cap);
 }
 
+/* A standalone atomic frame occupies one navigable line plus decoration
+ * rows. Mixed-content paragraphs retain the compact inline placeholder. */
+static int layout_object(Editor *editor, size_t bi, int room)
+{
+    Doc *doc = editor->d;
+    Block *b = &doc->b[bi];
+    XmlTree *tree = doc->tree;
+    size_t i, node;
+    unsigned atom;
+    double wpt, hpt, scale = 1;
+    int w, h, row, maxh;
+    if (!editor->cfg.expand_objects || editor->reveal || !tree || !b->n ||
+        room < 16 || b->list != NO_NODE || b->table != NO_NODE ||
+        !(atom = path_atom(doc, b->g[0].path)) ||
+        doc->paths[atom].atom != ATOM_OBJECT)
+        return 0;
+    for (i = 1; i < b->n; i++)
+        if (path_atom(doc, b->g[i].path) != atom)
+            return 0;
+    /* Only the seven-glyph [Image] or [Frame] atomic projection. */
+    if (b->n != 7 || b->g[0].ch != '[' || b->g[6].ch != ']')
+        return 0;
+    node = doc_atom_node(doc, b, atom);
+    if (!tree_is(tree, node, NS_DRAW "|frame") &&
+        !tree_is(tree, node, NS_DRAW "|image"))
+        return 0;
+    wpt = picture_length(xml_attr(&tree->n[node], NS_SVG "|width"));
+    hpt = picture_length(xml_attr(&tree->n[node], NS_SVG "|height"));
+    /* Approximate 6pt by 12pt terminal cells with bounded aspect scaling.
+     * Leave enough room for two label rows even for tiny objects. */
+    if (b->ro && !editor->margin)
+        room--;
+    maxh = editor->rows - 4;
+    if (maxh > 20)
+        maxh = 20;
+    if (maxh < 4)
+        return 0;
+    if (wpt && hpt) {
+        if (wpt / 6 > room)
+            scale = room * 6 / wpt;
+        if (hpt / 12 * scale > maxh)
+            scale = maxh * 12 / hpt;
+        w = (int)(wpt / 6 * scale + .5);
+        h = (int)(hpt / 12 * scale + .5);
+    } else {
+        w = 24;
+        h = 4;
+    }
+    if (w < 16)
+        w = 16;
+    if (w > room)
+        w = room;
+    if (h < 4)
+        h = 4;
+    if (h > maxh)
+        h = maxh;
+    for (row = 0; row < h; row++)
+        lineadd(editor, (Line){bi, 0, b->n, b->n, w, row ? 7 : 0, node, row, h});
+    return 1;
+}
+
 /* Wrap one projected block. Structural gaps are owned by layout(). */
 static void layout_one(Editor *editor, size_t bi)
 {
@@ -611,11 +674,13 @@ static void layout_one(Editor *editor, size_t bi)
     int room = editor->width - prefix_width(editor, block);
     Resolved resolved = style_resolve(editor->d, block, 0, P_BREAK);
     if (resolved.value && !strcmp(resolved.value, "page"))
-        lineadd(editor, (Line){bi, 0, 0, 0, 0, 5});
+        lineadd(editor, (Line){bi, 0, 0, 0, 0, 5, 0, 0, 0});
     if (editor->reveal)
-        lineadd(editor, (Line){bi, 0, 0, 0, 0, 2});
+        lineadd(editor, (Line){bi, 0, 0, 0, 0, 2, 0, 0, 0});
+    if (layout_object(editor, bi, room))
+        return;
     if (block->ro && !(block->heading || !strcmp(block->label, "p")))
-        lineadd(editor, (Line){bi, 0, 0, 0, 0, 0});
+        lineadd(editor, (Line){bi, 0, 0, 0, 0, 0, 0, 0, 0});
     else {
         int pending = 1;
         while (pending) {
@@ -624,7 +689,7 @@ static void layout_one(Editor *editor, size_t bi)
             pending = 0;
             if (editor->reveal && p < block->n && ((!p && block->g[p].path) || (p &&
                         block->g[p].path != block->g[p - 1].path)))
-                lineadd(editor, (Line){bi, p, p, p, 0, 3});
+                lineadd(editor, (Line){bi, p, p, p, 0, 3, 0, 0, 0});
             for (; i < block->n; i++) {
                 uint32_t c = block->g[i].ch;
                 int cw = widthch(editor, c, w);
@@ -657,12 +722,12 @@ static void layout_one(Editor *editor, size_t bi)
                 }
                 pending = 1;
             }
-            lineadd(editor, (Line){bi, p, z, next, w, 0});
+            lineadd(editor, (Line){bi, p, z, next, w, 0, 0, 0, 0});
             p = next;
         }
     }
     if (editor->reveal)
-        lineadd(editor, (Line){bi, block->n, block->n, block->n, 0, 4});
+        lineadd(editor, (Line){bi, block->n, block->n, block->n, 0, 4, 0, 0, 0});
 }
 
 /* Rebuild the terminal layout from the current document projection. */
@@ -681,13 +746,13 @@ static void layout(Editor *editor)
             Block *a = &editor->d->b[prev];
             if ((a->n || a->ro) && (block->n || block->ro) &&
                 (a->list == NO_NODE || a->list != block->list))
-                lineadd(editor, (Line){prev, a->n, a->n, a->n, 0, 1});
+                lineadd(editor, (Line){prev, a->n, a->n, a->n, 0, 1, 0, 0, 0});
         }
         prev = bi;
         layout_one(editor, bi);
         if (editor->fold_count && editor->folds[bi]) {
             size_t end = outline_end(editor->d, bi);
-            lineadd(editor, (Line){bi, block->n, block->n, block->n, 0, 6});
+            lineadd(editor, (Line){bi, block->n, block->n, block->n, 0, 6, 0, 0, 0});
             bi = end - 1;
         }
     }
@@ -806,6 +871,8 @@ static int col_for(Editor *editor, Line *line, size_t p)
 {
     if (p > line->z)
         p = line->z;
+    if (line->object_height)
+        return indent(editor, line) + (p >= line->z ? line->width - 1 : 0);
     return text_origin(editor, line) + linewid(editor, &editor->d->b[line->b], line->a, p);
 }
 
@@ -931,6 +998,80 @@ static unsigned paint_bits(Editor *editor, Block *block, unsigned path)
     return bits;
 }
 
+/* Clip a label by terminal cells, preserving UTF-8 boundaries. */
+static void object_label(Editor *editor, Buf *out, const char *label, int room)
+{
+    size_t i = 0, n = strlen(label);
+    int w = 0, k;
+    while (i < n) {
+        uint32_t c = utfget(label, n, &i);
+        k = widthch(editor, c, w);
+        if (w + k > room)
+            break;
+        w += k;
+    }
+    pad(out, (room - w) / 2);
+    safe_text(editor, out, label, room);
+    pad(out, room - w - (room - w) / 2);
+}
+
+static void paint_object(Editor *editor, Buf *out, Line *line)
+{
+    XmlTree *tree = editor->d->tree;
+    XmlNode *frame = &tree->n[line->object_node];
+    const char *name = xml_attr(frame, NS_DRAW "|name"), *href = NULL;
+    const char *kind = "Frame";
+    size_t i;
+    int row = line->object_row, h = line->object_height, w = line->width;
+    int selected = 0;
+    char size[64];
+    double wp = picture_length(xml_attr(frame, NS_SVG "|width"));
+    double hp = picture_length(xml_attr(frame, NS_SVG "|height"));
+    if (tree_is(tree, line->object_node, NS_DRAW "|image")) {
+        kind = "Image";
+        href = xml_attr(frame, NS_XLINK "|href");
+    }
+    for (i = frame->first; i != NO_NODE; i = tree->n[i].next) {
+        if (tree_is(tree, i, NS_DRAW "|image")) {
+            kind = "Image";
+            href = xml_attr(&tree->n[i], NS_XLINK "|href");
+            break;
+        }
+        if (tree_is(tree, i, NS_DRAW "|text-box"))
+            kind = "Text frame";
+    }
+    if (href && *href) {
+        const char *base = strrchr(href, '/');
+        name = base && base[1] ? base + 1 : href;
+    }
+    if (!name || !*name)
+        name = kind;
+    if (wp && hp)
+        snprintf(size, sizeof size, "%.3g x %.3g in", wp / 72, hp / 72);
+    else
+        snprintf(size, sizeof size, "%s: size unknown", kind);
+    for (i = 0; i < editor->d->b[line->b].n; i++)
+        if (isselected(editor, line->b, i))
+            selected = 1;
+    pad(out, editor->margin + indent(editor, line));
+    color(editor, out, selected ? C_SELECT : C_DIM);
+    if (!row || row == h - 1) {
+        line_art(editor, out, row ? 'm' : 'l', 1);
+        line_art(editor, out, 'q', w - 2);
+        line_art(editor, out, row ? 'j' : 'k', 1);
+    } else {
+        line_art(editor, out, 'x', 1);
+        if (row == (h - 2) / 2)
+            object_label(editor, out, name, w - 2);
+        else if (row == (h - 2) / 2 + 1)
+            object_label(editor, out, size, w - 2);
+        else
+            pad(out, w - 2);
+        line_art(editor, out, 'x', 1);
+    }
+    color(editor, out, C_NORMAL);
+}
+
 /* Render one visual line, including selection and formatting indicators. */
 static void paint_line(Editor *editor, Buf *buffer, Line *line)
 {
@@ -938,6 +1079,10 @@ static void paint_line(Editor *editor, Buf *buffer, Line *line)
     size_t j;
     unsigned bits = 999, prevpath = (unsigned) - 1, nb = 0;
     int select = -1, w = 0, ro = blk->ro, oldro = -1;
+    if (line->object_height) {
+        paint_object(editor, buffer, line);
+        return;
+    }
     if (line->blank) {
         if (line->blank == 6) {
             pad(buffer, editor->margin);
@@ -1285,6 +1430,9 @@ static void render(Editor *editor)
         editor->top = cl;
     else if (cl >= editor->top + (size_t) height)
         editor->top = cl - height + 1;
+    if (editor->lines[cl].object_height &&
+        cl + (size_t) editor->lines[cl].object_height > editor->top + (size_t) height)
+        editor->top = cl + editor->lines[cl].object_height - height;
     str(&out, "\033[?25l");
     color(editor, &buffer, C_BAR);
     str(&buffer, "\033[2K ");
@@ -1722,7 +1870,9 @@ static void movement(Editor *editor, int k)
             editor->pos.b = line->b;
             editor->pos.p = line->a;
             want = editor->preferred - text_origin(editor, line);
-            while (editor->pos.p < line->z) {
+            if (line->object_height && want >= line->width / 2)
+                editor->pos.p = line->z;
+            while (!line->object_height && editor->pos.p < line->z) {
                 int cw = widthch(editor, block->g[editor->pos.p].ch, w);
                 if (w + cw > want)
                     break;
@@ -1736,6 +1886,9 @@ static void movement(Editor *editor, int k)
         }
         vertical = 1;
     }
+    if (line->object_height && editor->pos.b == line->b &&
+        editor->pos.p > line->a && editor->pos.p < line->z)
+        editor->pos.p = (k == K_LEFT || k == K_SL || k == K_WORDL) ? line->a : line->z;
     editor->typing = 0;
     if (!vertical)
         editor->preferred = -1;
@@ -8023,6 +8176,8 @@ static int checked(Editor *editor, int a)
         return editor->reveal;
     case A_TEXT_VIEW:
         return editor->text_view;
+    case A_EXPAND_OBJECTS:
+        return editor->cfg.expand_objects;
     case A_OUTLINE_PANE:
         return editor->pane_requested;
     case A_MOUSE:
@@ -8111,6 +8266,7 @@ static int menu_loop(Editor *editor, int m)
     static const int view_items[] = {
         A_REVEAL,
         A_TEXT_VIEW,
+        A_EXPAND_OBJECTS,
         A_TREE,
         A_OUTLINE,
         A_OUTLINE_PANE,
@@ -8405,6 +8561,8 @@ static void mouse_document(Editor *editor)
             break;
         w += cw;
     }
+    if (line->object_height)
+        p = x >= line->width / 2 ? line->z : line->a;
     editor->pos = (Pos){line->b, p};
     editor->typing = 0;
     editor->preferred = -1;
@@ -8926,6 +9084,7 @@ static void help(Editor *e)
         "Insert > Page header/footer edits a shared simple master-page paragraph. Contents inserts or refreshes a heading index; printing lays out live entries with page numbers; Section wraps top-level paragraphs. Page break before toggles a manual break.",
         "",
         "# Views and navigation",
+        "View > Expand embedded objects shows standalone frames as approximate boxes; Reveal Codes and inline objects stay compact. Set expand_objects = off in preferences to default to compact.",
         "View > Text editor view uses all available editing columns, soft-wrapping without adding line breaks. On by default for plain text, off for ODT. Switching is view-only; formatting and file type are preserved.",
         "View > Reveal Codes (Alt-R), ODT structure (Alt-T), Outline (Alt-Y), Outline pane (Alt-7), statistics and diagnostics. Ctrl-L refreshes.",
         "Ctrl-Up/Down moves between paragraphs; Alt-8/9 between headings; Alt-3/4 between links or note references. Ctrl-Home/End jumps to document ends.",
@@ -9713,6 +9872,7 @@ static int folded_command_safe(int a)
 {
     switch (a) {
     case A_TEXT_VIEW:
+    case A_EXPAND_OBJECTS:
     case A_BODY_FOLD:
     case A_UNFOLD_ALL:
     case A_OUTLINE_PANE:
@@ -10049,6 +10209,12 @@ static int execute(Editor *editor, int a)
         break;
     case A_HEADING_LEVEL:
         heading_level(editor);
+        break;
+    case A_EXPAND_OBJECTS:
+        editor->cfg.expand_objects = !editor->cfg.expand_objects;
+        editor->layout_dirty = 1;
+        editor->preferred = -1;
+        message(editor, editor->cfg.expand_objects ? "Embedded objects expanded" : "Embedded objects compact");
         break;
     case A_TEXT_VIEW:
         editor->text_view = !editor->text_view;

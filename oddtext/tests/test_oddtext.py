@@ -1219,6 +1219,44 @@ class Oddtext(unittest.TestCase):
                 chunk(b"IHDR",struct.pack(">IIBBBBB",width,height,8,2,0,0,0))+
                 chunk(b"IDAT",zlib.compress(pixels))+chunk(b"IEND",b""))
 
+    def test_expanded_objects_view(self):
+        svg = "urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0"
+        prefix = CONTENT.split("<office:text>")[0]+"<office:text>"
+        body = (f'<text:p>Before</text:p><text:p text:style-name="Body">'
+                f'<draw:frame xmlns:svg="{svg}" draw:name="Frame A" '
+                'svg:width="3in" svg:height="2in"><draw:image '
+                'xlink:href="Pictures/example.jpg"/></draw:frame></text:p>'
+                f'<text:p><draw:frame xmlns:svg="{svg}" draw:name="Sidebar" '
+                'svg:width="2in" svg:height="1in"><draw:text-box>'
+                '<text:p>Protected text</text:p></draw:text-box></draw:frame></text:p>'
+                '<text:p>After</text:p>')
+        fixture(self.p, prefix+body+"</office:text></office:body></office:document-content>")
+        original = xml(self.p)
+        cfg = self.p.with_name("object.rc")
+        cfg.write_text("borders = ascii\nexpand_objects = on\n")
+        ch = open_editor(self.p, config=cfg, dimensions=(28,90))
+        self.assertIn("example.jpg", ch.before)
+        self.assertIn("3 x 2 in", ch.before)
+        self.assertIn("Sidebar", ch.before)
+        self.assertIn("+"+"-"*34+"+", ch.before)
+        ch.send("\x1bve"); ch.expect("Embedded objects compact")
+        self.assertIn("[Image]", ch.before)
+        self.assertIn("[Frame]", ch.before)
+        ch.send("\x1bve"); ch.expect("Embedded objects expanded")
+        self.assertIn("example.jpg", ch.before)
+        ch.send("\x1b[B"); ch.send("\x1b[B")
+        ch.send("\x1b[B")
+        save(ch)
+        quit_editor(ch)
+        self.assertEqual(xml(self.p), original)
+        cfg.write_text("borders = vt100\nexpand_objects = off\n")
+        ch = open_editor(self.p, config=cfg, dimensions=(28,90))
+        self.assertIn("[Image]", ch.before)
+        ch.send("\x1bve"); ch.expect("Embedded objects expanded")
+        self.assertIn("example.jpg", ch.before)
+        self.assertIn("\x1b(0", ch.before)
+        quit_editor(ch)
+
     def test_picture_picker_filters_and_list_selection(self):
         image=self.p.with_name('only.png')
         image.write_bytes(self.raster_png(2,1))

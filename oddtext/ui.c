@@ -137,7 +137,8 @@ const Command commands[A_COUNT] = {
     C("find-previous", "Find previous", "", M_EDIT, 'v'),
     C("text-editor-view", "Text editor view", "", M_VIEW, 'w'),
     C("copy-table", "Copy table", "", M_TABLE, 'o'),
-    C("delete-table", "Delete table...", "", M_TABLE, 't')
+    C("delete-table", "Delete table...", "", M_TABLE, 't'),
+    C("expand-objects", "Expand embedded objects", "", M_VIEW, 'e')
 };
 typedef struct {
     int key;
@@ -322,6 +323,7 @@ void ui_defaults(UiConfig *config)
     strcpy(config->preview_command, "gv %s");
     strcpy(config->spell_dictionary, "auto");
     config->autosave = 60;
+    config->expand_objects = 1;
     for (a = 0; a < A_COUNT; a++)
         for (j = 0; j < 12; j++)
             config->key[a][j] = -1;
@@ -385,6 +387,11 @@ void ui_load(UiConfig *config)
                 ok = appearance_palette_config(s, v);
             } else if (!strcmp(s, "clipboard")) {
                 ok = officeclip_config(v);
+            } else if (!strcmp(s, "expand_objects")) {
+                if (equal(v, "on"))
+                    config->expand_objects = 1, ok = 1;
+                else if (equal(v, "off"))
+                    config->expand_objects = 0, ok = 1;
             } else if (!strcmp(s, "autosave")) {
                 char *end;
                 long seconds = strtol(v, &end, 10);
@@ -480,6 +487,7 @@ void ui_print(const UiConfig *config)
     printf("autosave = %d\nprint_command = %s\npreview_command = %s\n", config->autosave, config->print_command,
         config->preview_command);
     printf("spell_dictionary = %s\n", config->spell_dictionary);
+    printf("expand_objects = %s\n", config->expand_objects ? "on" : "off");
     puts("# Example: font_map.Calibri = Helvetica");
     for (a = 0; a < config->font_map_count; a++)
         printf("font_map.%s = %s\n", config->font_map_source[a],

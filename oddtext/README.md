@@ -108,3 +108,16 @@ of the following paragraph to remove the intervening structures without
 changing either neighbouring paragraph. Partial structures remain protected;
 typing, paste and cut cannot implicitly remove protected content. Tracked
 changes documents remain protected.
+
+
+### Expanded embedded objects
+
+View > Expand embedded objects (Alt-V, E) displays standalone image and
+text-frame placeholders as bordered boxes, approximating their physical
+size with the current Unicode, VT100 or ASCII line drawing. Large boxes
+fit the document width and screen height; tiny boxes reserve room for
+labels. The image package filename (when available) or frame name and
+physical dimensions appear inside. Mixed text/image paragraphs, tables,
+lists and Reveal Codes retain compact placeholders. No image decoding or
+document modification occurs. Set `expand_objects = off` in ~/.oddtextrc
+to default to compact view; the menu toggle is session-local.

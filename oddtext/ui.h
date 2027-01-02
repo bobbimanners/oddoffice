@@ -142,6 +142,7 @@ enum {
     A_TEXT_VIEW,
     A_COPY_TABLE,
     A_DELETE_TABLE,
+    A_EXPAND_OBJECTS,
     A_COUNT
 };
 #include "appearance.h"
@@ -153,7 +154,7 @@ typedef struct {
 #define FONT_MAP_MAX 16
 typedef struct {
     int key[A_COUNT][12];
-    int theme, mouse, borders, autosave;
+    int theme, mouse, borders, autosave, expand_objects;
     char path[4096], warning[256];
     char print_command[512], preview_command[512], spell_dictionary[512];
     int font_map_count, font_map_target[FONT_MAP_MAX];
