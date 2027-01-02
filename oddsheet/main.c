@@ -2730,21 +2730,26 @@ static void paste_text(View *v, const Buf *data, int literal)
 }
 
 static void paste_cut(View *v);
-static void paste_clipboard(View *v, int plain)
+/* Typed packets preserve their types. Untyped text is literal unless the
+ * user explicitly requests inference. */
+#define PASTE_NORMAL 0
+#define PASTE_LITERAL 1
+#define PASTE_INFER 2
+static void paste_clipboard(View *v, int mode)
 {
     OfficeClip data;
     if (!officeclip_get(&data)) {
         snprintf(v->msg, sizeof v->msg, "%s", error_msg);
         return;
     }
-    if (!plain && *data.id && !strcmp(data.id, v->clip_id) && (v->clip || v->cut_xml) && (!v->cut_xml || v->sh == v->cut_sh)) {
+    if (mode == PASTE_NORMAL && *data.id && !strcmp(data.id, v->clip_id) && (v->clip || v->cut_xml) && (!v->cut_xml || v->sh == v->cut_sh)) {
         if (v->cut_xml) paste_cut(v);
         else paste_values(v);
     } else {
         /* A newer copy in another app cancels an outstanding local move. */
         if (v->cut_xml) clip_free(v);
-        if (!plain && data.kind == OFFCLIP_ODS && data.rich.n) paste_shared(v, &data.rich);
-        else paste_text(v, &data.text, plain);
+        if (mode == PASTE_NORMAL && data.kind == OFFCLIP_ODS && data.rich.n) paste_shared(v, &data.rich);
+        else paste_text(v, &data.text, mode != PASTE_INFER);
     }
     officeclip_free(&data);
 }
@@ -2815,6 +2820,7 @@ static const Item file_items[] = {
 #define K_DELETE_COL 4004
 #define K_COPY_FORMATTED 4005
 #define K_PASTE_TEXT 4094
+#define K_PASTE_INFER 4095
 #define K_FILL_DOWN 4030
 #define K_FILL_RIGHT 4031
 #define K_FIND 4032
@@ -2843,6 +2849,7 @@ static const Item edit_items[] = {
     {"Copy formatted cells", K_COPY_FORMATTED, 'y'},
     {"Paste", CTRL('v'), 'p'},
     {"Paste as text", K_PASTE_TEXT, 'h'},
+    {"Paste and infer types", K_PASTE_INFER, 0},
     {"Find...", K_FIND, 'f'},
     {"Find next", K_FIND_NEXT, 'n'},
     {"Find previous", K_FIND_PREV, 'v'},
@@ -3024,6 +3031,7 @@ static Binding bindings[] = {
     B("bold", "Alt-B, Ctrl-B", K_FORMAT_BOLD),
     B("italic", "Alt-I", K_FORMAT_ITALIC),
     B("paste-as-text", "", K_PASTE_TEXT),
+    B("paste-infer-types", "", K_PASTE_INFER),
     B("shared-copy", "", K_SHARED_COPY),
     B("shared-copy-formulas", "", K_SHARED_FORMULAS),
     B("shared-copy-formatted", "", K_SHARED_FORMATTED),
@@ -5849,7 +5857,7 @@ static void help_page(View *v)
         "File > Export PostScript writes the live worksheet; Ctrl-P opens that dialog. Print/preview use configured commands (lpr/gv by default); PDF needs ps2pdf. Recovery copies are separate.",
         "",
         "# Editing and formatting",
-        "Ctrl-C copies values; Edit also offers Copy formulas and Copy formatted cells. Ctrl-V pastes from Oddoffice or X11. Paste as text discards formatting. Ctrl-X marks a pending same-sheet move (up to 256 cells); Paste commits it. Elsewhere Cut pastes a copy. Delete clears contents; Ctrl-Z/Y undo/redo.",
+        "Ctrl-C copies values; Edit also offers Copy formulas and Copy formatted cells. Ctrl-V pastes from Oddoffice or X11. Paste preserves typed cells; untyped text remains literal. Paste as text discards formatting; Paste and infer types interprets numbers and ISO dates, never formulas. Ctrl-X marks a pending same-sheet move (up to 256 cells); Paste commits it. Elsewhere Cut pastes a copy. Delete clears contents; Ctrl-Z/Y undo/redo.",
         "Ctrl-F or F3 finds stored cell text or formula source, with optional case-insensitivity and selection scope. Alt-J or F6 repeats; Edit > Find previous searches backwards. Replace changes ordinary text in the current cell or all matching cells in scope (up to 256; one undo). Formulas and rich text are not replaced.",
         "Format > Properties (Alt-P/F11) opens a multi-property editor; shows active-cell values and their sources; select a field to set an override or inherit, then OK to commit together; Font family and Font size offer presets and custom values; Cell Style (Alt-=, Alt-D/F9) picks a named style. Manage Styles creates, edits, renames, duplicates, reparents or deletes unused definitions. Alt-B/I and Ctrl-U toggle bold/italic/underline. A menu pip marks the active cell state. Wrap text toggles wrapping. Clear direct formatting retains named styles. Number format (including General) and Colour offer pickers with examples and swatches. Format text span highlights a character range (Shift-arrows or Space mark; Ctrl-A all) and offers text emphasis, font and colour; F2 edits runs.",
         "",
@@ -6203,7 +6211,7 @@ static int interactive(Book *b)
             copy_shared(&v, k == K_SHARED_COPY ? 0 : k == K_SHARED_FORMULAS ? 1 : 2);
             break;
         case K_SHARED_PASTE:
-            paste_clipboard(&v, 0);
+            paste_clipboard(&v, PASTE_NORMAL);
             break;
         case K_RECOVERY:
             if (b->dirty)
@@ -6316,11 +6324,14 @@ static int interactive(Book *b)
         case K_CLEAR_RANGE:
             clear_contents(&v);
             break;
+        case K_PASTE_INFER:
+            paste_clipboard(&v, PASTE_INFER);
+            break;
         case K_PASTE_TEXT:
-            paste_clipboard(&v, 1);
+            paste_clipboard(&v, PASTE_LITERAL);
             break;
         case CTRL('v'):
-            paste_clipboard(&v, 0);
+            paste_clipboard(&v, PASTE_NORMAL);
             break;
         case CTRL('l'):
             break;

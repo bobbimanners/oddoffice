@@ -5,6 +5,8 @@ import pathlib
 import subprocess
 import tempfile
 import unittest
+import zipfile
+import xml.etree.ElementTree as ET
 import pexpect
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -52,6 +54,38 @@ class Clipboard(unittest.TestCase):
         c.sendcontrol('s'); c.expect('Saved')
         self.assertEqual(dest.read_text(), 'Hello')
         self.assertEqual((self.home / '.oddoffice-clipboard/packet').stat().st_mode & 0o777, 0o600)
+
+    def test_literal_and_inferred_paste(self):
+        self.rc.write_text('clipboard = file\n')
+        sheet_rc = self.home / 'sheet-rc'
+        sheet_rc.write_text('bind.paste-infer-types = F7\n')
+        self.env['ODDSHEET_CONFIG'] = str(sheet_rc)
+        source = self.home / 'codes.txt'
+        source.write_text("00123\t1E10\t2027-01-01\t=1+2\t'123\t12345678901234567890")
+        a = self.open(TEXT, source, 'Opened text document')
+        a.sendcontrol('a'); a.sendcontrol('c'); a.expect('characters copied')
+        path = self.home / 'codes.ods'
+        b = self.open(SHEET, path, 'Oddsheet')
+        b.sendcontrol('v'); b.expect('Values pasted')
+        b.sendcontrol('g'); b.expect('Go to cell:')
+        b.sendline('A2'); b.expect('A2')
+        b.send('\x1b[18~'); b.expect('Values pasted')
+        b.sendcontrol('s'); b.expect('Saved')
+        with zipfile.ZipFile(path) as z:
+            tree = ET.fromstring(z.read('content.xml'))
+        t = '{urn:oasis:names:tc:opendocument:xmlns:table:1.0}'
+        o = '{urn:oasis:names:tc:opendocument:xmlns:office:1.0}'
+        rows = list(tree.iter(t+'table-row'))
+        expected = ["00123", "1E10", "2027-01-01", "=1+2", "'123", "12345678901234567890"]
+        for cell, value in zip(rows[0], expected):
+            self.assertEqual(cell.get(o+'value-type'), 'string')
+            self.assertEqual(cell.get(o+'string-value'), value)
+            self.assertIsNone(cell.get(t+'formula'))
+        self.assertEqual(len(rows[0]), len(expected))
+        self.assertEqual([c.get(o+'value-type') for c in rows[1]],
+                         ['float', 'float', 'date', 'string', 'string', 'float'])
+        self.assertEqual(rows[1][3].get(o+'string-value'), '=1+2')
+        self.assertIsNone(rows[1][3].get(t+'formula'))
 
     def test_calendar_copy_between_instances(self):
         directory = self.home / 'personal'

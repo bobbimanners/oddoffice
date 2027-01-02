@@ -277,3 +277,10 @@ Table > Copy table copies a simple rectangular table back to the shared file
 clipboard; paste at the top-left destination cell in Oddsheet. Document
 contents are imported as literal text. The exchange supports up to 256 cells,
 without merged cells, row/column dimensions or mixed inline formatting.
+
+Ordinary Paste respects types supplied by Oddoffice spreadsheet packets;
+untyped clipboard text (including external applications) is literal.
+Edit > Paste as text always uses literal displayed text and discards styles.
+Edit > Paste and infer types explicitly recognises numbers and ISO dates
+from clipboard text, without treating formula-like text as formulas.
+The latter action can be bound using `bind.paste-infer-types` in .oddsheetrc.

@@ -558,9 +558,11 @@ static void cell_content(Book *b, Cell *c, Buf *out, const char *input, const ch
             numeric = 1;
         } else
             text = error_text(error);
-    } else if (strlen(input) >= 10 && date_value(b, input, &v))
+    } else if (*input == '\'')
+        text = input + 1;
+    else if (strlen(input) >= 10 && date_value(b, input, &v))
         date = 1;
-    else if (*input && *input != '\'') {
+    else if (*input) {
         errno = 0;
         v = strtod(input, &end);
         if (end != input && !*end && !errno && v <= DBL_MAX && v >= -DBL_MAX) {
@@ -568,8 +570,7 @@ static void cell_content(Book *b, Cell *c, Buf *out, const char *input, const ch
             numeric = 1;
             text = number;
         }
-    } else if (*input == '\'')
-        text = input + 1;
+    }
     if (date) {
         str(out, " osoffice:value-type=\"date\" osoffice:date-value=\"");
         escxml(out, input);

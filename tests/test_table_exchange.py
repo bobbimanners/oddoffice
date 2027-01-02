@@ -114,6 +114,9 @@ with tempfile.TemporaryDirectory() as tmp:
         ch.close(force=True)
     tree = xml(back)
     assert "Résumé" in "".join(tree.itertext())
+    returned = tree.findall(".//t:table-row/t:table-cell", NS)
+    assert returned[1].get(f"{{{OFF}}}value-type") == "string"
+    assert returned[1].get(f"{{{OFF}}}string-value") == "42"
     assert tree.find('.//s:table-cell-properties', NS).get(f"{{{FO}}}background-color") == "#ffeeaa"
     assert tree.find('.//s:text-properties', NS).get(f"{{{FO}}}font-weight") == "bold"
 print("Formatted sheet/document table exchange passed in both directions.")
