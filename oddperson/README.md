@@ -1,4 +1,4 @@
-# Oddperson 0.1pl4
+# Oddperson 0.1pl5
 
 A small, keyboard-first address book for Oddoffice. GNU89 C, POSIX, ANSI
 terminal, no external library or networking dependencies.
@@ -47,6 +47,10 @@ Names in the list use FN, a formatted structured name, organisation,
 nickname, email or phone, in that order. Empty name/address placeholders
 are omitted in the preview. Addresses are formatted as readable
 multi-line blocks; telephone and email types have readable labels.
+The preview groups identity, organisation, addresses, phones, email,
+online details, notes and preserved properties, with one blank row
+between populated groups (and between separate addresses). The file
+property order is not changed.
 
 The contact editor is a centred, line-drawn popup with yellow focus in Classic mode and separate action buttons. List navigation repaints only changed rows; scrolling repaints the viewport without clearing the popup. Enter edits a field,
 A or Insert adds one (including common home/work/mobile types), Delete

@@ -557,33 +557,75 @@ static size_t wrap(const char *p,int width)
     if(used<n&&space>0)return space;
     return used?used:(n?1:0);
 }
+/* Order the preview by semantic groups, not the server's property order.
+ * The underlying card and its editable property order are untouched. */
+enum {
+    DETAIL_IDENTITY, DETAIL_ORG, DETAIL_ADDRESS, DETAIL_PHONE,
+    DETAIL_EMAIL, DETAIL_ONLINE, DETAIL_NOTES, DETAIL_OTHER, DETAIL_GROUPS
+};
+static int detail_group(const Property *p)
+{
+    const char *n=p->name;
+    if(!card_editable(p))return DETAIL_OTHER;
+    if(!strcasecmp(n,"FN")||!strcasecmp(n,"N")||!strcasecmp(n,"NICKNAME")||
+       !strcasecmp(n,"BDAY")||!strcasecmp(n,"ANNIVERSARY"))return DETAIL_IDENTITY;
+    if(!strcasecmp(n,"ORG")||!strcasecmp(n,"TITLE")||!strcasecmp(n,"ROLE"))return DETAIL_ORG;
+    if(!strcasecmp(n,"ADR"))return DETAIL_ADDRESS;
+    if(!strcasecmp(n,"TEL"))return DETAIL_PHONE;
+    if(!strcasecmp(n,"EMAIL"))return DETAIL_EMAIL;
+    if(!strcasecmp(n,"URL")||!strcasecmp(n,"IMPP"))return DETAIL_ONLINE;
+    if(!strcasecmp(n,"NOTE")||!strcasecmp(n,"CATEGORIES"))return DETAIL_NOTES;
+    return DETAIL_OTHER;
+}
 static void details(Card *c,int x,int w,int h)
 {
-    int i,r=0,k=0,indent;char *d,*p,*e,*v;size_t len;
-    for(i=0;i<c->n;i++)if(shown(c->p+i)){
-        if(card_editable(c->p+i)){
-            v=card_display_value(c->p[i].name,c->p[i].value,0);
-            if(!*v||strspn(v," \t\r\n")==strlen(v)){free(v);continue;}
-            /* FN already presents this same name. */
-            if(!strcasecmp(c->p[i].name,"N")){
-                char *fn=card_text(card_get(c,"FN"));
-                int same=!strcmp(fn,v);free(fn);
-                if(same){free(v);continue;}
+    int i,g,r=0,k=0,indent,previous=-1,*groups;char *d,*p,*e,*v;size_t len;
+    groups=grow(NULL,c->n*sizeof *groups);
+    for(i=0;i<c->n;i++)groups[i]=shown(c->p+i)?detail_group(c->p+i):-1;
+    /* Keep all rows of an address together and add a single blank row
+     * between populated groups (and separate multiple postal addresses).
+     * Blank rows count towards the logical scroll position, but are
+     * already cleared by draw(), so require no terminal output. */
+    for(g=0;g<DETAIL_GROUPS&&r<h;g++){
+        for(i=0;i<c->n&&r<h;i++){
+            if(groups[i]!=g)continue;
+            if(card_editable(c->p+i)){
+                v=card_display_value(c->p[i].name,c->p[i].value,0);
+                if(!*v||strspn(v," \t\r\n")==strlen(v)){free(v);continue;}
+                /* FN already presents this same name. */
+                if(!strcasecmp(c->p[i].name,"N")){
+                    char *fn=card_text(card_get(c,"FN"));
+                    int same=!strcmp(fn,v);free(fn);
+                    if(same){free(v);continue;}
+                }
+                free(v);
             }
-            free(v);
+            if(previous>=0&&(previous!=g||g==DETAIL_ADDRESS)){
+                if(k>=detail)r++;
+                k++;
+                if(r>=h)break;
+            }
+            previous=g;
+            d=propdisplay(c->p+i,1);p=d;indent=0;
+            do{
+                len=wrap(p,w-2-indent);e=copyn(p,len);
+                if(k>=detail&&r<h){line(5+r,x+indent,w-indent,C_NORMAL,e);r++;}
+                free(e);k++;p+=len;
+                while(*p==' ')p++;
+                if(*p=='\n')p++;
+                indent=2;
+            }while(*p&&r<h);
+            free(d);
         }
-        d=propdisplay(c->p+i,1);p=d;indent=0;
-        do{
-            len=wrap(p,w-2-indent);e=copyn(p,len);
-            if(k>=detail&&r<h){line(5+r,x+indent,w-indent,C_NORMAL,e);r++;}
-            free(e);k++;p+=len;
-            while(*p==' ')p++;
-            if(*p=='\n')p++;
-            indent=2;
-        }while(*p&&r<h);
-        free(d);if(r>=h)break;
     }
-    if(r==0&&detail>0){detail=0;details(c,x,w,h);}
+    free(groups);
+    /* A contact that fits entirely should not scroll into empty space.
+     * When the last page is reached, clamp rather than wrapping to the top. */
+    if(r<h&&detail>0&&detail>(k>h?k-h:0)){
+        detail=k>h?k-h:0;
+        for(i=0;i<h;i++)line(5+i,x,w,C_NORMAL,"");
+        details(c,x,w,h);
+    }
 }
 static int pane(void){return cols*38/100;}
 static void filterbar(void)
@@ -614,8 +656,8 @@ static void draw(void)
         card_free(&preview);preview_index=e?matches[sel]:-1;detail=0;
         if(e&&!readcard(e,&preview))msg("Contact no longer readable; reload the address book.");
     }
-    line(1,1,cols,C_BAR," Oddperson 0.1pl4");
-    line(1,2,16,C_APP_NAME,"Oddperson 0.1pl4");
+    line(1,1,cols,C_BAR," Oddperson 0.1pl5");
+    line(1,2,16,C_APP_NAME,"Oddperson 0.1pl5");
     line(2,1,cols,C_MENU," File   Edit   View   Options   Help");
     for(i=0;i<5;i++){static const int x[]={2,9,16,23,33};char s[2];s[0]="FEVOH"[i];s[1]=0;line(2,x[i],1,C_PULL_HOT,s);}
     snprintf(buf,sizeof buf," %s (%d/%d)",filter<0?"All contacts":books[filter].name,nmatch,count);
@@ -1183,7 +1225,7 @@ static void help(void)
 static void about_page(void)
 {
     static const char *lines[]={
-        "Oddperson 0.1pl4",
+        "Oddperson 0.1pl5",
         "Won't be big and professional like GNU",
         "Bobbi + GPT6.2",
         "Local-first vCard address book",
@@ -1271,7 +1313,7 @@ static int menu(int g)
 static void cleanup(void){clear_index();free(art_buffer.s);restore();}
 static void usage(void)
 {
-    puts("Oddperson 0.1pl4\nUsage: oddperson [--path DIRECTORY] [--search TEXT | --email TEXT | --phone TEXT]\n       oddperson [DIRECTORY]\n       oddperson --keybindings | --default-config | --version");
+    puts("Oddperson 0.1pl5\nUsage: oddperson [--path DIRECTORY] [--search TEXT | --email TEXT | --phone TEXT]\n       oddperson [DIRECTORY]\n       oddperson --keybindings | --default-config | --version");
 }
 int main(int argc,char **argv)
 {
@@ -1285,7 +1327,7 @@ int main(int argc,char **argv)
     for(i=1;i<argc;i++){
         p=argv[i];
         if(!strcmp(p,"--help")){usage();return 0;}
-        if(!strcmp(p,"--version")){puts("Oddperson 0.1pl4");return 0;}
+        if(!strcmp(p,"--version")){puts("Oddperson 0.1pl5");return 0;}
         if(!strcmp(p,"--default-config")||!strcmp(p,"--keybindings")){
             if(!strcmp(p,"--default-config")){suite_defaults(bindings,NB);theme=borders=mouse_pref=0;officeclip_config("auto");}
             printf("clipboard = %s\ntheme = %s\nborders = %s\nmouse = %s\n",officeclip_mode(),themes[theme].id,border_names[borders],mouse_pref==1?"on":mouse_pref==2?"off":"auto");

@@ -205,7 +205,7 @@ for loc, pip in (("C", b"*"), ("C.UTF-8", "•".encode())):
         env.pop("ODDOFFICE_CONFIG", None)
         child = pexpect.spawn(EXE, [tmp], env=env, dimensions=(25, 80), timeout=5)
         try:
-            child.expect_exact(b"Oddperson 0.1pl4")
+            child.expect_exact(b"Oddperson 0.1pl5")
             child.send(b"\x1bo")
             # Mouse is row 6, marker x=23, label x=25.
             child.expect(rb"\x1b\[6;23H\x1b\[[0-9;]+m"+re.escape(pip)+rb" ")
@@ -243,7 +243,7 @@ with tempfile.TemporaryDirectory() as tmp:
             except pexpect.TIMEOUT:
                 return b"".join(chunks)
     try:
-        child.expect_exact(b"Oddperson 0.1pl4")
+        child.expect_exact(b"Oddperson 0.1pl5")
         child.expect_exact(b"Filter:")
         drain()
         child.send(b"\r")
@@ -302,7 +302,7 @@ with tempfile.TemporaryDirectory() as tmp:
         child.expect_exact(b"About Oddperson")
         child.send(b"a")
         child.expect(rb"\x1b\[1;2H\x1b\[[0-9;]+mAbout Oddperson")
-        child.expect_exact(b"Oddperson 0.1pl4")
+        child.expect_exact(b"Oddperson 0.1pl5")
         child.expect_exact(b"Won't be big and professional like GNU")
         child.expect_exact(b"Bobbi + GPT6.2")
         child.expect_exact(b"Local-first vCard address book")
@@ -340,3 +340,51 @@ with tempfile.TemporaryDirectory() as tmp:
     finally:
         child.close(force=True)
 print("Oddperson: suite Help menu, About page, effective key bindings, help navigation and narrow-terminal wrapping passed.")
+
+# Preview groups are spaced, even if Google's property order is arbitrary.
+with tempfile.TemporaryDirectory() as tmp:
+    root = pathlib.Path(tmp)
+    card = root / "grouped.vcf"
+    raw = (b"BEGIN:VCARD\r\nVERSION:3.0\r\nUID:grouped\r\n"
+           b"EMAIL;TYPE=WORK:work@example.test\r\n"
+           b"FN:Example Person\r\nN:Person;Example;;;\r\n"
+           b"TEL;TYPE=HOME:5550101\r\nORG:Example Co\r\n"
+           b"EMAIL;TYPE=HOME:home@example.test\r\n"
+           b"ADR;TYPE=HOME:;;1 Main Street;Toronto;ON;;CA\r\n"
+           b"ADR;TYPE=WORK:;;2 Side Street;Toronto;ON;;CA\r\n"
+           b"BDAY:1990-01-01\r\nTEL;TYPE=CELL:5550102\r\n"
+           b"X-IMAGETYPE:JPEG\r\nX-IMAGEHASH:1234\r\nEND:VCARD\r\n")
+    card.write_bytes(raw)
+    (root / ".oddpersonrc").write_text("borders = ascii\nmouse = off\n")
+    env = dict(os.environ, HOME=tmp, TERM="xterm", LC_ALL="C")
+    env.pop("ODDPERSON_CONFIG", None)
+    env.pop("ODDOFFICE_CONFIG", None)
+    child = pexpect.spawn(EXE, [tmp], env=env, dimensions=(40,100), timeout=5)
+    try:
+        child.expect_exact(b"Filter:")
+        output = child.before
+        painted = {}
+        for match in re.finditer(rb"\x1b\[(\d+);(\d+)H\x1b\[[0-9;]+m([^\x1b]*)",output):
+            row,col,text = match.groups()
+            if int(col) in (40,42):
+                painted[int(row)] = text.strip()
+        def row(text):
+            return next(k for k,v in painted.items() if v.startswith(text))
+        assert row(b"Birthday:") == row(b"Name:") + 1
+        assert row(b"Organisation:") == row(b"Birthday:") + 2
+        assert row(b"Address (Home):") == row(b"Organisation:") + 2
+        assert row(b"1 Main Street") == row(b"Address (Home):") + 1
+        assert row(b"Address (Work):") == row(b"CA") + 2
+        assert row(b"Phone (Mobile):") == row(b"Phone (Home):") + 1
+        assert row(b"Email (Work):") == row(b"Phone (Mobile):") + 2
+        assert row(b"Email (Home):") == row(b"Email (Work):") + 1
+        assert row(b"X-IMAGETYPE:") == row(b"Email (Home):") + 2
+        assert row(b"X-IMAGEHASH:") == row(b"X-IMAGETYPE:") + 1
+        assert card.read_bytes() == raw
+        child.send(b"\x1bq")
+        child.expect_exact(b"Exit Oddperson?")
+        child.send(b"o")
+        child.expect(pexpect.EOF)
+    finally:
+        child.close(force=True)
+print("Oddperson: grouped preview spacing, intact address/phone/email rows and unchanged vCard data passed.")
