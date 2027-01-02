@@ -205,7 +205,7 @@ for loc, pip in (("C", b"*"), ("C.UTF-8", "•".encode())):
         env.pop("ODDOFFICE_CONFIG", None)
         child = pexpect.spawn(EXE, [tmp], env=env, dimensions=(25, 80), timeout=5)
         try:
-            child.expect_exact(b"Oddperson 0.1pl5")
+            child.expect_exact(b"Oddperson 0.1pl6")
             child.send(b"\x1bo")
             # Mouse is row 6, marker x=23, label x=25.
             child.expect(rb"\x1b\[6;23H\x1b\[[0-9;]+m"+re.escape(pip)+rb" ")
@@ -243,7 +243,7 @@ with tempfile.TemporaryDirectory() as tmp:
             except pexpect.TIMEOUT:
                 return b"".join(chunks)
     try:
-        child.expect_exact(b"Oddperson 0.1pl5")
+        child.expect_exact(b"Oddperson 0.1pl6")
         child.expect_exact(b"Filter:")
         drain()
         child.send(b"\r")
@@ -302,7 +302,7 @@ with tempfile.TemporaryDirectory() as tmp:
         child.expect_exact(b"About Oddperson")
         child.send(b"a")
         child.expect(rb"\x1b\[1;2H\x1b\[[0-9;]+mAbout Oddperson")
-        child.expect_exact(b"Oddperson 0.1pl5")
+        child.expect_exact(b"Oddperson 0.1pl6")
         child.expect_exact(b"Won't be big and professional like GNU")
         child.expect_exact(b"Bobbi + GPT6.2")
         child.expect_exact(b"Local-first vCard address book")

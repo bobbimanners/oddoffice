@@ -53,7 +53,7 @@ The personal computer ought to be personal again.
 The manuals are themselves native OpenDocument files, and can be read and
 edited in Oddtext.
 
-Oddperson: [README and quick start](oddperson/README.md) (0.1).
+Oddperson: [README and quick start](oddperson/README.md) and [User’s Guide (ODT)](oddperson/Oddperson-Users-Guide.odt).
 
 ## Building and installing
 

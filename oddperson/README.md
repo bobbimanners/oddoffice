@@ -1,4 +1,4 @@
-# Oddperson 0.1pl5
+# Oddperson 0.1pl6
 
 A small, keyboard-first address book for Oddoffice. GNU89 C, POSIX, ANSI
 terminal, no external library or networking dependencies.
@@ -13,6 +13,8 @@ one-level vdirsyncer collections. A collection's displayname file is used
 when present. All collections are shown initially; B selects an address
 book. New contacts go into the selected book or a chosen destination.
 A missing root is created on interactive startup.
+
+See [the User’s Guide](Oddperson-Users-Guide.odt) for a full walkthrough.
 
 ## Commands
 
