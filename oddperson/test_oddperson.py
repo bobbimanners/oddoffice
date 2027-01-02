@@ -205,7 +205,7 @@ for loc, pip in (("C", b"*"), ("C.UTF-8", "•".encode())):
         env.pop("ODDOFFICE_CONFIG", None)
         child = pexpect.spawn(EXE, [tmp], env=env, dimensions=(25, 80), timeout=5)
         try:
-            child.expect_exact(b"Oddperson 0.1pl6")
+            child.expect_exact(b"Oddperson 0.1pl7")
             child.send(b"\x1bo")
             # Mouse is row 6, marker x=23, label x=25.
             child.expect(rb"\x1b\[6;23H\x1b\[[0-9;]+m"+re.escape(pip)+rb" ")
@@ -243,7 +243,7 @@ with tempfile.TemporaryDirectory() as tmp:
             except pexpect.TIMEOUT:
                 return b"".join(chunks)
     try:
-        child.expect_exact(b"Oddperson 0.1pl6")
+        child.expect_exact(b"Oddperson 0.1pl7")
         child.expect_exact(b"Filter:")
         drain()
         child.send(b"\r")
@@ -302,7 +302,7 @@ with tempfile.TemporaryDirectory() as tmp:
         child.expect_exact(b"About Oddperson")
         child.send(b"a")
         child.expect(rb"\x1b\[1;2H\x1b\[[0-9;]+mAbout Oddperson")
-        child.expect_exact(b"Oddperson 0.1pl6")
+        child.expect_exact(b"Oddperson 0.1pl7")
         child.expect_exact(b"Won't be big and professional like GNU")
         child.expect_exact(b"Bobbi + GPT6.2")
         child.expect_exact(b"Local-first vCard address book")
@@ -366,7 +366,7 @@ with tempfile.TemporaryDirectory() as tmp:
         painted = {}
         for match in re.finditer(rb"\x1b\[(\d+);(\d+)H\x1b\[[0-9;]+m([^\x1b]*)",output):
             row,col,text = match.groups()
-            if int(col) in (40,42):
+            if int(col) in (43,45):
                 painted[int(row)] = text.strip()
         def row(text):
             return next(k for k,v in painted.items() if v.startswith(text))
@@ -388,3 +388,35 @@ with tempfile.TemporaryDirectory() as tmp:
     finally:
         child.close(force=True)
 print("Oddperson: grouped preview spacing, intact address/phone/email rows and unchanged vCard data passed.")
+
+# Regenerate FN explicitly, preserving the individual name components.
+with tempfile.TemporaryDirectory() as tmp:
+    root = pathlib.Path(tmp)
+    path = root / "contact.vcf"
+    raw = CARD.replace(b"FN:Ada Example", b"FN:  Ada  Example ")
+    path.write_bytes(raw)
+    env = dict(os.environ, HOME=tmp, TERM="xterm", LC_ALL="C")
+    env.pop("ODDPERSON_CONFIG", None)
+    env.pop("ODDOFFICE_CONFIG", None)
+    child = pexpect.spawn(EXE, [tmp], env=env, dimensions=(25,80), timeout=5)
+    try:
+        child.expect_exact(b"Filter:")
+        child.send(b"\r")
+        child.expect_exact(b"Ctrl-S Save")
+        child.send(b"r")
+        child.expect_exact(b"Regenerate display name?")
+        child.expect_exact(b"  Ada  Example ")
+        child.expect_exact(b"Ada Example")
+        child.send(b"o")
+        child.expect_exact(b"Ctrl-S Save")
+        assert path.read_bytes() == raw
+        child.send(b"\x13")
+        child.expect_exact(b"Contact saved.")
+        assert path.read_bytes() == CARD
+        child.send(b"\x1bq")
+        child.expect_exact(b"Exit Oddperson?")
+        child.send(b"o")
+        child.expect(pexpect.EOF)
+    finally:
+        child.close(force=True)
+print("Oddperson: regenerated display name and preserved structured name passed.")

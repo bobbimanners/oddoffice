@@ -1,4 +1,4 @@
-# Oddperson 0.1pl6
+# Oddperson 0.1pl7
 
 A small, keyboard-first address book for Oddoffice. GNU89 C, POSIX, ANSI
 terminal, no external library or networking dependencies.
@@ -65,7 +65,7 @@ In ordinary input fields Home/End, arrows, Backspace, Delete, Ctrl-U and
 the suite clipboard work; non-structured fields retain vCard text escape
 syntax (e.g. backslash-n for a line break).
 FN and N are independently editable; for new contacts FN initially seeds
-N, or FN can be derived from the entered organisation or structured name.
+N, or FN can be derived from the entered organisation or structured name. Press R in the editor to regenerate the formatted name explicitly; redundant whitespace is collapsed and the original structured components remain untouched. Confirm the proposed name, then save normally.
 
 Shared configuration: ~/.oddofficerc then ~/.oddpersonrc (or
 ODDPERSON_CONFIG). Theme, borders, mouse, palette, clipboard and

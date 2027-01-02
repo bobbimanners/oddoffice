@@ -336,6 +336,39 @@ char *card_display_name(const Card *c)
     return copystr("");
 }
 
+/* Build a display name without consulting the old FN until all structured
+ * sources have been exhausted. Collapse ASCII whitespace in the result;
+ * do not alter the source components or embedded UTF-8 characters. */
+char *card_regenerated_name(const Card *c)
+{
+    static const char *keys[] = {"N", "ORG", "FN"};
+    char *candidate, *src, *dst;
+    unsigned int i;
+    int j, pending;
+    for (i = 0; i < sizeof keys / sizeof *keys; i++) {
+        for (j = 0; j < c->n; j++) {
+            const Property *p = c->p + j;
+            if (strcasecmp(p->name, keys[i]) || !card_editable(p)) continue;
+            candidate = card_display_value(p->name, p->value, 0);
+            src = dst = candidate;
+            pending = 0;
+            while (*src) {
+                if (isspace((unsigned char)*src)) pending = dst != candidate;
+                else {
+                    if (pending) *dst++ = ' ';
+                    *dst++ = *src;
+                    pending = 0;
+                }
+                src++;
+            }
+            *dst = 0;
+            if (*candidate) return candidate;
+            free(candidate);
+        }
+    }
+    return copystr("");
+}
+
 /* Supported editable properties and validation. */
 int card_editable(const Property *p)
 {

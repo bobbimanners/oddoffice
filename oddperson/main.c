@@ -782,11 +782,14 @@ static void details(Card *c, int x, int w, int h)
             previous = g;
             d = propdisplay(c->p + i, 1);
             p = d;
-            indent = 0;
+            indent = 3;
             do {
-                len = wrap(p, w - 2 - indent);
+                len = wrap(p, w - 1 - indent);
                 e = copyn(p, len);
                 if (k >= detail && r < h) {
+                    if (p == d)
+                        line(5 + r, x + 1, 1, C_NORMAL,
+                             appearance_pip(1, wcwidth((wchar_t)0x2022) == 1));
                     line(5 + r, x + indent, w - indent, C_NORMAL, e);
                     r++;
                 }
@@ -794,8 +797,10 @@ static void details(Card *c, int x, int w, int h)
                 k++;
                 p += len;
                 while (*p == ' ') p++;
-                if (*p == '\n') p++;
-                indent = 2;
+                if (*p == '\n') {
+                    p++;
+                    if (!strcasecmp(c->p[i].name, "ADR")) indent = 5;
+                }
             } while (*p && r < h);
             free(d);
         }
@@ -854,8 +859,8 @@ static void draw(void)
         detail = 0;
         if (e && !readcard(e, &preview)) msg("Contact no longer readable; reload the address book.");
     }
-    line(1, 1, cols, C_BAR, " Oddperson 0.1pl6");
-    line(1, 2, 16, C_APP_NAME, "Oddperson 0.1pl6");
+    line(1, 1, cols, C_BAR, " Oddperson 0.1pl7");
+    line(1, 2, 16, C_APP_NAME, "Oddperson 0.1pl7");
     line(2, 1, cols, C_MENU, " File   Edit   View   Options   Help");
     for (i = 0; i < 5; i++) {
         static const int x[] =  { 2, 9, 16, 23, 33 };
@@ -865,14 +870,15 @@ static void draw(void)
         line(2, x[i], 1, C_PULL_HOT, s);
     }
     snprintf(buf, sizeof buf, " %s (%d/%d)", filter < 0 ? "All contacts" : books[filter].name, nmatch, count);
-    line(4, 1, w, C_ACCENT, buf);
-    art_role(4, w + 1, 'x', 1, C_NORMAL);
+    line(4, 1, w, C_BAR, buf);
+    art_role(4, w + 1, 'x', 1, C_BAR);
     if (e) snprintf(buf, sizeof buf, " %s [%s]", e->name, books[e->book].name);
     else strcpy(buf, " No contact selected");
-    line(4, w + 2, cols - w - 1, C_ACCENT, buf);
+    line(4, w + 2, cols - w - 1, C_BUTTON_SEL, buf);
     for (i = 0; i < h; i++) {
         j = top + i;
-        line(5 + i, 1, w, j == sel && j < nmatch ? C_SELECT : C_NORMAL, j < nmatch ? entries[matches[j]].name : "");
+        line(5 + i, 1, 1, j == sel && j < nmatch ? C_SELECT : C_NORMAL, " ");
+        line(5 + i, 2, w - 1, j == sel && j < nmatch ? C_SELECT : C_NORMAL, j < nmatch ? entries[matches[j]].name : "");
         art_role(5 + i, w + 1, 'x', 1, C_NORMAL);
         line(5 + i, w + 2, cols - w - 1, C_NORMAL, "");
     }
@@ -1263,6 +1269,44 @@ static int addfield(Card *c)
     return ok;
 }
 
+/* Explicit rather than automatic: a user's custom formatted name may
+ * intentionally differ from its structured components. */
+static int regenerate_name(Card *c)
+{
+    Property *fn = NULL;
+    char *name, *escaped, *old;
+    int i, result = 0;
+    for (i = 0; i < c->n; i++) {
+        if (!strcasecmp(c->p[i].name, "FN")) {
+            fn = c->p + i;
+            if (!card_editable(fn)) {
+                confirm_detail("Encoded display name cannot be edited.", NULL, NULL);
+                return 0;
+            }
+            break;
+        }
+    }
+    name = card_regenerated_name(c);
+    if (!*name) {
+        confirm_detail("No name or organisation to use.", NULL, NULL);
+        free(name);
+        return 0;
+    }
+    escaped = card_escape(name);
+    if (!fn || strcmp(fn->value, escaped)) {
+        old = fn ? card_text(fn->value) : copystr("(No display name)");
+        if (confirm_detail("Regenerate display name?", old, name)) {
+            if (fn) card_set(fn, escaped);
+            else card_add(c, "FN", escaped);
+            result = 1;
+        }
+        free(old);
+    } else confirm_detail("Display name is already up to date.", NULL, NULL);
+    free(escaped);
+    free(name);
+    return result;
+}
+
 /* Contact editor and transactions. */
 static int editcard(Card *c, const char *title)
 {
@@ -1316,7 +1360,7 @@ static int editcard(Card *c, const char *title)
             line(y + h - 3, save_x, 8, at == n + 1 ? C_BUTTON_SEL : C_BUTTON, "[ Save ]");
             line(y + h - 3, cancel_x, 10, at == n + 2 ? C_BUTTON_SEL : C_BUTTON, "[ Cancel ]");
         }
-        if (full) line(y + h - 2, x + 2, w - 4, C_DIALOG, w >= 64 ? "Enter Edit  A Add  Del Remove  Ctrl-S Save    Esc Cancel" : "Ctrl-S Save    Esc Cancel");
+        if (full) line(y + h - 2, x + 2, w - 4, C_DIALOG, w >= 64 ? "Enter Edit  A Add  R Name  Del Remove  Ctrl-S Save  Esc Cancel" : "R Name  Ctrl-S Save    Esc Cancel");
         dialog_remember( &paint, w, h, x, y, n, t, at);
         fflush(stdout);
         k = key();
@@ -1359,6 +1403,11 @@ static int editcard(Card *c, const char *title)
                     }
                 }
             }
+        }
+        if (k == 'r' || k == 'R') {
+            if (regenerate_name(c)) changed = 1;
+            paint.valid = 0;
+            continue;
         }
         if (k == 'a' || k == ALT('a') || k == 0x110200 || (k == 13 && at == n)) {
             if (addfield(c)) changed = 1;
@@ -1711,13 +1760,13 @@ static void text_view(const char *title, const char *const * lines, int count)
 
 static void help(void)
 {
-    static const char *lines[] =  { "Oddperson is the local vCard address book in Oddoffice.", "", "# Getting around", "Alt and the underlined menu letter opens a menu. Arrows and Enter select; Esc closes it. Help > Key bindings lists the effective shortcuts.", "Up/Down, Home/End and PageUp/PageDown navigate the contact list. Left/Right scrolls contact details. Click a contact to select it; click the selected contact again to edit it.", "Ctrl-F or / focuses the live filter bar. Matches update as you type. Enter, Esc or Tab returns to the contact list; Ctrl-G or Clear removes the filter. B selects an address book.", "", "# Contacts", "Ctrl-N creates a contact; Enter edits it. A or Insert adds a field, Delete removes an optional field, Ctrl-S saves, Esc cancels. Use the labelled component editors for names, addresses and organisations. Ordinary text fields use vCard escape syntax.", "D duplicates the selected contact with a new UID. Delete asks before removing a contact. Ctrl-C copies the display name, telephone numbers and email addresses. I imports a single vCard; E exports to a new file.", "", "# Local files and synchronisation", "Contact files are native vCards in a filesystem directory or vdirsyncer collections. Default: ~/.local/share/contacts. Set path in ~/.oddpersonrc or use --path for a temporary override.", "Ctrl-R reloads all address books. Avoid synchronising during edits or deletion; back up your contacts before enabling two-way synchronisation. Unrecognised and encoded properties are preserved.", "Options controls the theme, line drawing and mouse support. Preferences: ~/.oddofficerc and ~/.oddpersonrc. Use --default-config or --keybindings to print settings.", "", "# Command line", "oddperson --search TEXT lists matching names and books. --email TEXT and --phone TEXT list matching contact details." };
+    static const char *lines[] =  { "Oddperson is the local vCard address book in Oddoffice.", "", "# Getting around", "Alt and the underlined menu letter opens a menu. Arrows and Enter select; Esc closes it. Help > Key bindings lists the effective shortcuts.", "Up/Down, Home/End and PageUp/PageDown navigate the contact list. Left/Right scrolls contact details. Click a contact to select it; click the selected contact again to edit it.", "Ctrl-F or / focuses the live filter bar. Matches update as you type. Enter, Esc or Tab returns to the contact list; Ctrl-G or Clear removes the filter. B selects an address book.", "", "# Contacts", "Ctrl-N creates a contact; Enter edits it. A or Insert adds a field, Delete removes an optional field, Ctrl-S saves, Esc cancels. Use the labelled component editors for names, addresses and organisations. Ordinary text fields use vCard escape syntax. R regenerates the formatted display name from structured names or organisation after confirmation.", "D duplicates the selected contact with a new UID. Delete asks before removing a contact. Ctrl-C copies the display name, telephone numbers and email addresses. I imports a single vCard; E exports to a new file.", "", "# Local files and synchronisation", "Contact files are native vCards in a filesystem directory or vdirsyncer collections. Default: ~/.local/share/contacts. Set path in ~/.oddpersonrc or use --path for a temporary override.", "Ctrl-R reloads all address books. Avoid synchronising during edits or deletion; back up your contacts before enabling two-way synchronisation. Unrecognised and encoded properties are preserved.", "Options controls the theme, line drawing and mouse support. Preferences: ~/.oddofficerc and ~/.oddpersonrc. Use --default-config or --keybindings to print settings.", "", "# Command line", "oddperson --search TEXT lists matching names and books. --email TEXT and --phone TEXT list matching contact details." };
     text_view("Using Oddperson", lines, sizeof lines / sizeof * lines);
 }
 
 static void about_page(void)
 {
-    static const char *lines[] =  { "Oddperson 0.1pl6", "Won't be big and professional like GNU", "Bobbi + GPT6.2", "Local-first vCard address book", "Portable C / POSIX / ANSI terminals", "No linked dependencies other than libc.", "Ordinary files, no mandatory network services.", "Optional vdirsyncer synchronisation with Google Contacts and CardDAV." };
+    static const char *lines[] =  { "Oddperson 0.1pl7", "Won't be big and professional like GNU", "Bobbi + GPT6.2", "Local-first vCard address book", "Portable C / POSIX / ANSI terminals", "No linked dependencies other than libc.", "Ordinary files, no mandatory network services.", "Optional vdirsyncer synchronisation with Google Contacts and CardDAV." };
     text_view("About Oddperson", lines, sizeof lines / sizeof * lines);
 }
 
@@ -1842,7 +1891,7 @@ static void cleanup(void)
 
 static void usage(void)
 {
-    puts("Oddperson 0.1pl6\nUsage: oddperson [--path DIRECTORY] [--search TEXT | --email TEXT | --phone TEXT]\n       oddperson [DIRECTORY]\n       oddperson --keybindings | --default-config | --version");
+    puts("Oddperson 0.1pl7\nUsage: oddperson [--path DIRECTORY] [--search TEXT | --email TEXT | --phone TEXT]\n       oddperson [DIRECTORY]\n       oddperson --keybindings | --default-config | --version");
 }
 
 int main(int argc, char * * argv)
@@ -1866,7 +1915,7 @@ int main(int argc, char * * argv)
             return 0;
         }
         if (!strcmp(p, "--version")) {
-            puts("Oddperson 0.1pl6");
+            puts("Oddperson 0.1pl7");
             return 0;
         }
         if (!strcmp(p, "--default-config") || !strcmp(p, "--keybindings")) {
