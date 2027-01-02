@@ -1,5 +1,7 @@
 """CLI and real-terminal regression tests, with disposable address books."""
 import os
+import re
+import locale
 import pathlib
 import subprocess
 import tempfile
@@ -188,3 +190,37 @@ with tempfile.TemporaryDirectory() as tmp:
     finally:
         child.close(force=True)
 print("Oddperson: company-only and structured names, display formatting, structured address edit, live text filter and mouse clearing passed.")
+
+# Mouse menu uses the suite's state pip in both UTF-8 and ASCII terminals.
+for loc, pip in (("C", b"*"), ("C.UTF-8", "•".encode())):
+    try:
+        locale.setlocale(locale.LC_CTYPE, loc)
+    except locale.Error:
+        continue
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp)
+        (root / ".oddpersonrc").write_text("mouse = on\nborders = ascii\n")
+        env = dict(os.environ, HOME=tmp, TERM="xterm", LC_ALL=loc)
+        env.pop("ODDPERSON_CONFIG", None)
+        env.pop("ODDOFFICE_CONFIG", None)
+        child = pexpect.spawn(EXE, [tmp], env=env, dimensions=(25, 80), timeout=5)
+        try:
+            child.expect_exact(b"Oddperson 0.1pl2")
+            child.send(b"\x1bo")
+            # Mouse is row 6, marker x=23, label x=25.
+            child.expect(rb"\x1b\[6;23H\x1b\[[0-9;]+m"+re.escape(pip)+rb" ")
+            child.expect_exact(b"Mouse support")
+            child.send(b"m")
+            child.send(b"\x1bo")
+            child.expect(rb"\x1b\[6;23H\x1b\[[0-9;]+m  ")
+            child.expect_exact(b"Mouse support")
+            child.send(b"\x1b")
+            child.expect_exact(b"Filter:")
+            child.send(b"\x1bq")
+            child.expect_exact(b"Exit Oddperson?")
+            child.send(b"o")
+            child.expect(pexpect.EOF)
+            assert "mouse = off" in (root / ".oddpersonrc").read_text()
+        finally:
+            child.close(force=True)
+print("Oddperson: mouse toggle Unicode and ASCII pip state passed.")

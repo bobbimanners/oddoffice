@@ -1,4 +1,4 @@
-# Oddperson 0.1pl1
+# Oddperson 0.1pl2
 
 A small, keyboard-first address book for Oddoffice. GNU89 C, POSIX, ANSI
 terminal, no external library or networking dependencies.

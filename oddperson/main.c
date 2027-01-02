@@ -573,8 +573,8 @@ static void draw(void)
         card_free(&preview);preview_index=e?matches[sel]:-1;detail=0;
         if(e&&!readcard(e,&preview))msg("Contact no longer readable; reload the address book.");
     }
-    line(1,1,cols,C_BAR," Oddperson 0.1pl1");
-    line(1,2,16,C_APP_NAME,"Oddperson 0.1pl1");
+    line(1,1,cols,C_BAR," Oddperson 0.1pl2");
+    line(1,2,16,C_APP_NAME,"Oddperson 0.1pl2");
     line(2,1,cols,C_MENU," File   Edit   View   Options   Help");
     for(i=0;i<5;i++){static const int x[]={2,9,16,23,33};char s[2];s[0]="FEVOH"[i];s[1]=0;line(2,x[i],1,C_PULL_HOT,s);}
     snprintf(buf,sizeof buf," %s (%d/%d)",filter<0?"All contacts":books[filter].name,nmatch,count);
@@ -983,7 +983,7 @@ static void prefs(int writing)
 }
 static void help(void)
 {
-    static const char *lines[]={"Oddperson 0.1pl1 - Local vCard address books","Ctrl-N: New contact     Enter: Edit selected contact","Ctrl-F: Filter  Ctrl-G: Clear     B: Address book","D: Duplicate            Delete: Delete (confirm)","I: Import single card   E: Export selected card","Ctrl-C: Copy name, phone(s) and email(s)","Left/Right: Scroll details  Ctrl-R: Reload files","F10 / Alt-;: Menus      Alt-Q: Quit","Editor: A adds fields; Del removes; Ctrl-S saves.","Names, addresses and organisations have separate fields.","Plain text fields may use \\n for newline.","Unknown or encoded properties are retained, not edited."};
+    static const char *lines[]={"Oddperson 0.1pl2 - Local vCard address books","Ctrl-N: New contact     Enter: Edit selected contact","Ctrl-F: Filter  Ctrl-G: Clear     B: Address book","D: Duplicate            Delete: Delete (confirm)","I: Import single card   E: Export selected card","Ctrl-C: Copy name, phone(s) and email(s)","Left/Right: Scroll details  Ctrl-R: Reload files","F10 / Alt-;: Menus      Alt-Q: Quit","Editor: A adds fields; Del removes; Ctrl-S saves.","Names, addresses and organisations have separate fields.","Plain text fields may use \\n for newline.","Unknown or encoded properties are retained, not edited."};
     choose("Using Oddperson",lines,sizeof lines/sizeof *lines,0);
 }
 static int menu_at(int x){return x<8?0:x<15?1:x<22?2:x<32?3:x<39?4:-1;}
@@ -996,7 +996,7 @@ static int menu(int g)
     static const int actions[5][6]={{'n','I','E','r','q'},{13,'D','d',CTRL('C')},{'/','b'},{'t','l','m'},{K_F1,'i'}};
     static const int ns[]={5,4,2,3,2},xs[]={1,8,15,22,32};
     static const char *hot[]={"nierq","edlc","fa","clm","ua"};
-    int at=0,k,i,x,w;char buf[128],shortcut[32];
+    int at=0,k,i,x,w,role,checked;char buf[128],shortcut[32];
     for(;;){
         draw();w=32;x=xs[g];if(x+w>cols)x=cols-w+1;
         if(cols<44||rows<12)return 0;
@@ -1006,7 +1006,10 @@ static int menu(int g)
             art_role(4+i,x,'x',1,C_PULL_BORDER);art_role(4+i,x+w-1,'x',1,C_PULL_BORDER);
             suite_shortcut(bindings,NB,actions[g][i],shortcut,sizeof shortcut);
             snprintf(buf,sizeof buf,"%-22s %s",items[g][i],shortcut);
-            line(4+i,x+1,w-2,i==at?C_PULL_SEL:C_MENU,buf);
+            role=i==at?C_PULL_SEL:C_MENU;
+            checked=g==3&&i==2&&appearance_mouse_enabled(mouse_pref);
+            line(4+i,x+1,2,role,appearance_pip(checked,wcwidth((wchar_t)0x2022)==1));
+            line(4+i,x+3,w-4,role,buf);
         }
         art_role(4+ns[g],x,'m',1,C_PULL_BORDER);art_role(4+ns[g],x+1,'q',w-2,C_PULL_BORDER);art_role(4+ns[g],x+w-1,'j',1,C_PULL_BORDER);
         fflush(stdout);k=key();
@@ -1025,7 +1028,7 @@ static int menu(int g)
 static void cleanup(void){clear_index();free(art_buffer.s);restore();}
 static void usage(void)
 {
-    puts("Oddperson 0.1pl1\nUsage: oddperson [--path DIRECTORY] [--search TEXT | --email TEXT | --phone TEXT]\n       oddperson [DIRECTORY]\n       oddperson --keybindings | --default-config | --version");
+    puts("Oddperson 0.1pl2\nUsage: oddperson [--path DIRECTORY] [--search TEXT | --email TEXT | --phone TEXT]\n       oddperson [DIRECTORY]\n       oddperson --keybindings | --default-config | --version");
 }
 int main(int argc,char **argv)
 {
@@ -1039,7 +1042,7 @@ int main(int argc,char **argv)
     for(i=1;i<argc;i++){
         p=argv[i];
         if(!strcmp(p,"--help")){usage();return 0;}
-        if(!strcmp(p,"--version")){puts("Oddperson 0.1pl1");return 0;}
+        if(!strcmp(p,"--version")){puts("Oddperson 0.1pl2");return 0;}
         if(!strcmp(p,"--default-config")||!strcmp(p,"--keybindings")){
             if(!strcmp(p,"--default-config")){suite_defaults(bindings,NB);theme=borders=mouse_pref=0;officeclip_config("auto");}
             printf("clipboard = %s\ntheme = %s\nborders = %s\nmouse = %s\n",officeclip_mode(),themes[theme].id,border_names[borders],mouse_pref==1?"on":mouse_pref==2?"off":"auto");
@@ -1113,7 +1116,7 @@ int main(int argc,char **argv)
         else if(k=='l')picker(1);
         else if(k=='m'){mouse_pref=appearance_mouse_enabled(mouse_pref)?2:1;fputs(appearance_mouse_sequence(appearance_mouse_enabled(mouse_pref),0),stdout);prefs(3);}
         else if(k==K_F1)help();
-        else if(k=='i')confirm_detail("Oddperson 0.1pl1","Native vCard address book for Oddoffice","No network access or external libraries.");
+        else if(k=='i')confirm_detail("Oddperson 0.1pl2","Native vCard address book for Oddoffice","No network access or external libraries.");
         else if(k==K_LEFT){if(detail>0)detail--;}
         else if(k==K_RIGHT)detail++;
         else if(k==K_UP||k==K_DOWN||k==K_PGUP||k==K_PGDN||k==K_HOME||k==K_END){
