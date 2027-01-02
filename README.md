@@ -49,6 +49,7 @@ The personal computer ought to be personal again.
 | **Oddsheet** | [README](oddsheet/README.md) | [Oddsheet User's Guide (ODT)](oddsheet/Oddsheet-Users-Guide.odt) |
 | **Oddcal** | [README](oddcal/README.md) | [Oddcal User's Guide (ODT)](oddcal/Oddcal-Users-Guide.odt) |
 | **Oddjob** | [README](oddjob/README.md) | [Oddjob Uset's Guide (ODT)](oddjob/Oddjob-Users-Guide.odt) |
+| **Oddperson** | [README](oddperson/README.md) | [Oddperson Uset's Guide (ODT)](oddjob/Oddperson-Users-Guide.odt) |
 
 The manuals are themselves native OpenDocument files, and can be read and
 edited in Oddtext.
